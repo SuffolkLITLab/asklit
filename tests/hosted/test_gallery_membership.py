@@ -53,3 +53,37 @@ def test_operator_gallery_aliases_and_member_transfer(hosted):
     )
     with hosted[1].transaction() as db:
         assert db.get(Organization, "other").name == "Other"
+
+
+def test_signin_match_and_request_do_not_grant_hosting(hosted):
+    from asklit.hosted.models import Identity
+
+    settings, store, _, _, as_user, _ = hosted
+    operator(hosted)
+    settings.require_author_approval = True
+    with store.transaction() as db:
+        db.get(Organization, "school").allowed_domains = ["example.edu"]
+        db.add(
+            Identity(
+                issuer="https://accounts.google.com",
+                subject="example",
+                user_id="outsider",
+                email_verified=True,
+                hosted_domain="example.edu",
+            )
+        )
+    client = as_user("outsider")
+    assert client.get("/api/account/organizations?q=School").json()[0]["matches_signin"]
+    path = "/api/account/organizations/school/request"
+    client.headers.pop("x-csrf-token")
+    assert client.post(path).status_code == 403
+    for approve in (False, True):
+        assert as_user("outsider").post(path).is_success
+        decision = as_user("owner").post(
+            "/api/organizations/school/requests/outsider",
+            params={"approve": approve},
+        )
+        assert decision.is_success
+        with store.transaction() as db:
+            assert bool(db.get(Membership, ("school", "outsider"))) == approve
+    assert as_user("outsider").get("/api/bots").status_code == 403

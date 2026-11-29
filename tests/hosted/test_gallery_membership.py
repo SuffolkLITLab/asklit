@@ -1,31 +1,34 @@
+from fastapi.testclient import TestClient
 from asklit.hosted.models import Membership, Organization
 from test_approval_requests import operator
 from test_registration import signup
 
 
 def test_contributor_gallery_and_owner_review(hosted):
-    client = hosted[3]
-    assert signup(client).is_success
-    me = client.get("/api/me").json()
-    (workspace,) = me["organizations"]
-    assert workspace["name"] == "default" and workspace["gallery_enabled"]
-    assert workspace["gallery_url"].endswith("/contributed")
-    client.headers["x-csrf-token"] = me["csrf"]
-    bot = client.post(
-        "/api/bots", json={"org_id": workspace["id"], "title": "Housing help"}
-    ).json()
-    sharing = client.get(f"/api/bots/{bot['id']}/sharing").json()
-    assert sharing["url"].endswith("/contributed/housing-help")
-    assert client.get("/api/account/organizations?q=school").json()[0]["id"] == "school"
-    for _ in range(2):
-        assert client.post("/api/account/organizations/school/request").is_success
+    with TestClient(hosted[3].app) as client:
+        assert signup(client).is_success
+        me = client.get("/api/me").json()
+        (workspace,) = me["organizations"]
+        assert workspace["name"] == "default" and workspace["gallery_enabled"]
+        assert workspace["gallery_url"].endswith("/contributed")
+        client.headers["x-csrf-token"] = me["csrf"]
+        bot = client.post(
+            "/api/bots", json={"org_id": workspace["id"], "title": "Housing help"}
+        ).json()
+        sharing = client.get(f"/api/bots/{bot['id']}/sharing").json()
+        assert sharing["url"].endswith("/contributed/housing-help")
+        assert client.get("/api/account/organizations?q=school").json()[0]["id"] == "school"
+        for _ in range(2):
+            assert client.post("/api/account/organizations/school/request").is_success
     with hosted[1].transaction() as db:
         assert db.get(Membership, ("school", me["id"])) is None
     path = "/api/organizations/school/requests"
     review = f"{path}/{me['id']}?approve=true"
     assert hosted[4]("alice").post(review).status_code in (403, 404)
     owner = hosted[4]("owner")
-    assert owner.get(path).json()[0]["id"] == me["id"]
+    pending = owner.get(path)
+    assert pending.is_success, pending.text
+    assert pending.json()[0]["id"] == me["id"]
     assert owner.post(review).is_success
     assert owner.post(review).status_code == 404
     with hosted[1].transaction() as db:

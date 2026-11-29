@@ -5,6 +5,8 @@ from test_registration import signup
 
 
 def test_contributor_gallery_and_owner_review(hosted):
+    owner = hosted[4]("owner")
+    settings = {"slug": "school", "accepts_requests": True}
     with TestClient(hosted[3].app) as client:
         assert signup(client).is_success
         me = client.get("/api/me").json()
@@ -17,7 +19,15 @@ def test_contributor_gallery_and_owner_review(hosted):
         ).json()
         sharing = client.get(f"/api/bots/{bot['id']}/sharing").json()
         assert sharing["url"].endswith("/contributed/housing-help")
-        assert client.get("/api/account/organizations?q=school").json()[0]["id"] == "school"
+        assert client.get("/api/account/organizations?q=school").json() == []
+        assert (
+            client.post("/api/account/organizations/school/request").status_code == 404
+        )
+        assert owner.put("/api/organizations/school/sharing", json=settings).is_success
+        assert (
+            client.get("/api/account/organizations?q=school").json()[0]["id"]
+            == "school"
+        )
         for _ in range(2):
             assert client.post("/api/account/organizations/school/request").is_success
     with hosted[1].transaction() as db:
@@ -33,6 +43,10 @@ def test_contributor_gallery_and_owner_review(hosted):
     assert owner.post(review).status_code == 404
     with hosted[1].transaction() as db:
         assert db.get(Membership, ("school", me["id"])).role == "member"
+        assert db.get(Membership, (workspace["id"], me["id"]))
+    assert owner.delete(f"/api/organizations/school/members/{me['id']}").is_success
+    with hosted[1].transaction() as db:
+        assert db.get(Membership, ("school", me["id"])) is None
         assert db.get(Membership, (workspace["id"], me["id"]))
 
 
@@ -58,13 +72,14 @@ def test_operator_gallery_aliases_and_member_transfer(hosted):
         assert db.get(Organization, "other").name == "Other"
 
 
-def test_signin_match_and_request_do_not_grant_hosting(hosted):
+def test_signin_match_and_request_do_not_grant_hosting(hosted, monkeypatch):
     from asklit.hosted.models import Identity
 
     settings, store, _, _, as_user, _ = hosted
     operator(hosted)
     settings.require_author_approval = True
     with store.transaction() as db:
+        db.get(Organization, "school").accepts_requests = True
         db.get(Organization, "school").allowed_domains = ["example.edu"]
         db.add(
             Identity(
@@ -81,6 +96,18 @@ def test_signin_match_and_request_do_not_grant_hosting(hosted):
     client.headers.pop("x-csrf-token")
     assert client.post(path).status_code == 403
     for approve in (False, True):
+        if approve:
+            applicant = as_user("outsider")
+            assert applicant.post(path).status_code == 429
+            (result,) = applicant.get("/api/account/organizations?q=School").json()
+            assert result["retry_after"] and not result["pending"]
+            assert (
+                as_user("owner").get("/api/organizations/school/requests").json() == []
+            )
+            monkeypatch.setattr(
+                "asklit.hosted.membership_requests.current_time",
+                lambda: result["retry_after"] + 1,
+            )
         assert as_user("outsider").post(path).is_success
         decision = as_user("owner").post(
             "/api/organizations/school/requests/outsider",
@@ -90,3 +117,16 @@ def test_signin_match_and_request_do_not_grant_hosting(hosted):
         with store.transaction() as db:
             assert bool(db.get(Membership, ("school", "outsider"))) == approve
     assert as_user("outsider").get("/api/bots").status_code == 403
+
+
+def test_removed_member_returns_to_default_only_after_losing_last_membership(hosted):
+    _, store, _, _, as_user, _ = hosted
+    assert as_user("owner").delete("/api/organizations/school/members/alice").is_success
+    client = as_user("alice")
+    workspace, = client.get("/api/me").json()["organizations"]
+    assert workspace["name"] == "default" and workspace["role"] == "member"
+    assert client.get("/api/me").json()["organizations"] == [workspace]
+    with store.transaction() as db:
+        db.get(Organization, "other").archived = True
+    archived = as_user("outsider").get("/api/me").json()
+    assert archived["organizations"] == [] and archived["archived_organizations"] == ["Other"]

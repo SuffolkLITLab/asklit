@@ -43,6 +43,7 @@ def sharing_router(settings, store):
         return {
             "slug": slug,
             "name": org.gallery_name or org.name,
+            "accepts_requests": org.accepts_requests,
             "gallery_enabled": org.gallery_enabled,
             "paid_voice_enabled": org.paid_voice_enabled,
             "paid_voice_daily_calls": org.paid_voice_daily_calls,
@@ -98,6 +99,8 @@ def sharing_router(settings, store):
                     .with_for_update()
                 )
                 set_gallery(db, org, body)
+                if "accepts_requests" in body.model_fields_set:
+                    org.accepts_requests = body.accepts_requests
                 if body.paid_voice_enabled and not org.paid_voice_enabled and not speech_configured(settings):
                     raise HTTPException(422, "The operator must configure paid speech services first.")
                 if "paid_voice_enabled" in body.model_fields_set:

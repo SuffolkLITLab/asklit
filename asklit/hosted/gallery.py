@@ -82,7 +82,7 @@ def gallery_router(settings, store):
                     "id": b.id,
                     "title": r.config["title"],
                     "description": r.config.get("description", ""),
-                    "organization": o.name,
+                    "organization": o.gallery_name or o.name,
                     "organization_slug": o.slug,
                     "slug": b.slug,
                     "access_mode": b.access_mode,

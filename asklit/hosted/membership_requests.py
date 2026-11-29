@@ -1,5 +1,7 @@
 """Organization discovery, owner review and service operator transfers."""
 
+from time import time as current_time
+
 from fastapi import APIRouter, HTTPException, Query, Request
 from sqlalchemy import func, select
 
@@ -39,6 +41,7 @@ def membership_requests_router(settings, store):
                 Membership.user_id == session.user_id
             )
             query = select(Organization).where(
+                Organization.accepts_requests.is_(True),
                 Organization.id.in_(owned),
                 Organization.id.not_in(joined),
                 Organization.archived.is_(False),
@@ -53,19 +56,23 @@ def membership_requests_router(settings, store):
             identities = list(
                 db.scalars(select(Identity).where(Identity.user_id == session.user_id))
             )
-            pending = set(
-                db.scalars(
-                    select(JoinRequest.org_id).where(
+            requests = dict(
+                db.execute(
+                    select(JoinRequest.org_id, JoinRequest.retry_after).where(
                         JoinRequest.user_id == session.user_id
                     )
-                )
+                ).all()
             )
+            now = current_time()
             return [
                 {
                     "id": org.id,
                     "name": org.name,
                     "slug": org.slug,
-                    "pending": org.id in pending,
+                    "pending": org.id in requests and requests[org.id] is None,
+                    "retry_after": requests.get(org.id)
+                    if (requests.get(org.id) or 0) > now
+                    else None,
                     "matches_signin": matches_signin_rules(org, identities),
                 }
                 for org in db.scalars(
@@ -77,8 +84,12 @@ def membership_requests_router(settings, store):
     def apply(org_id: str, request: Request):
         with store.transaction() as db:
             session = login_session(db, request, True)
+            org = db.scalar(
+                select(Organization)
+                .where(Organization.id == org_id)
+                .with_for_update(read=True)
+            )
             lock_user(db, session.user_id)
-            org = db.get(Organization, org_id)
             local = db.get(LocalAccount, session.user_id)
             if local and local.managed_org_id != DEFAULT_ID:
                 raise HTTPException(
@@ -86,6 +97,7 @@ def membership_requests_router(settings, store):
                 )
             if (
                 not org
+                or not org.accepts_requests
                 or org.archived
                 or org.id == DEFAULT_ID
                 or not db.scalar(
@@ -97,8 +109,17 @@ def membership_requests_router(settings, store):
                 raise HTTPException(404, "Organization unavailable for requests.")
             if db.get(Membership, (org_id, session.user_id)):
                 raise HTTPException(409, "Already a member.")
-            if not db.get(JoinRequest, (org_id, session.user_id)):
-                db.add(JoinRequest(org_id=org_id, user_id=session.user_id))
+            item = db.get(JoinRequest, (org_id, session.user_id))
+            if item and item.retry_after and item.retry_after > current_time():
+                raise HTTPException(
+                    429,
+                    "Please wait seven days after a declined request before applying again.",
+                )
+            if not item or item.retry_after is not None:
+                if item:
+                    item.retry_after = None
+                else:
+                    db.add(JoinRequest(org_id=org_id, user_id=session.user_id))
                 audit(
                     db, session.user_id, org_id, "membership.request", session.user_id
                 )
@@ -113,7 +134,9 @@ def membership_requests_router(settings, store):
                 for u in db.scalars(
                     select(User)
                     .join(JoinRequest)
-                    .where(JoinRequest.org_id == org_id)
+                    .where(
+                        JoinRequest.org_id == org_id, JoinRequest.retry_after.is_(None)
+                    )
                     .order_by(User.name)
                 )
             ]
@@ -125,7 +148,7 @@ def membership_requests_router(settings, store):
             lock_user(db, user_id)
             owner(db, org_id, session.user_id)
             item = db.get(JoinRequest, (org_id, user_id))
-            if not item:
+            if not item or item.retry_after is not None:
                 raise HTTPException(404, "Request already reviewed.")
             if approve and not db.get(Membership, (org_id, user_id)):
                 local = db.get(LocalAccount, user_id)
@@ -136,7 +159,10 @@ def membership_requests_router(settings, store):
                     )
                 db.add(Membership(org_id=org_id, user_id=user_id, role="member"))
                 leave_unused_default(db, user_id)
-            db.delete(item)
+            if approve:
+                db.delete(item)
+            else:
+                item.retry_after = current_time() + 7 * 86400
             audit(
                 db,
                 session.user_id,

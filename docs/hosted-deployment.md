@@ -168,6 +168,12 @@ Users are identified by validated issuer and subject, not email. Google and
 Microsoft accounts with the same email remain separate accounts; automatic
 account merging is intentionally absent. New authors start as members of **default** and publish under
 `/contributed/`. They can search for a school in Studio and request membership.
+An organization administrator must first enable **List this organization in search
+and accept requests to join** in gallery settings. Existing workspaces start
+unlisted. After an owner declines a request, the applicant can try again in seven days.
+An owner can remove a self-registered member without disabling their login. A user
+removed from their last organization returns to the default workspace and can publish
+there if they have hosting approval.
 Verified Google Workspace domains and Microsoft tenants identify matching schools
 in search results. An owner reviews requests under **Members & settings**.
 Membership approval and hosting approval are separate. Organization roles are:

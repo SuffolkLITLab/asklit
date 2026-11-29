@@ -119,6 +119,7 @@ class GallerySettings(Strict):
 
 
 class OrganizationSharing(GallerySettings):
+    accepts_requests: bool = False
     paid_voice_enabled: bool = False
     paid_voice_daily_calls: int = Field(default=100, ge=1, le=5000)
     allowed_domains: list[str] = Field(default_factory=list, max_length=50)

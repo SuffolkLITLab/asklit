@@ -280,7 +280,8 @@ def management_router(settings, store, runtime):
                 raise HTTPException(
                     403, "An owner must demote an owner before removing them."
                 )
-            if db.get(LocalAccount, user_id):
+            local = db.get(LocalAccount, user_id)
+            if local and local.managed_org_id == org_id:
                 raise HTTPException(409, "Disable managed local accounts from Local accounts instead.")
             db.delete(target)
             audit(db, session.user_id, org_id, "membership.remove", user_id)

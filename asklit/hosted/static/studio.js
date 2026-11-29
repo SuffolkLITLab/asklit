@@ -1390,6 +1390,7 @@ bind("save-organization-sharing", async () => {
   const value = await api(`/organizations/${$("org").value}/sharing`, "PUT", {
     name: $("organization-name").value,
     slug: $("organization-slug").value,
+    accepts_requests: $("org-accepts-requests").checked,
     gallery_enabled: $("organization-gallery").checked,
     paid_voice_enabled: $("organization-paid-voice").checked,
     paid_voice_daily_calls: Number($("organization-voice-limit").value),
@@ -1403,6 +1404,7 @@ bind("save-organization-sharing", async () => {
 function renderOrgSharing(value) {
   $("organization-name").value = value.name;
   $("organization-slug").value = value.slug;
+  $("org-accepts-requests").checked = value.accepts_requests;
   $("organization-gallery").checked = value.gallery_enabled;
   $("organization-paid-voice").checked = value.paid_voice_enabled;
   $("organization-paid-voice").disabled = !value.speech_configured && !value.paid_voice_enabled;
@@ -1930,7 +1932,8 @@ async function searchOrganizations() {
   if (!rows.length) results.append(el("p", "No available organizations found."));
   for (const org of rows.sort((a, b) => Number(b.matches_signin) - Number(a.matches_signin))) {
     const row = el("p", org.name + (org.slug ? " /" + org.slug : "") + (org.matches_signin ? " · Matches your sign-in" : "") + " ");
-    if (org.pending) row.append(el("strong", "Awaiting owner approval"));
+    if (org.retry_after) row.append(el("span", "Request declined. You can request again after " + new Date(org.retry_after * 1000).toLocaleString() + "."));
+    else if (org.pending) row.append(el("strong", "Awaiting owner approval"));
     else row.append(action("Request to join", async () => {
       try {
         await api(`/account/organizations/${org.id}/request`, "POST");

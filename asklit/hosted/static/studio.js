@@ -256,6 +256,7 @@ async function dashboard() {
   bot = null;
   dirty = false;
   if (!me.author_approved) { show("approval"); return; }
+  updateGalleryNav($("org").value);
   show("dashboard");
   const bots = await api("/bots");
   const org = $("org").value;
@@ -276,6 +277,12 @@ async function dashboard() {
   $("edit-gallery").hidden = $("manage-org").hidden;
   $("workspace-gallery").replaceChildren();
   if (workspace) renderGalleryLink($("workspace-gallery"), workspace);
+}
+function updateGalleryNav(orgId) {
+  const workspace = me.organizations.find(o => o.id === orgId);
+  const link = $("nav-gallery");
+  link.href = workspace?.gallery_enabled ? workspace.gallery_url : "/gallery";
+  link.textContent = workspace && !workspace.gallery_enabled ? "Public galleries" : "Gallery";
 }
 function renderGalleryLink(container, workspace) {
   container.append(el("strong", workspace.gallery_name + (workspace.gallery_enabled ? " · Gallery on · " : " · Gallery off · ")));
@@ -309,6 +316,7 @@ async function refreshMe() {
   me.organizations.forEach((o) => option($("org"), o.id, o.name));
   if (me.organizations.some((o) => o.id === selected))
     $("org").value = selected;
+  updateGalleryNav(bot?.org_id || $("org").value);
 }
 function availableModels() {
   const e = bot?.config?.evaluation || {};
@@ -329,6 +337,7 @@ async function openBot(id) {
     return;
   clearInterval(polling);
   bot = await api(`/bots/${id}`);
+  updateGalleryNav(bot.org_id);
   profileIndex = 0;
   resourcesKey = "";
   pinnedEvaluation = null;
@@ -615,6 +624,7 @@ async function refreshResources() {
         await save();
         await api(`/bots/${id}/documents/${doc.id}`, "DELETE");
         bot = await api(`/bots/${id}`);
+  updateGalleryNav(bot.org_id);
         await refreshResources();
       }),
     );

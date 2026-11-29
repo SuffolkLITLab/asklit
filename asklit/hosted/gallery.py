@@ -13,6 +13,9 @@ from .public import public_bot
 from .security import login_session
 
 
+FEATURED_SLUGS = ("contributed", "lit")
+
+
 def resolve_org(db, slug):
     alias = db.get(OrganizationAlias, slug)
     if not alias and slug.startswith("org-"):
@@ -63,6 +66,8 @@ def gallery_router(settings, store):
         )
         if org:
             statement = statement.where(Bot.org_id == org.id)
+        else:
+            statement = statement.where(Organization.slug.in_(FEATURED_SLUGS))
         if q:
             statement = statement.where(
                 Revision.config["title"]
@@ -124,11 +129,19 @@ def gallery_router(settings, store):
                 return RedirectResponse(
                     canonical + "?" + urlencode({"q": q, "page": page}), status_code=308
                 )
+            current_slug = data["organization"]["slug"] if data["organization"] else ""
+            featured = db.execute(
+                select(Organization.slug, Organization.gallery_name, Organization.name)
+                .where(Organization.slug.in_(FEATURED_SLUGS), Organization.gallery_enabled.is_(True),
+                       Organization.archived.is_(False), Organization.slug != current_slug)
+                .order_by(Organization.slug)
+            ).all()
         return templates.TemplateResponse(
             request=request,
             name="gallery.html",
             context={
                 **data,
+                "featured": featured,
                 "canonical": canonical,
                 "signin": "/?" + urlencode({"next": canonical}),
             },
@@ -169,11 +182,13 @@ def gallery_router(settings, store):
             destination = canonical + (
                 "?" + urlencode({"opener_origin": opener}) if opener else ""
             )
+            org = db.get(Organization, bot.org_id)
             return templates.TemplateResponse(
                 request=request,
                 name="public_chat.html",
                 context={
                     "bot_id": bot.id,
+                    "gallery_path": canonical.rsplit("/", 1)[0] if org.gallery_enabled else "/gallery",
                     "opener": opener,
                     "signin": "/?" + urlencode({"next": destination}),
                 },

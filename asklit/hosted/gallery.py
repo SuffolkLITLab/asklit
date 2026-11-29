@@ -15,6 +15,10 @@ from .security import login_session
 
 def resolve_org(db, slug):
     alias = db.get(OrganizationAlias, slug)
+    if not alias and slug.startswith("org-"):
+        org = db.get(Organization, slug[4:])
+        if org and not org.archived:
+            return org
     if not alias:
         raise HTTPException(404, "Organization not found.")
     org = db.get(Organization, alias.org_id)
@@ -72,7 +76,7 @@ def gallery_router(settings, store):
             statement.order_by(Bot.id).offset((page - 1) * 24).limit(24)
         ).all()
         return {
-            "organization": {"name": org.name, "slug": org.slug} if org else None,
+            "organization": {"name": org.gallery_name or org.name, "slug": org.slug or "org-" + org.id} if org else None,
             "items": [
                 {
                     "id": b.id,

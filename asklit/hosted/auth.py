@@ -12,6 +12,7 @@ from sqlalchemy.exc import IntegrityError
 
 from .models import LocalAccount, Identity, LoginSession, Membership, Organization, OrganizationAlias, User
 from .security import digest, login_session, token
+from .contributors import contributor_workspace, DEFAULT_ID
 from .access import safe_next
 
 
@@ -62,6 +63,10 @@ def resolve_identity(db, claims):
             else "",
         )
     )
+    if issuer != "urn:asklit:local-development":
+        org = contributor_workspace(db)
+        db.add(Membership(org_id=org.id, user_id=user.id, role="member"))
+        return user
     org = Organization(name=f"{user.name}'s workspace")
     db.add(org)
     db.flush()
@@ -234,26 +239,35 @@ def auth_router(settings, store):
     def me(request: Request):
         with store.transaction() as db:
             session = login_session(db, request)
-            user = db.get(User, session.user_id)
+            user = db.scalar(select(User).where(User.id == session.user_id).with_for_update())
             local = db.get(LocalAccount, user.id)
             orgs = db.execute(
                 select(Organization, Membership)
                 .join(Membership)
                 .where(Membership.user_id == user.id, Organization.archived.is_(False))
             ).all()
+            if not orgs and not db.scalar(select(Membership.org_id).where(Membership.user_id == user.id).limit(1)):
+                org = contributor_workspace(db)
+                member = Membership(org_id=org.id, user_id=user.id, role="member")
+                db.add(member)
+                orgs = [(org, member)]
+            orgs = sorted(orgs, key=lambda row: (row[0].id == DEFAULT_ID, row[0].name))
             return {
                 "id": user.id,
                 "name": user.name,
                 "email": user.email,
                 "csrf": session.csrf,
                 "local_account": local is not None,
+                "can_request_membership": local is None or local.managed_org_id == DEFAULT_ID,
                 "approval_required": settings.approval_required,
                 "author_approved": user.author_approved or not settings.approval_required,
                 "platform_admin": user.platform_admin,
                 "must_change_password": bool(local and local.must_change_password),
                 "archived_organizations": list(db.scalars(select(Organization.name).join(Membership).where(Membership.user_id == user.id, Organization.archived.is_(True)))),
                 "organizations": [
-                    {"id": o.id, "name": o.name, "role": m.role, "local_accounts_enabled": o.local_accounts_enabled} for o, m in orgs
+                    {"id": o.id, "name": o.name, "role": m.role, "gallery_name": o.gallery_name or o.name, "gallery_enabled": o.gallery_enabled,
+                     "gallery_url": settings.base_url + "/" + (o.slug or "org-" + o.id),
+                     "local_accounts_enabled": o.local_accounts_enabled} for o, m in orgs
                 ],
                 "models": [key for key, model in settings.models.items() if not model.get("hidden", False)],
                 "model_labels": {

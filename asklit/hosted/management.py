@@ -10,6 +10,7 @@ from fastapi.responses import Response
 from .usage import meter
 from .storage import object_store
 from .speech import add_preview_speech_routes
+from .contributors import DEFAULT_ID, leave_unused_default
 from .access import ensure_links, public_path
 from sqlalchemy import func, or_, select
 from asklit.experiments import parse_scenario_csv, scenarios_to_csv
@@ -19,6 +20,7 @@ from .models import (
     Audit,
     Bot,
     Document,
+    JoinRequest,
     Invitation,
     Identity,
     Job,
@@ -149,6 +151,7 @@ def management_router(settings, store, runtime):
             db.add(org)
             db.flush()
             db.add(Membership(org_id=org.id, user_id=session.user_id, role="owner"))
+            leave_unused_default(db, session.user_id)
             audit(db, session.user_id, org.id, "organization.create", org.id)
             return {"id": org.id, "name": org.name}
 
@@ -213,7 +216,7 @@ def management_router(settings, store, runtime):
             if invite.recipient_email and user.email.strip().lower() != invite.recipient_email:
                 raise HTTPException(403, "Sign in with the email address this invitation was issued to.")
             local = db.get(LocalAccount, session.user_id)
-            if local and local.managed_org_id != invite.org_id:
+            if local and local.managed_org_id not in {DEFAULT_ID, invite.org_id}:
                 raise HTTPException(403, "Use an OAuth account to join another organization.")
             member = db.get(Membership, (invite.org_id, session.user_id))
             if member and member.role != invite.role:
@@ -224,6 +227,11 @@ def management_router(settings, store, runtime):
                         org_id=invite.org_id, user_id=session.user_id, role=invite.role
                     )
                 )
+            if invite.org_id != DEFAULT_ID:
+                leave_unused_default(db, session.user_id)
+            pending = db.get(JoinRequest, (invite.org_id, session.user_id))
+            if pending:
+                db.delete(pending)
             if invite.grants_hosting:
                 user.author_approved = True
                 user.approval_deleted = False

@@ -96,7 +96,7 @@ def test_signed_callback(hosted, monkeypatch, invalid, provider):
             me = client.get("/api/me")
             assert me.status_code == 200
             assert me.json()["name"] == "OIDC reviewer"
-            assert me.json()["organizations"][0]["role"] == "owner"
+            assert me.json()["organizations"][0]["role"] == "member"
             # OAuth state cannot be replayed to mint another application session.
             assert (
                 client.get(

@@ -77,6 +77,7 @@ class Organization(Base):
     name: Mapped[str] = mapped_column(String(200))
     slug: Mapped[str | None] = mapped_column(String(80), nullable=True)
     archived: Mapped[bool] = mapped_column(Boolean, default=False)
+    gallery_name: Mapped[str | None] = mapped_column(String(200), nullable=True)
     gallery_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
     local_accounts_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
     paid_voice_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
@@ -96,6 +97,12 @@ class Membership(Base):
         ForeignKey("hosted_users.id"), primary_key=True
     )
     role: Mapped[str] = mapped_column(String(20), default="member")
+
+
+class JoinRequest(Base):
+    __tablename__ = "hosted_join_requests"
+    org_id: Mapped[str] = mapped_column(ForeignKey("hosted_organizations.id", ondelete="CASCADE"), primary_key=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("hosted_users.id", ondelete="CASCADE"), primary_key=True)
 
 
 class LoginSession(Base):

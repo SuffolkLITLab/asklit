@@ -6,6 +6,9 @@ from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import select, func, or_
 from sqlalchemy.exc import IntegrityError
+from .contributors import DEFAULT_ID
+from .schemas import GallerySettings
+from .sharing import set_gallery
 from .models import Organization, OrganizationAlias, Membership, User, Invitation
 from .local_accounts import username
 from .security import audit, digest, token
@@ -54,11 +57,11 @@ def admin_organizations_router(settings, store):
             for row in usage_report(db,days)['rows']:
                 if row['org_id'] in usage:
                     for key in usage[row['org_id']]:usage[row['org_id']][key]+=row[key]
-            return {'page':page,'has_more':len(orgs)>100,'days':days,'organizations':[{'id':o.id,'name':o.name,'slug':o.slug,'archived':o.archived,'members':counts.get(o.id,(0,0))[0],'approved_members':counts.get(o.id,(0,0))[1],**usage[o.id]} for o in orgs[:100]]}
+            return {'page':page,'has_more':len(orgs)>100,'days':days,'organizations':[{'id':o.id,'name':o.name,'slug':o.slug,'gallery_name': o.gallery_name or o.name,'gallery_enabled':o.gallery_enabled,'gallery_url': settings.base_url + '/' + (o.slug or 'org-' + o.id),'archived':o.archived,'members':counts.get(o.id,(0,0))[0],'approved_members':counts.get(o.id,(0,0))[1],**usage[o.id]} for o in orgs[:100]]}
 
     @router.post('/organizations')
     def create(body: NewOrganization, request: Request):
-        if body.slug in {'api','auth','static','gallery','health','docs','redoc','openapi','o','a','privacy','terms'} or re.fullmatch(r'org-[a-f0-9]{32}',body.slug):
+        if body.slug in {'contributed','api','auth','static','gallery','health','docs','redoc','openapi','o','a','privacy','terms'} or re.fullmatch(r'org-[a-f0-9]{32}',body.slug):
             raise HTTPException(422,'That organization prefix is reserved.')
         try:
             with store.transaction() as db:
@@ -68,8 +71,24 @@ def admin_organizations_router(settings, store):
                 db.add(org);db.flush()
                 db.add(OrganizationAlias(slug=body.slug,org_id=org.id))
                 audit(db,operator.id,org.id,'organization.provision',org.id)
-                return {'id':org.id,'name':org.name,'slug':org.slug}
+                return {'id': org.id, 'name': org.name, 'slug': org.slug, 'gallery_name': org.name,
+                        'gallery_enabled': org.gallery_enabled, 'gallery_url': settings.base_url + '/' + org.slug}
         except IntegrityError:raise HTTPException(409,'That organization prefix is already in use.') from None
+
+    @router.put('/organizations/{org_id}/gallery')
+    def gallery(org_id: str, body: GallerySettings, request: Request):
+        try:
+            with store.transaction() as db:
+                actor = platform_operator(db, request, True)
+                org = db.scalar(select(Organization).where(Organization.id == org_id).with_for_update())
+                if not org or org.archived:
+                    raise HTTPException(404, 'Active organization not found.')
+                set_gallery(db, org, body)
+                audit(db, actor.id, org_id, 'organization.gallery', org_id)
+                return {'slug': org.slug, 'gallery_url': settings.base_url + '/' + org.slug,
+                        'gallery_enabled': org.gallery_enabled, 'gallery_name': org.gallery_name or org.name}
+        except IntegrityError:
+            raise HTTPException(409, 'That organization link is already in use.') from None
 
     @router.get('/organizations/{org_id}/usage')
     def usage(org_id: str, request: Request, days: int=Query(30,ge=1,le=366)):
@@ -92,6 +111,7 @@ def admin_organizations_router(settings, store):
             operator=platform_operator(db,request,True)
             org=db.get(Organization,org_id)
             if not org:raise HTTPException(404,'Organization not found.')
+            if org.id == DEFAULT_ID and body.role != "member":raise HTTPException(422, "Contributors must be ordinary members.")
             if org.archived:raise HTTPException(409,'Restore the organization before inviting members.')
             existing=db.scalar(select(User.id).join(Membership, Membership.user_id==User.id).where(Membership.org_id==org.id,func.lower(User.email)==body.email).limit(1))
             if existing:raise HTTPException(409,'This person is already a member. Use Hosting approvals for approval, or organization member settings to change their role.')

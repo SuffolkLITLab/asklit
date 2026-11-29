@@ -6,7 +6,8 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
-from .models import Organization, OrganizationAlias, LocalAccount, LoginSession
+from .contributors import contributor_workspace
+from .models import LocalAccount, LoginSession
 from .local_accounts import username, password_hash, new_local_user, reserve_login
 from .security import audit, token, digest
 
@@ -51,11 +52,8 @@ def registration_router(settings, store):
             with store.transaction() as db:
                 if settings.approval_required:
                     raise HTTPException(403, 'Open registration has ended. Contact litlab@suffolk.edu for hosting approval.')
-                org = Organization(name=f"{body.name}'s workspace", local_accounts_enabled=False)
-                db.add(org);db.flush()
-                org.slug = 'org-' + org.id
-                db.add(OrganizationAlias(slug=org.slug, org_id=org.id))
-                user = new_local_user(db, org.id, body.email, body.name, hashed, 'owner')
+                org = contributor_workspace(db)
+                user = new_local_user(db, org.id, body.email, body.name, hashed, 'member')
                 db.get(LocalAccount, user.id).must_change_password = False
                 # Trial access does not permanently approve hosting, verify email,
                 # join an existing school, or grant platform administration.

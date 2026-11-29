@@ -13,14 +13,14 @@ def signup(client, email='new@example.org', **extra):
     return client.post('/api/register',json=body)
 
 
-def test_trial_registration_private_workspace_and_expiry(hosted):
+def test_trial_registration_contributor_workspace_and_expiry(hosted):
     settings,store,_,client=hosted[:4]
     settings.require_author_approval=True;settings.open_registration_until='2099-01-01'
     assert 'id="open-registration"' in client.get('/').text
     assert 'no hosting approval or fee' in client.get('/terms').text
     r=signup(client);assert r.status_code==200,r.text
     me=client.get('/api/me').json();assert me['author_approved'] and not me['approval_required'] and not me['platform_admin']
-    assert len(me['organizations'])==1 and me['organizations'][0]['role']=='owner'
+    assert len(me['organizations'])==1 and me['organizations'][0]['role']=='member'
     with store.transaction() as db:
         assert not db.get(Organization,me['organizations'][0]['id']).local_accounts_enabled
         assert not db.get(User,me['id']).author_approved

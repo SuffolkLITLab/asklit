@@ -22,6 +22,7 @@ from .models import (
     PasswordKey,
     RateBucket,
 )
+from .contributors import DEFAULT_ID
 from .security import digest, login_session, token
 
 
@@ -78,6 +79,8 @@ def public_path(db, bot):
 
 
 def matches_organization(db, org, user_id, settings):
+    if org.id == DEFAULT_ID:
+        return False
     identities = list(db.scalars(select(Identity).where(Identity.user_id == user_id)))
     oauth = [
         i
@@ -88,9 +91,13 @@ def matches_organization(db, org, user_id, settings):
     local = db.get(LocalAccount, user_id)
     if db.get(Membership, (org.id, user_id)) and (oauth or settings.dev_mode or (local and local.enabled)):
         return True
+    return matches_signin_rules(org, oauth)
+
+
+def matches_signin_rules(org, identities):
     # Google's signed Workspace domain is authoritative; third-party email strings
     # are not. For Microsoft use signed tenant identity, never preferred_username.
-    for identity in oauth:
+    for identity in identities:
         if (
             identity.issuer == "https://accounts.google.com"
             and identity.email_verified

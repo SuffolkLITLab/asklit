@@ -1,0 +1,55 @@
+from asklit.hosted.models import Membership, Organization
+from test_approval_requests import operator
+from test_registration import signup
+
+
+def test_contributor_gallery_and_owner_review(hosted):
+    client = hosted[3]
+    assert signup(client).is_success
+    me = client.get("/api/me").json()
+    (workspace,) = me["organizations"]
+    assert workspace["name"] == "default" and workspace["gallery_enabled"]
+    assert workspace["gallery_url"].endswith("/contributed")
+    client.headers["x-csrf-token"] = me["csrf"]
+    bot = client.post(
+        "/api/bots", json={"org_id": workspace["id"], "title": "Housing help"}
+    ).json()
+    sharing = client.get(f"/api/bots/{bot['id']}/sharing").json()
+    assert sharing["url"].endswith("/contributed/housing-help")
+    assert client.get("/api/account/organizations?q=school").json()[0]["id"] == "school"
+    for _ in range(2):
+        assert client.post("/api/account/organizations/school/request").is_success
+    with hosted[1].transaction() as db:
+        assert db.get(Membership, ("school", me["id"])) is None
+    path = "/api/organizations/school/requests"
+    review = f"{path}/{me['id']}?approve=true"
+    assert hosted[4]("alice").post(review).status_code in (403, 404)
+    owner = hosted[4]("owner")
+    assert owner.get(path).json()[0]["id"] == me["id"]
+    assert owner.post(review).is_success
+    assert owner.post(review).status_code == 404
+    with hosted[1].transaction() as db:
+        assert db.get(Membership, ("school", me["id"])).role == "member"
+        assert db.get(Membership, (workspace["id"], me["id"]))
+
+
+def test_operator_gallery_aliases_and_member_transfer(hosted):
+    client = operator(hosted)
+    path = "/api/operator/organizations/other/gallery"
+    body = {"name": "Teaching resources", "slug": "resources", "gallery_enabled": True}
+    assert client.put(path, json=body).is_success
+    assert client.put(path, json={**body, "slug": "law-school"}).is_success
+    assert client.get("/resources", follow_redirects=False).status_code == 308
+    assert "Teaching resources" in client.get("/law-school").text
+    assert client.put(path, json={**body, "slug": "contributed"}).status_code == 422
+    move = "/api/operator/organizations/school/members/alice/move/other"
+    assert client.post(move.replace("alice", "owner")).status_code == 409
+    assert client.post(move).is_success
+    assert hosted[4]("alice").post(move).status_code == 403
+    assert hosted[4]("alice").put(path, json=body).status_code == 403
+    (workspace,) = hosted[4]("alice").get("/api/me").json()["organizations"]
+    assert workspace["id"] == "other" and workspace["gallery_url"].endswith(
+        "/law-school"
+    )
+    with hosted[1].transaction() as db:
+        assert db.get(Organization, "other").name == "Other"

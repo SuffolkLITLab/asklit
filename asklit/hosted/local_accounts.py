@@ -119,6 +119,8 @@ def bootstrap_admin(store, email, name, org_name, slug, password):
     email = username(email)
     if not 12 <= len(password) <= 200:
         raise ValueError("Use a password between 12 and 200 characters.")
+    if slug == "contributed":
+        raise ValueError("The contributed prefix belongs to the default workspace.")
     if not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", slug) or not 2 <= len(slug) <= 80:
         raise ValueError("Invalid organization slug.")
     with store.transaction() as db:

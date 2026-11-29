@@ -271,15 +271,35 @@ async function dashboard() {
   }
   if (!$("bots").children.length)
     $("bots").append(el("p", "Your first AskLit starts here."));
-  $("manage-org").hidden =
-    me.organizations.find((o) => o.id === org)?.role === "member";
+  const workspace = me.organizations.find(o => o.id === org);
+  $("manage-org").hidden = !workspace || workspace.role === "member";
+  $("edit-gallery").hidden = $("manage-org").hidden;
+  $("workspace-gallery").replaceChildren();
+  if (workspace) renderGalleryLink($("workspace-gallery"), workspace);
 }
+function renderGalleryLink(container, workspace) {
+  container.append(el("strong", workspace.gallery_name + (workspace.gallery_enabled ? " · Gallery on · " : " · Gallery off · ")));
+  const link = el(workspace.gallery_enabled ? "a" : "span", workspace.gallery_url);
+  if (workspace.gallery_enabled) link.href = workspace.gallery_url;
+  container.append(link);
+}
+bind("edit-gallery", async () => {
+  $("gallery-settings").open = true;
+  await organization();
+});
 async function refreshMe() {
   const selected = $("org").value;
   me = await api("/me");
+  $("approval-galleries").replaceChildren();
+  if (!me.author_approved) for (const workspace of me.organizations) {
+    const status = el("p");
+    renderGalleryLink(status, workspace);
+    $("approval-galleries").append(status);
+  }
   $("operator").hidden = !me.platform_admin;
   $("hosting-approvals").hidden = !me.approval_required;
   $("change-password").hidden = !me.local_account;
+  for (const id of ["find-org", "approval-find-org"]) $(id).hidden = !me.can_request_membership;
   $("new-org").hidden = me.local_account;
   $("new-bot").disabled = !me.organizations.length;
   $("archived-workspace-notice").hidden = !!me.organizations.length || !me.archived_organizations?.length;
@@ -1368,7 +1388,9 @@ bind("save-organization-sharing", async () => {
       .map((x) => x.trim())
       .filter(Boolean);
   const value = await api(`/organizations/${$("org").value}/sharing`, "PUT", {
+    name: $("organization-name").value,
     slug: $("organization-slug").value,
+    accepts_requests: $("org-accepts-requests").checked,
     gallery_enabled: $("organization-gallery").checked,
     paid_voice_enabled: $("organization-paid-voice").checked,
     paid_voice_daily_calls: Number($("organization-voice-limit").value),
@@ -1376,10 +1398,13 @@ bind("save-organization-sharing", async () => {
     microsoft_tenants: list($("organization-tenants").value),
   });
   renderOrgSharing(value);
+  await refreshMe();
   notice("Organization settings saved.");
 });
 function renderOrgSharing(value) {
+  $("organization-name").value = value.name;
   $("organization-slug").value = value.slug;
+  $("org-accepts-requests").checked = value.accepts_requests;
   $("organization-gallery").checked = value.gallery_enabled;
   $("organization-paid-voice").checked = value.paid_voice_enabled;
   $("organization-paid-voice").disabled = !value.speech_configured && !value.paid_voice_enabled;
@@ -1407,6 +1432,23 @@ async function organization() {
   renderOrgSharing(organizationSharing);
   $("local-accounts-panel").hidden = !org.local_accounts_enabled;
   renderLocalAccounts(localAccounts, id);
+  const requests = $("membership-requests");
+  requests.replaceChildren();
+  if (org.role === "owner") {
+    requests.append(el("h3", "Requests to join"));
+    const pending = await api(`/organizations/${id}/requests`);
+    if (!pending.length) requests.append(el("p", "No pending requests."));
+    for (const user of pending) {
+      const row = el("p", `${user.name} · ${user.email} `);
+      for (const approve of [true, false]) {
+        row.append(action(approve ? "Approve" : "Decline", async () => {
+          await api(`/organizations/${id}/requests/${user.id}?approve=${approve}`, "POST");
+          await organization();
+        }));
+      }
+      requests.append(row);
+    }
+  }
   $("members").replaceChildren();
   for (const member of members) {
     const row = el("div", undefined, "row");
@@ -1741,7 +1783,7 @@ async function adminOrganizations() {
   const thead = el("thead");thead.append(head);table.append(thead);
   for (const org of data.organizations) {
     const row = el("tr");row.append(el("td", `${org.name}${org.slug ? " /" + org.slug + "/" : ""}`),el("td", `${org.members}${me.approval_required ? " (" + org.approved_members + " approved)" : ""}`),el("td", String(org.requests)),el("td", `$${org.estimated_cost_usd.toFixed(4)}${org.unknown_cost_requests ? " + unknown costs" : ""}`));
-    const controls = el("td");controls.append(action("Members, invitations & usage", () => openAdminSchool(org)));controls.append(action(org.archived ? "Restore" : "Archive", () => orgLifecycle(org, org.archived ? "restore" : "archive")));if(org.archived) controls.append(action("Delete permanently", () => orgLifecycle(org, "delete")));row.append(controls);body.append(row);
+    const controls = el("td");controls.append(action("Manage organization", () => openAdminSchool(org)));controls.append(action(org.archived ? "Restore" : "Archive", () => orgLifecycle(org, org.archived ? "restore" : "archive")));if(org.archived) controls.append(action("Delete permanently", () => orgLifecycle(org, "delete")));row.append(controls);body.append(row);
   }
   table.append(body);const wrap=el("div",undefined,"usage-table");wrap.append(table);target.append(wrap);
   $("admin-org-prev").disabled=adminOrgPage===1;$("admin-org-next").disabled=!data.has_more;
@@ -1752,7 +1794,37 @@ async function refreshAdminSchool() {
   if (adminSchool?.id !== org.id) return;
   $("admin-school-members").replaceChildren();
   if (!members.length) $("admin-school-members").append(el("p", "No members yet. Invite the school’s first author or administrator.", "muted"));
-  for (const member of members) $("admin-school-members").append(el("p", `${member.name} · ${member.email} · ${member.role}${me.approval_required ? " · " + (member.approved ? "Approved" : "Pending approval") : ""}`));
+  $("admin-gallery").hidden = org.archived;
+  $("admin-gallery-name").value = org.gallery_name;
+  $("admin-gallery-slug").value = org.slug || "org-" + org.id;
+  $("admin-gallery-enabled").checked = org.gallery_enabled;
+  $("admin-gallery-url").textContent = org.gallery_url;
+  $("admin-gallery-url").href = org.gallery_url;
+  for (const member of members) {
+    const row = el("p", `${member.name} · ${member.email} · ${member.role}${me.approval_required ? " · " + (member.approved ? "Approved" : "Pending approval") : ""} `);
+    row.append(action("Move to organization", async () => {
+      const label = el("label", "Destination organization");
+      const select = el("select");
+      label.append(select);
+      option(select, "", "Choose an organization");
+      const destinations = await api("/operator/move-destinations");
+      for (const destination of destinations.filter(o => o.id !== org.id))
+        option(select, destination.id, destination.name + " /" + destination.slug);
+      row.lastElementChild.remove();
+      row.append(label, action("Confirm move", async () => {
+        if (!select.value) return;
+        try {
+          const moved = await api(`/operator/organizations/${org.id}/members/${member.id}/move/${select.value}`, "POST");
+          $("admin-school-error").textContent = moved.retained_contributions
+            ? "Moved. The author keeps access to their existing contributed AskLits." : "Member moved.";
+          await refreshAdminSchool();
+          await refreshMe();
+          await adminOrganizations();
+        } catch (e) { $("admin-school-error").textContent = e.message; }
+      }));
+    }));
+    $("admin-school-members").append(row);
+  }
   $("admin-school-invitations").replaceChildren();
   if (!invites.length) $("admin-school-invitations").append(el("p", "No pending invitations.", "muted"));
   for (const invite of invites) {
@@ -1852,3 +1924,46 @@ if ($("registration-form")) {
     } catch(error){$("registration-error").textContent=error.message;} finally {button.disabled=false;}
   };
 }
+
+async function searchOrganizations() {
+  const results = $("join-results");
+  const rows = await api("/account/organizations?q=" + encodeURIComponent($("join-query").value));
+  results.replaceChildren();
+  if (!rows.length) results.append(el("p", "No available organizations found."));
+  for (const org of rows.sort((a, b) => Number(b.matches_signin) - Number(a.matches_signin))) {
+    const row = el("p", org.name + (org.slug ? " /" + org.slug : "") + (org.matches_signin ? " · Matches your sign-in" : "") + " ");
+    if (org.retry_after) row.append(el("span", "Request declined. You can request again after " + new Date(org.retry_after * 1000).toLocaleString() + "."));
+    else if (org.pending) row.append(el("strong", "Awaiting owner approval"));
+    else row.append(action("Request to join", async () => {
+      try {
+        await api(`/account/organizations/${org.id}/request`, "POST");
+        await searchOrganizations();
+      } catch (e) { row.append(el("span", e.message)); }
+    }));
+    results.append(row);
+  }
+}
+for (const id of ["find-org", "approval-find-org"]) bind(id, async () => {
+  $("join-dialog").showModal();
+  await searchOrganizations();
+});
+bind("join-close", () => $("join-dialog").close());
+$("join-search").onsubmit = event => {
+  event.preventDefault();
+  perform(event.submitter, searchOrganizations);
+};
+$("admin-gallery").onsubmit = async event => {
+  event.preventDefault();
+  try {
+    const changes = await api(`/operator/organizations/${adminSchool.id}/gallery`, "PUT", {
+      name: $("admin-gallery-name").value, slug: $("admin-gallery-slug").value,
+      gallery_enabled: $("admin-gallery-enabled").checked
+    });
+    Object.assign(adminSchool, changes);
+
+    $("admin-school-error").textContent = "";
+    await refreshAdminSchool();
+    await refreshMe();
+    await adminOrganizations();
+  } catch (e) { $("admin-school-error").textContent = e.message; }
+};

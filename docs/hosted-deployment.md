@@ -166,8 +166,17 @@ signature, audience, expiry, nonce, state and PKCE checks.
 
 Users are identified by validated issuer and subject, not email. Google and
 Microsoft accounts with the same email remain separate accounts; automatic
-account merging is intentionally absent. A new identity gets a personal
-workspace. Create a school organization and invite people into it:
+account merging is intentionally absent. New authors start as members of **default** and publish under
+`/contributed/`. They can search for a school in Studio and request membership.
+An organization administrator must first enable **List this organization in search
+and accept requests to join** in gallery settings. Existing workspaces start
+unlisted. After an owner declines a request, the applicant can try again in seven days.
+An owner can remove a self-registered member without disabling their login. A user
+removed from their last organization returns to the default workspace and can publish
+there if they have hosting approval.
+Verified Google Workspace domains and Microsoft tenants identify matching schools
+in search results. An owner reviews requests under **Members & settings**.
+Membership approval and hosting approval are separate. Organization roles are:
 
 - **Member:** create, edit, evaluate, publish and export their own bots.
 - **Administrator:** manage all bots in that organization and invite members.
@@ -307,6 +316,10 @@ References: [FastAPI templates](https://fastapi.tiangolo.com/advanced/templates/
 
 Organization administrators configure the gallery, organization URL name, Google
 Workspace domains, and Microsoft tenant IDs in the organization's sharing panel.
+The Studio dashboard shows the selected workspace’s gallery name, status and link.
+Service administrators can edit the gallery name, link prefix and visibility or
+move members from the organization detail in **Admin**. School AskLits stay with
+their organization when their author moves. The last owner must appoint a successor.
 Creators configure each AskLit's URL name and access in Settings. Public URLs
 always include the organization: `/school/housing-help`. The local development workspace defaults to `/lit/`. The author edits only the
 final segment; the organization prefix is displayed as fixed text. Organization
@@ -563,8 +576,8 @@ failures on later passes. Keep the worker running to complete cleanup.
 `ASKLIT_OPEN_REGISTRATION_UNTIL=2027-01-01` temporarily waives it until that date
 at 00:00 UTC, allowing sign-in and local **Create account** registration without
 hosting approval. The end date is checked on requests and model calls; no restart
-is needed when the date arrives. Signup creates a separate workspace, never joins
-an existing school, and does not verify an email domain or grant operator access.
+is needed when the date arrives. Signup adds an ordinary member to the contributor workspace. School membership
+requires a separate invitation or owner approval.
 
 During open registration, login/terms copy reflects the trial and Admin's hosting
 approval panel and approval status labels are hidden. Existing explicit approvals

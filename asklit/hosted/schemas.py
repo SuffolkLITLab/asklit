@@ -110,11 +110,16 @@ class AccessRequest(Strict):
     password: str = Field(default="", max_length=200)
 
 
-class OrganizationSharing(Strict):
+class GallerySettings(Strict):
+    name: str | None = Field(default=None, min_length=1, max_length=200, pattern=r'\S')
     slug: str = Field(
         min_length=2, max_length=80, pattern=r"^[a-z0-9]+(?:-[a-z0-9]+)*$"
     )
     gallery_enabled: bool = False
+
+
+class OrganizationSharing(GallerySettings):
+    accepts_requests: bool = False
     paid_voice_enabled: bool = False
     paid_voice_daily_calls: int = Field(default=100, ge=1, le=5000)
     allowed_domains: list[str] = Field(default_factory=list, max_length=50)

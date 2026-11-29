@@ -100,3 +100,31 @@ def test_dev_mode_rejects_public_origin():
             dev_mode=True,
             base_url="https://studio.example.org",
         )
+
+
+def test_contributor_prefix_conflict_stops_upgrade(tmp_path, monkeypatch):
+    from pathlib import Path
+    from sqlalchemy import text
+
+    url = f"sqlite:///{tmp_path}/migration.sqlite"
+    monkeypatch.setenv("ASKLIT_DEV_MODE", "true")
+    monkeypatch.setenv("ASKLIT_DATABASE_URL", url)
+    monkeypatch.chdir(tmp_path)
+    root = Path(__file__).resolve().parents[2]
+    config = Config(str(root / "alembic.ini"))
+    config.set_main_option("script_location", str(root / "asklit/hosted/migrations"))
+    command.upgrade(config, "af07ae041294")
+    store = Store(url)
+    with store.engine.begin() as conn:
+        conn.execute(text("INSERT INTO hosted_organizations (id,name,slug,quota_day,calls) VALUES ('legacy','Legacy','legacy','',0)"))
+        conn.execute(text("INSERT INTO hosted_organization_aliases (slug,org_id) VALUES ('contributed','legacy')"))
+    with pytest.raises(RuntimeError, match="legacy already owns the contributed prefix"):
+        command.upgrade(config, "head")
+    with store.engine.begin() as conn:
+        assert conn.scalar(text("SELECT org_id FROM hosted_organization_aliases WHERE slug='contributed'")) == "legacy"
+        conn.execute(text("UPDATE hosted_organization_aliases SET slug='legacy' WHERE org_id='legacy'"))
+    command.upgrade(config, "head")
+    with store.engine.begin() as conn:
+        assert conn.scalar(text("SELECT name FROM hosted_organizations JOIN hosted_organization_aliases ON org_id=id WHERE hosted_organization_aliases.slug='contributed'")) == "default"
+        assert not conn.scalar(text("SELECT accepts_requests FROM hosted_organizations WHERE id='legacy'"))
+    store.engine.dispose()

@@ -8,6 +8,7 @@ from .models import (Organization, Bot, Job, Conversation, UsageEvent, LocalAcco
     User, LoginSession, Membership, Invitation, OrganizationAlias, BotAlias,
     AccessGrant, PasswordKey, Attachment, Turn, Revision, Document, Audit,
     DeletedOrganizationSpend, RateBucket, PendingObjectDeletion, Identity)
+from .contributors import DEFAULT_ID
 from .usage import platform_operator
 from .security import audit
 
@@ -31,6 +32,8 @@ def lifecycle_router(settings, store):
             actor = platform_operator(db, request, True)
             org = db.scalar(select(Organization).where(Organization.id == org_id).with_for_update())
             if not org: raise HTTPException(404, 'Organization not found.')
+            if org.id == DEFAULT_ID and body.archived:
+                raise HTTPException(409, "The shared contributor workspace must stay active.")
             if org.archived != body.archived:
                 org.archived = body.archived
                 if body.archived:

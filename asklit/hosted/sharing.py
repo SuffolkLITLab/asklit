@@ -6,11 +6,33 @@ from uuid import UUID
 from fastapi import APIRouter, HTTPException, Request
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
+from .contributors import DEFAULT_ID
 from .access import ensure_links, hash_password, password_lookup, public_path
 from .models import BotAlias, Organization, OrganizationAlias, PasswordKey
 from .schemas import BotSharing, NewPassword, OrganizationSharing, PasswordState
 from .speech import voice_policy, speech_configured, bot_voice_rules, available_providers, with_providers
 from .security import accessible_bot, audit, login_session, membership
+
+
+def set_gallery(db, org, body):
+    org_id = org.id
+    if (body.slug == 'contributed') != (org.id == DEFAULT_ID):
+        raise HTTPException(422, 'The default workspace uses the contributed prefix.')
+    if re.fullmatch(r"org-[a-f0-9]{32}", body.slug) and body.slug != "org-" + org_id:
+        raise HTTPException(422, "Choose a name outside the reserved org-ID format.")
+    if body.slug in {"api", "auth", "static", "gallery", "health", "docs", "redoc", "openapi", "o", "a", "privacy", "terms"}:
+        raise HTTPException(422, "That organization prefix is reserved.")
+    alias = db.get(OrganizationAlias, body.slug)
+    if alias and alias.org_id != org_id:
+        raise HTTPException(
+            409, "That organization link is already in use."
+        )
+    if not alias:
+        db.add(OrganizationAlias(slug=body.slug, org_id=org_id))
+    org.slug = body.slug
+    org.gallery_enabled = body.gallery_enabled
+    if body.name is not None:
+        org.gallery_name = body.name.strip()
 
 
 def sharing_router(settings, store):
@@ -20,6 +42,8 @@ def sharing_router(settings, store):
         slug = org.slug or "org-" + org.id
         return {
             "slug": slug,
+            "name": org.gallery_name or org.name,
+            "accepts_requests": org.accepts_requests,
             "gallery_enabled": org.gallery_enabled,
             "paid_voice_enabled": org.paid_voice_enabled,
             "paid_voice_daily_calls": org.paid_voice_daily_calls,
@@ -74,19 +98,9 @@ def sharing_router(settings, store):
                     .where(Organization.id == org_id)
                     .with_for_update()
                 )
-                if re.fullmatch(r"org-[a-f0-9]{32}", body.slug) and body.slug != "org-" + org_id:
-                    raise HTTPException(422, "Choose a name outside the reserved org-ID format.")
-                if body.slug in {"api", "auth", "static", "gallery", "health", "docs", "redoc", "openapi", "o", "a", "privacy", "terms"}:
-                    raise HTTPException(422, "That organization prefix is reserved.")
-                alias = db.get(OrganizationAlias, body.slug)
-                if alias and alias.org_id != org_id:
-                    raise HTTPException(
-                        409, "That organization link is already in use."
-                    )
-                if not alias:
-                    db.add(OrganizationAlias(slug=body.slug, org_id=org_id))
-                org.slug = body.slug
-                org.gallery_enabled = body.gallery_enabled
+                set_gallery(db, org, body)
+                if "accepts_requests" in body.model_fields_set:
+                    org.accepts_requests = body.accepts_requests
                 if body.paid_voice_enabled and not org.paid_voice_enabled and not speech_configured(settings):
                     raise HTTPException(422, "The operator must configure paid speech services first.")
                 if "paid_voice_enabled" in body.model_fields_set:
@@ -126,6 +140,8 @@ def sharing_router(settings, store):
                 bot = accessible_bot(db, bot_id, session.user_id, True)
                 if re.fullmatch(r"asklit-[a-f0-9]{32}", body.slug) and body.slug != "asklit-" + bot.id:
                     raise HTTPException(422, "Choose a name outside the reserved asklit-ID format.")
+                if bot.org_id == DEFAULT_ID and body.access_mode == "organization":
+                    raise HTTPException(422, "Join an organization to use organization-only access.")
                 ensure_links(db, bot)
                 alias = db.get(BotAlias, (bot.org_id, body.slug))
                 if alias and alias.bot_id != bot.id:

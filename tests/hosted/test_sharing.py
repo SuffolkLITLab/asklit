@@ -53,7 +53,13 @@ def test_gallery_and_stable_aliases_use_published_snapshot(hosted):
     assert "Secret draft" not in str(gallery)
     assert c.get("/o/school/housing").status_code == 200
     share(hosted, bot, slug="new-housing")
-    org_settings(hosted, slug="new-school")
+    org_settings(hosted, slug="new-school", name="Law clinic")
+    renamed = c.get("/api/public/gallery", params={"organization": "new-school"}).json()
+    assert renamed["organization"]["name"] == renamed["items"][0]["organization"] == "Law clinic"
+    for path, canonical in [("/org-school", "/new-school"), ("/org-school/housing", "/new-school/new-housing")]:
+        redirected = c.get(path, follow_redirects=False)
+        assert redirected.status_code == 308
+        assert redirected.headers["location"].split("?")[0] == canonical
     old = c.get("/o/school/housing", follow_redirects=False)
     assert (
         old.status_code == 308

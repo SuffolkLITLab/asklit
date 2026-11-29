@@ -331,7 +331,7 @@
       }, 600000);
       await listen(version);
     }
-    async function reply(rawText, sources) {
+    async function reply(rawText, sources, recordedAudio) {
       const text = speakable(rawText, sources);
       if (!active) return;
       const version = epoch;
@@ -349,15 +349,17 @@
         );
       state('Speaking…');
       try {
-        if (!(await check(version, 'speak'))) return;
+        if (!recordedAudio && !(await check(version, 'speak'))) return;
         playbackTimer = setTimeout(
           () => {
             if (version === epoch) fail('Speech playback timed out.');
           },
           Math.max(120000, text.length * 100)
         );
-        if (config.speakMode === 'service') {
-          const blob = await options.synthesize(text);
+        if (recordedAudio || config.speakMode === 'service') {
+          const blob = recordedAudio
+            ? new Blob([Uint8Array.from(atob(recordedAudio), c => c.charCodeAt(0))], { type: 'audio/wav' })
+            : await options.synthesize(text);
           if (version !== epoch || !active) return;
           audioUrl = env.URL.createObjectURL(blob);
           const audio = new env.Audio(audioUrl);
@@ -397,11 +399,11 @@
         if (version === epoch) fail(e);
       }
     }
-    async function read(text, value, sources) {
+    async function read(text, value, sources, recordedAudio) {
       stop();
       config = modes({ mode: 'browser', ...value, readReplies: true, loop: false });
       active = true;
-      await reply(text, sources);
+      await reply(text, sources, recordedAudio);
     }
     const hidden = () => {
       if (env.document?.hidden) stop();

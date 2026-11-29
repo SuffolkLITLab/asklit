@@ -129,7 +129,7 @@ def meter(store, bot, purpose):
     finally:_usage_context.reset(marker)
 
 
-def begin_call(settings, preset, model, messages=None):
+def begin_call(settings, preset, model, messages=None, *, voice_selection=None):
     context=_usage_context.get()
     if context is None:
         if settings.approval_required or settings.monthly_ai_budget_usd is not None:raise RuntimeError('Model call requires a usage context.')
@@ -143,20 +143,31 @@ def begin_call(settings, preset, model, messages=None):
         if settings.approval_required and (not owner or not owner.author_approved):
             raise HTTPException(403,'The author must be approved for hosting before using AI services.')
         from .budget import reserve_budget
-        reservation = reserve_budget(db, settings, model, messages)
-        event=UsageEvent(budget_reserved_usd=reservation,org_id=org_id,bot_id=bot_id,owner_id=bot.owner_id,purpose=purpose,preset=preset,model=model['model'],
+        external = False
+        if voice_selection is not None:
+            from . import voice_pilots
+            from .models import Revision
+            revision = db.get(Revision, bot.published_id) if bot.published_id else None
+            config = bot.draft if purpose == "preview" else revision.config if revision else {}
+            if bot.archived or voice_pilots.selected(config, org, settings, owner, bot) != voice_selection:
+                raise HTTPException(403, "Voice settings changed. Try again.")
+            external = voice_selection[1].source != "hosted"
+        reservation = 0.0 if external else reserve_budget(db, settings, model, messages)
+        event=UsageEvent(budget_reserved_usd=reservation,estimated_cost_usd=0.0 if external else None,org_id=org_id,bot_id=bot_id,owner_id=bot.owner_id,purpose=purpose,preset=preset,model=model['model'],
                          input_rate=model.get('input_usd_per_million'),output_rate=model.get('output_usd_per_million'))
         db.add(event);db.flush();event_id=event.id
     return store,event_id
 
 
-def finish_call(handle, status, usage, elapsed):
+def finish_call(handle, status, usage, elapsed, *, estimated_cost=None):
     if handle is None:return
     store,event_id=handle
     with store.transaction() as db:
         event=db.get(UsageEvent,event_id)
         if event is None:return  # Deleted organization: reservation remains in anonymous totals.
         event.status=status;event.latency_ms=int(elapsed*1000)
+        if estimated_cost is not None:
+            event.estimated_cost_usd = estimated_cost
         if usage:
             event.input_tokens=usage.get('input_tokens')
             event.output_tokens=usage.get('output_tokens')

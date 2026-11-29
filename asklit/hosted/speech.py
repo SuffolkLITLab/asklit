@@ -18,7 +18,7 @@ from fastapi import File, HTTPException, Request, UploadFile
 from fastapi.responses import Response
 from sqlalchemy import select
 
-from .models import Bot, Conversation, Organization, RateBucket, Revision, Turn, UsageEvent
+from .models import User, Bot, Conversation, Organization, RateBucket, Revision, Turn, UsageEvent
 from .schemas import SpeechRequest
 from .security import accessible_bot, login_session, token
 
@@ -128,7 +128,7 @@ def finish_speech_event(store, event_id, status, cost, elapsed):
 def instructor_voice(config):
     """What the instructor chose for this AskLit. Voice is on by default with free browser modes; paid voice needs the instructor to choose Service."""
     config = config or {}
-    return {"enabled": config.get("voice_enabled", True), "listen": config.get("voice_listen", "browser"),
+    return {"funding": config.get("voice_funding", "default"), "model": config.get("voice_model"), "enabled": config.get("voice_enabled", True), "listen": config.get("voice_listen", "browser"),
             "speak": config.get("voice_speak", "browser"), "persona": config.get("voice_persona", "neutral"),
             "listen_provider": config.get("voice_listen_provider", "default"),
             "speak_provider": config.get("voice_speak_provider", "default")}
@@ -163,13 +163,20 @@ def bot_voice_rules(db, bot, published=True):
     return instructor_voice(revision.config if revision else bot.draft)
 
 
-def voice_policy(org, settings, rules=None):
+def voice_policy(org, settings, rules=None, owner=None, bot=None):
     settings = with_providers(settings, rules) if rules is not None else settings
     enabled = bool(org.paid_voice_enabled)
     stt, tts = enabled and kind_configured(settings, "transcribe"), enabled and kind_configured(settings, "speak")
     # `paid` (both directions) stays for clients that only know the combined Service mode.
     policy = {"browser": True, "paid": stt and tts, "paid_stt": stt, "paid_tts": tts,
               "max_recording_seconds": MAX_SECONDS, "max_speech_characters": max_speech_chars(settings)}
+    if rules and rules["enabled"] and rules.get("model"):
+        from .voice_pilots import available
+        funding = rules.get("funding", "default")
+        policy["voice_model"] = rules["model"]
+        if not (rules["model"] in available(org, settings, funding, owner)
+                and (funding != "creator" or (bot and rules["model"] in bot.creator_voice_grants))):
+            policy["voice_unavailable"] = True
     if rules is not None:  # participants: the instructor's choices are fixed
         policy.update(locked=True, enabled=bool(rules["enabled"]), persona=rules["persona"],
                       listen_mode="service" if rules["listen"] == "service" and stt else "browser",
@@ -391,7 +398,7 @@ def add_public_speech_routes(router, settings, store, authorize_conversation):
     def policy(conversation_id: str, request: Request):
         with store.transaction() as db:
             org_id, _, _, bot = authorize(db, conversation_id, request)
-            return voice_policy(db.get(Organization, org_id), settings, bot_voice_rules(db, bot))
+            return voice_policy(db.get(Organization, org_id), settings, bot_voice_rules(db, bot), db.get(User, bot.owner_id), bot)
 
     @router.post("/conversations/{conversation_id}/transcribe")
     def transcribe(conversation_id: str, request: Request, file: UploadFile = File(...)):

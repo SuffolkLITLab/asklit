@@ -9,7 +9,8 @@ from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import Response
 from .usage import meter
 from .storage import object_store
-from .speech import add_preview_speech_routes
+from . import voice_pilots
+from .speech import add_preview_speech_routes, reserve_speech
 from .contributors import DEFAULT_ID, leave_unused_default
 from .access import ensure_links, public_path
 from sqlalchemy import func, or_, select
@@ -136,6 +137,17 @@ def publication_bot(db, settings, bot_id, user_id):
     if bot.owner_id != owner_id:
         raise HTTPException(409, "The owner changed. Reload and try again.")
     return bot
+
+
+def trim_creator_voice_grants(db, bot):
+    """Retire personal billing consent once neither the draft nor the publication uses it."""
+    if not bot.creator_voice_grants:
+        return
+    configs = [bot.draft]
+    if bot.published_id:
+        configs.append(db.get(Revision, bot.published_id).config)
+    needed = {c.get("voice_model") for c in configs if c.get("voice_funding") == "creator" and c.get("voice_enabled", True)}
+    bot.creator_voice_grants = [model for model in bot.creator_voice_grants if model in needed]
 
 
 def management_router(settings, store, runtime):
@@ -366,12 +378,19 @@ def management_router(settings, store, runtime):
             session = login_session(db, request, True)
             bot = accessible_bot(db, bot_id, session.user_id, True)
             check_version(bot, body.version)
+            if config.get("voice_funding") == "creator" and config.get("voice_model"):
+                model = config["voice_model"]
+                if model not in bot.creator_voice_grants:
+                    if bot.owner_id != session.user_id:
+                        raise HTTPException(403, "Only the AskLit owner can authorize their personal voice key.")
+                    bot.creator_voice_grants = [*bot.creator_voice_grants, model]
             if body.instructor_notes is not None:bot.instructor_notes = body.instructor_notes
             if hashed:bot.instructor_password_hash = hashed
             if body.instructor_shared is False:bot.instructor_password_hash = ""
             if body.instructor_shared and not bot.instructor_password_hash:
                 raise HTTPException(422, "Set an instructor password of at least 12 characters.")
             bot.draft, bot.title, bot.version = config, config["title"], bot.version + 1
+            trim_creator_voice_grants(db, bot)
             audit(db, session.user_id, bot.org_id, "bot.save", bot.id)
             return bot_view(bot)
 
@@ -392,6 +411,8 @@ def management_router(settings, store, runtime):
             bot = accessible_bot(db, bot_id, session.user_id, True)
             membership(db, bot.org_id, session.user_id, True)
             membership(db, bot.org_id, body.owner_id)
+            if bot.owner_id != body.owner_id:
+                bot.creator_voice_grants = []
             bot.owner_id = body.owner_id
             audit(db, session.user_id, bot.org_id, "bot.transfer", bot.id)
             return bot_view(bot)
@@ -547,6 +568,7 @@ def management_router(settings, store, runtime):
             db.add(revision)
             db.flush()
             bot.published_id = revision.id
+            trim_creator_voice_grants(db, bot)
             ensure_links(db, bot)
             audit(db, session.user_id, bot.org_id, "bot.publish", revision.id)
             return {
@@ -561,6 +583,7 @@ def management_router(settings, store, runtime):
             session = login_session(db, request, True)
             bot = accessible_bot(db, bot_id, session.user_id, True)
             bot.published_id = None
+            trim_creator_voice_grants(db, bot)
             audit(db, session.user_id, bot.org_id, "bot.unpublish", bot.id)
             return {"published": False}
 
@@ -588,6 +611,7 @@ def management_router(settings, store, runtime):
                 raise HTTPException(404)
             validate_config(revision.config, settings)
             bot.published_id = revision.id
+            trim_creator_voice_grants(db, bot)
             audit(db, session.user_id, bot.org_id, "bot.rollback", revision.id)
             return {"revision_id": revision.id}
 
@@ -628,12 +652,27 @@ def management_router(settings, store, runtime):
             attachment_context(bot.draft, [a.model_dump() for a in body.attachments])
             reserve_calls(db, bot.org_id, settings)
             config = bot.draft
+            extra = {}
+            if body.voice:
+                org = db.get(Organization, bot.org_id)
+                extra["voice_model"] = voice_pilots.selected(config, org, settings, db.get(User, bot.owner_id), bot)
+                reserve_speech(db, org, "author:" + session.user_id, request, settings)
         try:
             with meter(store, bot, "preview"):
-                return runtime.answer(
+                result = runtime.answer(
                     config, docs, body.message, body.profile, body.history,
-                    attachments=[a.model_dump() for a in body.attachments],
+                    attachments=[a.model_dump() for a in body.attachments], **extra,
                 )
+            if body.voice:
+                with store.transaction() as db:
+                    session = login_session(db, request, True)
+                    bot = accessible_bot(db, bot_id, session.user_id)
+                    selection = voice_pilots.selected(
+                        bot.draft, db.get(Organization, bot.org_id), settings, db.get(User, bot.owner_id), bot,
+                    )
+                    if selection != extra["voice_model"]:
+                        raise HTTPException(403, "Voice settings changed. Try the preview again.")
+            return result
         except HTTPException:
             raise
         except Exception:
@@ -827,6 +866,7 @@ def management_router(settings, store, runtime):
                     "Import into a new bot so existing documents are not reassigned.",
                 )
             bot.draft, bot.title, bot.version = config, config["title"], bot.version + 1
+            trim_creator_voice_grants(db, bot)
             audit(db, session.user_id, bot.org_id, "workspace.import", bot.id)
             return {
                 "bot": bot_view(bot),

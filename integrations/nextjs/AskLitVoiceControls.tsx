@@ -9,14 +9,16 @@ import {
 import { createVoiceController } from './asklitVoice';
 
 export type VoiceHandle = {
-  reply: (text: string) => Promise<void>;
+  reply: (text: string, audio?: string) => Promise<void>;
+  isActive: () => boolean;
   stop: () => void;
   wait: () => void;
 };
-type Policy = { browser: boolean; paid: boolean };
+type Policy = { browser: boolean; paid: boolean; enabled?: boolean; voice_unavailable?: boolean };
 type Props = {
   policy: Policy;
   answer: string;
+  answerAudio?: string;
   busy: boolean;
   getPolicy: () => Promise<Policy>;
   transcribe: (audio: Blob) => Promise<string>;
@@ -91,8 +93,9 @@ const AskLitVoiceControls = forwardRef<VoiceHandle, Props>(
     useImperativeHandle(
       ref,
       () => ({
-        reply: async (text) => {
-          await controller.current?.reply(text);
+        isActive: () => !!controller.current?.isActive(),
+        reply: async (text, audio) => {
+          await controller.current?.reply(text, [], audio);
         },
         stop: () => controller.current?.stop(),
         wait: () => controller.current?.wait(),
@@ -110,12 +113,12 @@ const AskLitVoiceControls = forwardRef<VoiceHandle, Props>(
       fn();
     };
     return (
-      <section className="mt-3" aria-label="Voice controls">
+      <section className="mt-3" aria-label="Voice controls" hidden={props.policy.enabled === false}>
         <div className="d-flex align-items-center gap-2 flex-wrap">
           <button
             type="button"
             className="btn btn-outline-secondary"
-            disabled={props.busy && !state.active}
+            disabled={(props.busy || props.policy.voice_unavailable) && !state.active}
             onClick={() =>
               state.active
                 ? controller.current?.stop()
@@ -142,7 +145,7 @@ const AskLitVoiceControls = forwardRef<VoiceHandle, Props>(
             className="btn btn-link"
             disabled={props.busy || state.active || !props.answer}
             onClick={() =>
-              void controller.current?.read(props.answer, config())
+              void controller.current?.read(props.answer, config(), [], props.answerAudio)
             }
           >
             Read reply
@@ -159,7 +162,7 @@ const AskLitVoiceControls = forwardRef<VoiceHandle, Props>(
               </button>
             )}
           <span role="status" className="small text-muted">
-            {state.stage}
+            {props.policy.voice_unavailable ? "Voice unavailable. You can type your question." : state.stage}
           </span>
         </div>
         <details className="mt-2">

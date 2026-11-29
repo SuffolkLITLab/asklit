@@ -1,7 +1,7 @@
 /* Small DOM adapter; the voice lifecycle is shared with the static React client. */
 function mountVoicePanel(prefix, options) {
   const node = suffix => document.getElementById(prefix + "-voice-" + suffix);
-  let answer = "", answerSources = [], answerId = "", busy = false, active = false, persona = "neutral";
+  let answer = "", answerSources = [], answerId = "", answerAudio = null, busy = false, unavailable = false, active = false, persona = "neutral";
   const config = () => ({ listenMode: node("listen").value, speakMode: node("speak").value, loop: node("loop").checked,
     readReplies: node("read").checked, lang: node("lang").value || navigator.language, persona });
   const voice = AskLitVoice.createVoiceController({
@@ -14,14 +14,14 @@ function mountVoicePanel(prefix, options) {
     onState: state => {
       active = state.active;
       node("label").textContent = active ? "Stop voice" : "Start voice";
-      node("toggle").disabled = busy && !active;
+      node("toggle").disabled = (busy || unavailable) && !active;
       node("status").textContent = state.stage;
       node("finish").hidden = !(active && node("listen").value === "service" && state.stage === "Listening…");
       node("play").disabled = busy || active || !answer;
     },
   });
   node("toggle").onclick = () => active ? voice.stop() : void voice.start(config());
-  node("play").onclick = () => void voice.read(answer, config(), answerSources);
+  node("play").onclick = () => void voice.read(answer, config(), answerSources, answerAudio);
   node("finish").onclick = () => voice.finish();
   for (const key of ["listen", "speak", "loop", "read", "lang"]) node(key).onchange = () => {
     voice.stop();
@@ -46,14 +46,21 @@ function mountVoicePanel(prefix, options) {
   return {
     stop: () => voice.stop(),
     wait: () => voice.wait(),
-    reply: (text, sources) => voice.reply(text, sources),
+    isActive: voice.isActive,
+    reply: voice.reply,
     setBusy(value) {
       busy = value;
-      node("toggle").disabled = busy && !active;
+      node("toggle").disabled = (busy || unavailable) && !active;
       node("play").disabled = busy || active || !answer;
     },
-    setAnswer(text, id = "", sources = []) { answer = text; answerId = id; answerSources = sources; node("play").disabled = busy || active || !answer; },
+    setAnswer(text, id = "", sources = [], audio = null) { answerAudio = audio; answer = text; answerId = id; answerSources = sources; node("play").disabled = busy || active || !answer; },
     setPolicy(policy) {
+      unavailable = !!policy.voice_unavailable;
+      if (unavailable) {
+        voice.stop();
+        node("hint").textContent = "This voice model is currently unavailable. You can type your question.";
+      }
+      node("toggle").disabled = (busy || unavailable) && !active;
       for (const [key, paid] of [["listen", policy.paid_stt ?? policy.paid], ["speak", policy.paid_tts ?? policy.paid]]) {
         node(key).querySelector('[value="service"]').disabled = !paid;
         if (!paid && node(key).value === "service") { voice.stop(); node(key).value = "browser"; }

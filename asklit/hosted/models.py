@@ -24,6 +24,7 @@ class User(Base):
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=uid)
     email: Mapped[str] = mapped_column(String(320))
     name: Mapped[str] = mapped_column(String(200))
+    voice_keys: Mapped[dict] = mapped_column(JSON, default=dict, server_default="{}", deferred=True)
     author_approved: Mapped[bool] = mapped_column(Boolean, default=False)
     platform_admin: Mapped[bool] = mapped_column(Boolean, default=False)
     approval_deleted: Mapped[bool] = mapped_column(Boolean, default=False)
@@ -81,6 +82,9 @@ class Organization(Base):
     gallery_name: Mapped[str | None] = mapped_column(String(200), nullable=True)
     gallery_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
     local_accounts_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    voice_keys: Mapped[dict] = mapped_column(JSON, default=dict, server_default="{}", deferred=True)
+    organization_voice_billing: Mapped[bool] = mapped_column(Boolean, default=False)
+    disabled_voice_pilots: Mapped[list] = mapped_column(JSON, default=list, server_default="[]")
     paid_voice_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
     paid_voice_daily_calls: Mapped[int] = mapped_column(Integer, default=100)
     allowed_domains: Mapped[list] = mapped_column(JSON, default=list)
@@ -128,6 +132,7 @@ class Invitation(Base):
 
 class Bot(Base):
     __tablename__ = "hosted_bots"
+    creator_voice_grants: Mapped[list] = mapped_column(JSON, default=list, server_default="[]")
     instructor_notes: Mapped[str] = mapped_column(Text, default="")
     instructor_password_hash: Mapped[str] = mapped_column(Text, default="")
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=uid)

@@ -16,6 +16,8 @@ class Settings:
     secret_key: str = field(repr=False)
     speech_base_url: str = "https://api.openai.com/v1"
     speech_api_key: str = field(default="", repr=False)
+    gemini_api_key: str = field(default="", repr=False)
+    openai_realtime_key: str = field(default="", repr=False)
     speech_key_header: str = "Authorization"
     speech_stt_model: str = ""
     speech_tts_model: str = ""
@@ -231,6 +233,8 @@ class Settings:
             monthly_ai_budget_usd=float(os.environ["ASKLIT_MONTHLY_AI_BUDGET_USD"]) if os.getenv("ASKLIT_MONTHLY_AI_BUDGET_USD") else None,
             speech_base_url=os.getenv("ASKLIT_SPEECH_BASE_URL", "https://api.openai.com/v1").rstrip("/"),
             speech_api_key=os.getenv("ASKLIT_SPEECH_API_KEY", ""),
+            gemini_api_key=os.getenv("GEMINI_API_KEY", ""),
+            openai_realtime_key=os.getenv("OPENAI_API_KEY", ""),
             speech_key_header=os.getenv("ASKLIT_SPEECH_KEY_HEADER", "Authorization"),
             speech_stt_model=os.getenv("ASKLIT_SPEECH_STT_MODEL", ""),
             speech_tts_model=os.getenv("ASKLIT_SPEECH_TTS_MODEL", ""),

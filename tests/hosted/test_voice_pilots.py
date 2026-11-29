@@ -1,0 +1,240 @@
+"""Paid pilot routing, creator consent, funding boundaries, and provider wire contracts."""
+import asyncio
+import base64
+import json
+
+import pytest
+from sqlalchemy import select
+
+from asklit.hosted import voice_pilots as pilots
+from asklit.hosted.budget import committed_cost, month_start
+from asklit.hosted.models import Organization, UsageEvent, User
+from test_api import new_bot, publish
+
+
+def save(hosted, bot, **changes):
+    result = hosted[4]("alice").put("/api/bots/" + bot["id"], json={
+        "version": bot["version"], "config": {**bot["config"], **changes}})
+    assert result.status_code == 200, result.text
+    return result.json()
+
+
+def conversation(hosted, bot):
+    public = "/api/public/bots/" + bot["id"]
+    conv = hosted[3].post(public + "/conversations", json={}).json()
+    return "/api/public/conversations/" + conv["id"], {"Authorization": "Bearer " + conv["token"]}
+
+
+def test_voice_billing_permissions_and_secrets(hosted):
+    settings, store, _, _, user, _ = hosted
+    school = "/api/organizations/school/voice-pilots"
+    assert user("owner").get(school).json() == {"disabled_voice_pilots": [], "organization_voice_billing": False}
+    assert user("outsider").get(school).status_code == 404
+    assert user("alice").put(school, json={"disabled_voice_pilots": [pilots.GEMINI]}).status_code == 404
+    assert user("alice").put("/api/voice-keys/school/google", json={"api_key": "secret"}).status_code == 404
+    with store.transaction() as db:
+        db.get(User, "outsider").platform_admin = True
+    operator = user("outsider")
+    assert operator.put(school, json={"disabled_voice_pilots": [pilots.OPENAI]}).status_code == 200
+    assert operator.get("/api/organizations/other/voice-pilots").json()["disabled_voice_pilots"] == []
+    assert operator.put(school, json={"disabled_voice_pilots": ["arbitrary"]}).status_code == 422
+    key = "synthetic-provider-secret"
+    for scope in ["me", "school"]:
+        path = "/api/voice-keys/" + scope
+        response = user("owner").put(path + "/google", json={"api_key": key})
+        assert response.json() == {"configured": ["google"]}
+        assert user("owner").get(path).json() == response.json()
+        assert key not in user("owner").put(path + "/google", json={"invalid": key}).text
+    with store.transaction() as db:
+        first = db.get(Organization, "school").voice_keys["google"]
+        second = db.get(User, "owner").voice_keys["google"]
+        assert first != second and key not in first and key not in second
+        with pytest.raises(Exception, match="credential could not be opened"):
+            pilots.Billing("creator", "owner", "google", first).unlock(settings)
+    assert user("alice").get("/api/voice-keys/me").json() == {"configured": []}
+    assert user("owner").delete("/api/voice-keys/me/google").json() == {"configured": []}
+    client = user("owner")
+    client.headers.pop("x-csrf-token")
+    assert client.delete("/api/voice-keys/school/google").status_code == 403
+
+
+@pytest.mark.parametrize("source", ["creator", "organization", "default"])
+def test_external_voice_turn_bills_selected_account(hosted, monkeypatch, source):
+    settings, store, _, client, user, calls = hosted
+    settings.monthly_ai_budget_usd = 0.000001
+    settings.gemini_api_key = "hosted-key"
+    user("owner").put("/api/voice-keys/school/google", json={"api_key": "school-key"})
+    user("alice").put("/api/voice-keys/me/google", json={"api_key": "personal-key"})
+    if source == "default":
+        user("owner").put("/api/organizations/school/voice-pilots", json={
+            "organization_voice_billing": True, "disabled_voice_pilots": []})
+    bot = save(hosted, new_bot(hosted), voice_model=pilots.GEMINI, voice_funding=source)
+    publish(hosted, bot)
+    updated = save(hosted, bot, voice_extended_thinking=True)
+    seen = []
+    async def provider(settings, model, messages, persona, key):
+        seen.append((model, key["api_key"], messages[-1]["content"]))
+        return {"voice_audio": "synthetic", "answer": "The spoken answer"}
+    monkeypatch.setattr(pilots, "gemini_turn", provider)
+    preview = "/api/bots/" + bot["id"] + "/preview"
+    assert user("alice").post(preview, json={"voice": True, "message": "Preview?"}).status_code == 200
+    assert seen[-1][0] == pilots.EXTENDED
+    path, headers = conversation(hosted, updated)
+    body = {"voice": True, "message": "Published?", "request_id": "one"}
+    assert client.get(path + "/voice", headers=headers).json()["voice_model"] == pilots.GEMINI
+    assert client.post(path + "/messages", headers=headers, json=body).json()["voice_audio"] == "synthetic"
+    assert seen[-1] == (pilots.GEMINI, "personal-key" if source == "creator" else "school-key", "Published?")
+    assert calls == []
+    replay = client.post(path + "/messages", headers=headers, json=body)
+    assert replay.json()["answer"] == "The spoken answer" and "voice_audio" not in replay.json()
+    assert len(seen) == 2
+    with store.transaction() as db:
+        events = list(db.scalars(select(UsageEvent)))
+        assert len(events) == 2 and all(e.status == "succeeded" for e in events)
+        assert events[0].preset == "voice-pilot-" + ("creator" if source == "creator" else "organization")
+        assert committed_cost(db, month_start()) == 0
+    user("owner").put("/api/organizations/school/voice-pilots", json={"disabled_voice_pilots": [pilots.GEMINI]})
+    assert client.get(path + "/voice", headers=headers).json()["voice_unavailable"]
+    assert client.post(path + "/messages", headers=headers, json={**body, "request_id": "two"}).status_code == 403
+    user("owner").put("/api/organizations/school/voice-pilots", json={"disabled_voice_pilots": []})
+    scope = "me" if source == "creator" else "school"
+    user("alice" if source == "creator" else "owner").delete(f"/api/voice-keys/{scope}/google")
+    assert client.post(path + "/messages", headers=headers, json={**body, "request_id": "three"}).status_code == 403
+    assert user("alice").post(preview, json={"voice": True, "message": "Preview?"}).status_code == 403
+    assert len(seen) == 2
+
+
+def test_personal_voice_requires_owner_consent_after_transfer(hosted):
+    _, _, _, client, user, _ = hosted
+    bot = new_bot(hosted)
+    config = {**bot["config"], "voice_funding": "creator", "voice_model": pilots.OPENAI}
+    assert user("owner").put("/api/bots/" + bot["id"], json={"version": bot["version"], "config": config}).status_code == 403
+    bot = save(hosted, bot, **config)
+    user("bob").put("/api/voice-keys/me/openai", json={"api_key": "bob-key"})
+    publish(hosted, bot)
+    assert user("owner").post(f"/api/bots/{bot['id']}/owner", json={"owner_id": "bob"}).status_code == 200
+    path, headers = conversation(hosted, bot)
+    assert client.get(path + "/voice", headers=headers).json()["voice_unavailable"]
+
+
+def test_disabled_during_inference_preserves_conversation(hosted, monkeypatch):
+    settings, store = hosted[:2]
+    settings.openai_realtime_key = "fake"
+    bot = save(hosted, new_bot(hosted), voice_model=pilots.OPENAI)
+    publish(hosted, bot)
+    async def revoke(*args):
+        with store.transaction() as db:
+            db.get(Organization, "school").disabled_voice_pilots = [pilots.OPENAI]
+        return {"answer": "Withheld", "voice_audio": "withheld"}
+    monkeypatch.setattr(pilots, "openai_turn", revoke)
+    path, headers = conversation(hosted, bot)
+    body = {"voice": True, "message": "A question", "request_id": "one"}
+    result = hosted[3].post(path + "/messages", headers=headers, json=body)
+    assert result.status_code == 403 and "withheld" not in result.text
+    assert hosted[3].post(path + "/messages", headers=headers, json={
+        "message": "A typed question", "request_id": "two"}).json()["answer"] == "Grounded answer"
+
+
+@pytest.mark.parametrize("extended", [False, True])
+def test_gemini_wire_model_and_turn_completion(hosted, monkeypatch, extended):
+    frames = []
+    sent = []
+    audio = {"modelTurn": {"parts": [{"inlineData": {"mimeType": "audio/pcm;rate=24000", "data": "AAA="}}]},
+             "outputTranscription": {"text": "Hello"}, "turnComplete": True}
+    if extended:
+        frames.append({"serverContent": {**audio, "interactionStatus": "IN_PROGRESS"}})
+    frames.append({"serverContent": {**audio, "interactionStatus": "IDLE"}})
+    class Socket:
+        async def __aenter__(self): return self
+        async def __aexit__(self, *args): pass
+        async def send(self, data): sent.append(json.loads(data))
+        async def recv(self): return '{"setupComplete":{}}'
+        async def __aiter__(self):
+            for frame in frames: yield json.dumps(frame)
+    def connect(url, *, additional_headers, close_timeout):
+        assert additional_headers == {"x-goog-api-key": "private"}
+        return Socket()
+    monkeypatch.setattr(pilots, "connect", connect)
+    model = pilots.EXTENDED if extended else pilots.GEMINI
+    result = asyncio.run(pilots.gemini_turn(hosted[0], model, [
+        {"role": "system", "content": "A prompt"}, {"role": "user", "content": "A question"}], "neutral", {"api_key": "private"}))
+    setup = sent[0]["setup"]
+    assert setup["model"] == "models/" + model
+    assert setup["generationConfig"].get("thinkingConfig") == ({"thinkingLevel": "HIGH"} if extended else None)
+    assert result["answer"] == ("HelloHello" if extended else "Hello")
+    assert base64.b64decode(result["voice_audio"]).startswith(b"RIFF")
+
+
+def test_nova_byok_protocol_sends_history_and_uses_final_transcript(hosted, monkeypatch):
+    from aws_sdk_bedrock_runtime import client
+    from aws_sdk_bedrock_runtime.models import BidirectionalOutputPayloadPart, InvokeModelWithBidirectionalStreamOutputChunk
+    from asklit.hosted.nova_voice import nova_turn
+
+    sent = []
+    events = iter([
+        {"contentStart": {"contentId": "plan", "role": "ASSISTANT", "type": "TEXT",
+                          "additionalModelFields": '{"generationStage":"SPECULATIVE"}'}},
+        {"textOutput": {"contentId": "plan", "content": "A plan"}},
+        {"audioOutput": {"content": "AAA="}},
+        {"contentStart": {"contentId": "said", "role": "ASSISTANT", "type": "TEXT",
+                          "additionalModelFields": '{"generationStage":"FINAL"}'}},
+        {"textOutput": {"contentId": "said", "content": "Hello"}},
+        {"usageEvent": {"details": {"total": {"input": {"speechTokens": 2, "textTokens": 8},
+                                             "output": {"speechTokens": 3, "textTokens": 1}}}}},
+        {"completionEnd": {"stopReason": "END_TURN"}},
+    ])
+
+    class Stream:
+        @property
+        def input_stream(self): return self
+        async def send(self, chunk): sent.append(json.loads(chunk.value.bytes_)["event"])
+        async def await_output(self): return None, self
+        async def receive(self):
+            payload = json.dumps({"event": next(events)}).encode()
+            return InvokeModelWithBidirectionalStreamOutputChunk(value=BidirectionalOutputPayloadPart(bytes_=payload))
+        async def close(self): pass
+
+    class Client:
+        def __init__(self, config):
+            assert config.aws_access_key_id == "byok-id" and config.aws_session_token == "temporary"
+            assert config.region == "us-east-1"
+        async def invoke_model_with_bidirectional_stream(self, body):
+            assert body.model_id == "amazon.nova-2-5-sonic"
+            return Stream()
+
+    monkeypatch.setattr(client, "BedrockRuntimeClient", Client)
+    key = {"access_key_id": "byok-id", "secret_access_key": "secret", "region": "us-east-1", "session_token": "temporary"}
+    messages = [{"role": r, "content": t} for r, t in [
+        ("system", "Instructions"), ("user", "Previous"), ("assistant", "Response"), ("user", "Next")]]
+    result = asyncio.run(nova_turn(hosted[0], pilots.NOVA_ID, messages, "feminine", key))
+    assert result["answer"] == "Hello" and result["usage"]["input_tokens"] == 10
+    assert sent[1]["promptStart"]["audioOutputConfiguration"]["voiceId"] == "tiffany"
+    assert [event["textInput"]["content"] for event in sent if "textInput" in event] == [m["content"] for m in messages]
+    assert list(sent[-1]) == ["sessionEnd"]
+
+
+def test_provider_error_does_not_switch_to_hosted_or_retry(hosted, monkeypatch):
+    settings, store, _, _, user, _ = hosted
+    settings.openai_realtime_key = "operator"
+    user("alice").put("/api/voice-keys/me/openai", json={"api_key": "failing-key"})
+    bot = save(hosted, new_bot(hosted), voice_model=pilots.OPENAI, voice_funding="creator")
+    seen = []
+    async def reject(settings, model, messages, persona, key):
+        seen.append(key["api_key"])
+        raise ValueError("synthetic provider failure")
+    monkeypatch.setattr(pilots, "openai_turn", reject)
+    result = user("alice").post("/api/bots/" + bot["id"] + "/preview", json={"voice": True, "message": "Hello"})
+    assert result.status_code == 502 and seen == ["failing-key"]
+    with store.transaction() as db:
+        event = db.scalar(select(UsageEvent))
+        assert event.status == "failed" and event.estimated_cost_usd == 0
+
+
+def test_publishing_away_from_creator_billing_retires_consent(hosted):
+    bot = save(hosted, new_bot(hosted), voice_model=pilots.OPENAI, voice_funding="creator")
+    publish(hosted, bot)
+    draft = save(hosted, bot, voice_funding="default")
+    publish(hosted, draft)
+    attempt = hosted[4]("owner").put("/api/bots/" + bot["id"], json={
+        "version": draft["version"], "config": {**draft["config"], "voice_funding": "creator"}})
+    assert attempt.status_code == 403

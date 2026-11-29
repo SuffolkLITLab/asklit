@@ -173,6 +173,9 @@ function readConfig() {
   readProfile();
   Object.assign(bot.config, {
     show_citations: $("show-citations").checked,
+    voice_funding: $("voice-funding").value,
+    voice_model: $("voice-model").value || null,
+    voice_extended_thinking: $("voice-thinking").checked,
     voice_enabled: $("voice-enabled").checked,
     voice_listen: $("voice-listen").value,
     voice_speak: $("voice-speak").value,
@@ -258,6 +261,7 @@ async function dashboard() {
   if (!me.author_approved) { show("approval"); return; }
   updateGalleryNav($("org").value);
   show("dashboard");
+  prepareVoiceKeys("personal-voice-keys", "me");
   const bots = await api("/bots");
   const org = $("org").value;
   $("org-usage").replaceChildren();
@@ -324,9 +328,28 @@ function availableModels() {
     .filter(key => key && (me.models.includes(key) || me.model_labels?.[key]));
 }
 // Grey out paid providers the host has not configured, so an author cannot pick one that cannot run.
+function thinkingVisibility() {
+  $("voice-thinking-label").hidden = $("voice-model").value !== "gemini-3.8-live";
+}
+$("voice-model").addEventListener("change", thinkingVisibility);
 async function voiceProviders() {
   try {
-    const { providers } = await api(`/bots/${bot.id}/voice`);
+    const id = bot.id;
+    const { providers, pilot_choices, organization_voice_billing } = await api(`/bots/${id}/voice`);
+    if (bot?.id !== id) return;
+    const update = () => {
+      const source = $("voice-funding").value;
+      const allowed = pilot_choices[source];
+      for (const opt of $("voice-model").options) opt.disabled = !!opt.value && !allowed.includes(opt.value);
+      const payer = source === "creator" ? "the AskLit owner's account" :
+        source === "organization" || organization_voice_billing ? "the organization's account" : "AskLit hosting";
+      $("voice-billing-status").textContent = $("voice-model").value && !allowed.includes($("voice-model").value)
+        ? "This model is unavailable with this billing source. Check the provider key and organization settings."
+        : `Pilot replies are billed to ${payer}. Paid dictation and read-aloud use the existing speech allowance.`;
+    };
+    $("voice-funding").onchange = update;
+    $("voice-model").onchange = update;
+    update();
     for (const [id, direction] of [["voice-listen-provider", "listen"], ["voice-speak-provider", "speak"]])
       for (const opt of $(id).options)
         opt.disabled = opt.value !== "default" && !providers[direction].includes(opt.value) && opt.value !== $(id).value;
@@ -360,6 +383,10 @@ async function openBot(id) {
   availableModels().forEach((m) => option($("model"), m, me.model_labels?.[m] || m));
   $("model").value = bot.config.model_preset;
   $("show-citations").checked = bot.config.show_citations !== false;
+  $("voice-funding").value = bot.config.voice_funding || "default";
+  $("voice-model").value = bot.config.voice_model || "";
+  $("voice-thinking").checked = !!bot.config.voice_extended_thinking;
+  thinkingVisibility();
   $("voice-enabled").checked = bot.config.voice_enabled !== false;
   $("voice-listen").value = bot.config.voice_listen || "browser";
   $("voice-speak").value = bot.config.voice_speak || "browser";
@@ -800,6 +827,7 @@ $("preview").onsubmit = async (e) => {
     try {
       result = await api(`/bots/${bot.id}/preview`, "POST", {
         message: question,
+        voice: previewVoice.isActive() && !!bot.config.voice_model && bot.config.voice_enabled,
         profile: bot.config.profiles[profileIndex].key,
         history,
         attachments: previewAttachments,
@@ -818,8 +846,8 @@ $("preview").onsubmit = async (e) => {
     );
     $("question").value = "";
     answered = true;
-    previewVoice.setAnswer(result.answer);
-    await previewVoice.reply(result.answer);
+    previewVoice.setAnswer(result.answer, "", result.sources, result.voice_audio);
+    await previewVoice.reply(result.answer, result.sources, result.voice_audio);
   });
   } finally { if (!answered) previewVoice.stop(); previewVoice.setBusy(false); }
 };
@@ -1425,11 +1453,87 @@ function renderOrgSharing(value) {
   $("organization-gallery-link").href = value.gallery_url;
   $("organization-gallery-link").textContent = value.gallery_url;
 }
+function prepareVoiceKeys(id, scope) {
+  const panel = $(id);
+  const url = "/voice-keys/" + encodeURIComponent(scope);
+  const fields = panel.querySelector("fieldset");
+  const provider = panel.querySelector("[data-provider]");
+  const status = panel.querySelector("[data-status]");
+  let configured = [];
+  panel.dataset.scope = scope;
+  const clear = () => panel.querySelectorAll("input").forEach(input => { input.value = ""; });
+  const render = () => {
+    const saved = configured.includes(provider.value);
+    panel.querySelector("[data-api]").hidden = provider.value === "aws";
+    panel.querySelector("[data-aws]").hidden = provider.value !== "aws";
+    panel.querySelector("[data-remove]").disabled = !saved;
+    status.textContent = saved ? "A key is saved. Enter a new one to replace it." : "No key saved for this provider.";
+  };
+  const load = async () => {
+    fields.disabled = true;
+    try {
+      const value = await api(url);
+      if (panel.dataset.scope !== scope) return;
+      configured = value.configured;
+      render();
+      fields.disabled = false;
+    } catch (e) { if (panel.dataset.scope === scope) status.textContent = e.message; }
+  };
+  clear();
+  fields.disabled = true;
+  panel.ontoggle = () => { clear(); if (panel.open) void load(); };
+  if (panel.open) void load();
+  provider.onchange = () => { clear(); render(); };
+  const change = async remove => {
+    const body = {};
+    for (const field of panel.querySelectorAll("[data-key]")) {
+      if (!field.closest("[hidden]") && field.value) body[field.dataset.key] = field.value;
+    }
+    fields.disabled = true;
+    try {
+      const value = await api(url + "/" + provider.value, remove ? "DELETE" : "PUT", remove ? undefined : body);
+      if (panel.dataset.scope !== scope) return;
+      configured = value.configured;
+      clear();
+      render();
+    } catch (e) { if (panel.dataset.scope === scope) status.textContent = e.message; }
+    finally { if (panel.dataset.scope === scope) fields.disabled = false; }
+  };
+  panel.querySelector("[data-save]").onclick = () => void change(false);
+  panel.querySelector("[data-remove]").onclick = () => void change(true);
+}
+async function loadPilotControls(id, orgId) {
+  const panel = $(id);
+  const url = `/organizations/${orgId}/voice-pilots`;
+  panel.dataset.org = orgId;
+  panel.disabled = true;
+  const status = panel.querySelector("[role=status]");
+  status.textContent = "";
+  const policy = await api(url);
+  if (panel.dataset.org !== orgId) return;
+  const choices = Array.from(panel.querySelectorAll("input[value]"));
+  const billing = panel.querySelector("[data-billing]");
+  billing.checked = policy.organization_voice_billing;
+  for (const choice of choices) choice.checked = !policy.disabled_voice_pilots.includes(choice.value);
+  panel.disabled = false;
+  panel.querySelector("button").onclick = async () => {
+    panel.disabled = true;
+    try {
+      await api(url, "PUT", { organization_voice_billing: billing.checked, disabled_voice_pilots: choices.filter(c => !c.checked).map(c => c.value) });
+      if (panel.dataset.org === orgId) status.textContent = "Saved";
+    } catch (e) {
+      if (panel.dataset.org === orgId) status.textContent = e.message;
+    } finally {
+      if (panel.dataset.org === orgId) panel.disabled = false;
+    }
+  };
+}
 async function organization() {
   show("organization");
   const id = $("org").value;
   const org = me.organizations.find((o) => o.id === id);
   $("org-title").textContent = org.name;
+  prepareVoiceKeys("org-voice-keys", id);
   $("invite-role").querySelector("[value=admin]").disabled =
     org.role !== "owner";
   $("invite-link").textContent = "";
@@ -1438,6 +1542,7 @@ async function organization() {
     api(`/organizations/${id}/audit`),
     api(`/organizations/${id}/sharing`),
     api(`/organizations/${id}/local-accounts`),
+    loadPilotControls("org-voice-pilots", id),
   ]);
   renderOrgSharing(organizationSharing);
   $("local-accounts-panel").hidden = !org.local_accounts_enabled;
@@ -1714,7 +1819,9 @@ function renderUsage(target, report) {
   const body=el("tbody");
   for (const r of report.rows) {
     const row=el("tr");
-    for (const value of [`${r.organization} / ${r.asklit}`, `${r.model} / ${r.purpose}`, r.requests, `$${r.estimated_cost_usd.toFixed(6)}`, r.unknown_cost_requests]) row.append(el("td", String(value)));
+    const external = ["voice-pilot-organization", "voice-pilot-creator"].includes(r.preset);
+    const cost = external ? `Billed to ${r.preset.slice("voice-pilot-".length)}` : `$${r.estimated_cost_usd.toFixed(6)}`;
+    for (const value of [`${r.organization} / ${r.asklit}`, `${r.model} / ${r.purpose}`, r.requests, cost, r.unknown_cost_requests]) row.append(el("td", String(value)));
     body.append(row);
   }
   table.append(body);const wrap=el("div",undefined,"usage-table");wrap.append(table);target.append(wrap);
@@ -1800,7 +1907,7 @@ async function adminOrganizations() {
 }
 async function refreshAdminSchool() {
   const org = adminSchool;
-  const [members, invites, usage] = await Promise.all([api(`/operator/organizations/${org.id}/members`),api(`/operator/organizations/${org.id}/invitations`),api(`/operator/organizations/${org.id}/usage?days=${$("admin-org-days").value}`)]);
+  const [members, invites, usage] = await Promise.all([api(`/operator/organizations/${org.id}/members`),api(`/operator/organizations/${org.id}/invitations`),api(`/operator/organizations/${org.id}/usage?days=${$("admin-org-days").value}`), org.archived ? null : loadPilotControls("admin-voice-pilots", org.id)]);
   if (adminSchool?.id !== org.id) return;
   $("admin-school-members").replaceChildren();
   if (!members.length) $("admin-school-members").append(el("p", "No members yet. Invite the school’s first author or administrator.", "muted"));
@@ -1843,6 +1950,8 @@ async function refreshAdminSchool() {
   renderUsage($("admin-school-usage"), usage);
 }
 async function openAdminSchool(org) {
+  $("admin-voice-pilots").hidden = $("admin-voice-keys").hidden = !!org.archived;
+  if (!org.archived) prepareVoiceKeys("admin-voice-keys", org.id);
   adminSchool=org;$("admin-school-title").textContent=org.name;
   $("admin-school-error").textContent="";$("admin-school-link-label").hidden=true;$("admin-school-copy").hidden=true;
   $("admin-school-invite").reset();$("admin-school-dialog").showModal();

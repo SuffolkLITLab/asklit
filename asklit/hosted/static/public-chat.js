@@ -293,7 +293,7 @@ $("chat-send").onsubmit = async (event) => {
     retry =
       retry?.message === question
         ? retry
-        : { message: question, request_id: crypto.randomUUID() };
+        : { message: question, request_id: crypto.randomUUID(), voice: chatVoice.isActive() && !!metadata.voice?.voice_model };
     pending = append("assistant", "Thinking…");
     const result = await request(
       `/api/public/conversations/${session.id}/messages`,
@@ -306,15 +306,15 @@ $("chat-send").onsubmit = async (event) => {
     append("user", question);
     append("assistant", result.answer, result.sources);
     remember(question, result);
-    chatVoice.setAnswer(result.answer, retry.request_id, result.sources);
+    chatVoice.setAnswer(result.answer, retry.request_id, result.sources, result.voice_audio);
     retry = null;
     $("chat-question").value = "";
-    await chatVoice.reply(result.answer, result.sources);
+    await chatVoice.reply(result.answer, result.sources, result.voice_audio);
   } catch (e) {
     chatVoice.stop();
     if (e.status && !["turn_pending", "conversation_busy"].includes(e.code))
       retry = null;
-    if (e.status === 403 || e.status === 404) {
+    if ((e.status === 403 && !e.code?.startsWith("voice_")) || e.status === 404) {
       session = null;
       persist();
       chatVoice.setAnswer("", "");

@@ -3,6 +3,8 @@
 from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
+from .voice_pilots import Pilot
+
 
 class Strict(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
@@ -48,6 +50,9 @@ class GenerateScenarios(Strict):
 class BotConfig(Strict):
     show_citations: bool = True
     # Instructor-controlled voice. Participants cannot change these.
+    voice_funding: Literal["default", "organization", "creator"] = "default"
+    voice_model: Pilot | None = None
+    voice_extended_thinking: bool = False
     voice_enabled: bool = True  # master switch; free browser voice needs no opt-in, and nobody is required to use it
     voice_listen: Literal["browser", "service"] = "browser"
     voice_speak: Literal["browser", "service"] = "browser"
@@ -142,7 +147,13 @@ class PasswordState(Strict):
     enabled: bool
 
 
+class VoicePilotPolicy(Strict):
+    disabled_voice_pilots: set[Pilot]
+    organization_voice_billing: bool = False
+
+
 class Message(Strict):
+    voice: bool = False
     message: str = Field(min_length=1, max_length=8000)
     request_id: str = Field(pattern=r"^[a-zA-Z0-9_-]{1,100}$")
 
@@ -153,6 +164,7 @@ class PreviewAttachment(Strict):
 
 
 class Preview(Strict):
+    voice: bool = False
     attachments: list[PreviewAttachment] = Field(default_factory=list, max_length=3)
     message: str = Field(min_length=1, max_length=8000)
     profile: str = "default"

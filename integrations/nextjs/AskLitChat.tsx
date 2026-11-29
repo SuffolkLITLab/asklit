@@ -5,12 +5,12 @@ import AskLitInstructorNotes from './AskLitInstructorNotes';
 import AskLitVoiceControls, { VoiceHandle } from './AskLitVoiceControls';
 
 type Source = { filename: string; page: number; content: string };
-type Answer = { answer: string; sources: Source[] };
+type Answer = { answer: string; voice_audio?: string; sources: Source[] };
 type Metadata = {
   id?: string;
   organization?: { name: string; slug: string | null };
   title: string;
-  voice?: { browser: boolean; paid: boolean };
+  voice?: { browser: boolean; paid: boolean; voice_model?: string; voice_unavailable?: boolean; enabled?: boolean };
   locked?: boolean;
   access_mode?: string;
   url?: string;
@@ -57,7 +57,7 @@ export default function AskLitChat({
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [question, setQuestion] = useState('');
   const voice = useRef<VoiceHandle | null>(null);
-  const lastVoiceAnswer = useRef({ text: '', id: '' });
+  const lastVoiceAnswer = useRef<{ text: string; id: string; audio?: string }>({ text: '', id: '' });
   const [voiceAnswer, setVoiceAnswer] = useState('');
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const fileInput = useRef<HTMLInputElement | null>(null);
@@ -292,7 +292,7 @@ export default function AskLitChat({
       const request =
         retry.current?.message === message
           ? retry.current
-          : { message, request_id: crypto.randomUUID() };
+          : { message, request_id: crypto.randomUUID(), voice: !!voice.current?.isActive() && !!metadata.voice?.voice_model };
       retry.current = request;
       const result = await post<Answer>(
         `/api/public/conversations/${session.current.id}/messages`,
@@ -305,11 +305,11 @@ export default function AskLitChat({
         { role: 'user', content: message },
         { role: 'assistant', content: result.answer, sources: result.sources },
       ]);
-      lastVoiceAnswer.current = { text: result.answer, id: request.request_id };
+      lastVoiceAnswer.current = { text: result.answer, id: request.request_id, audio: result.voice_audio };
       setVoiceAnswer(result.answer);
       retry.current = null;
       setQuestion('');
-      await voice.current?.reply(result.answer);
+      await voice.current?.reply(result.answer, result.voice_audio);
     } catch (e) {
       if (version === generation.current) voice.current?.stop();
       if (version === generation.current)
@@ -827,6 +827,7 @@ export default function AskLitChat({
             ref={voice}
             busy={busy}
             answer={voiceAnswer}
+            answerAudio={lastVoiceAnswer.current.audio}
             policy={metadata.voice || { browser: true, paid: false }}
             getPolicy={voicePolicy}
             transcribe={async (audio) =>

@@ -1,3 +1,28 @@
+{% set pilot_models = [('gemini-3.8-live', 'Gemini 3.8 Live'), ('amazon-nova-2.5-sonic', 'Amazon Nova 2.5 Sonic'), ('gpt-realtime-2.1', 'GPT-Realtime-2.1')] %}
+{% macro pilot_controls(id) -%}
+<fieldset id="{{ id }}" disabled><legend>Voice pilots for this organization</legend>
+  {% for value, label in pilot_models %}<label class="choice"><input type="checkbox" value="{{ value }}"><span>{{ label }}</span></label>{% endfor %}
+  <label class="choice"><input type="checkbox" data-billing><span>Bill the organization's provider accounts for pilot turns by default</span></label>
+  <button type="button" class="secondary">Save voice pilots</button>
+  <span role="status" class="muted"></span>
+</fieldset>
+{%- endmacro %}
+{% macro voice_keys(id, label) -%}
+<details id="{{ id }}" class="panel"><summary>{{ label }}</summary>
+  <fieldset disabled><legend>Provider credentials</legend>
+    <label>Provider<select data-provider><option value="google">Google Gemini</option><option value="openai">OpenAI</option><option value="aws">Amazon Bedrock</option></select></label>
+    <p data-status class="muted" role="status"></p>
+    <label data-api>API key<input type="password" data-key="api_key" autocomplete="new-password" maxlength="8192"></label>
+    <div data-aws hidden>
+      <label>AWS access key ID<input type="password" data-key="access_key_id" autocomplete="new-password"></label>
+      <label>AWS secret access key<input type="password" data-key="secret_access_key" autocomplete="new-password"></label>
+      <label>Session token (if using temporary credentials)<input type="password" data-key="session_token" autocomplete="new-password"></label>
+      <label>Bedrock region<select data-key="region">{% for region in ['us-east-1','us-west-2','eu-north-1','ap-northeast-1'] %}<option>{{ region }}</option>{% endfor %}</select></label>
+    </div>
+    <button type="button" data-save>Save key</button><button type="button" data-remove class="quiet">Remove key</button>
+  </fieldset>
+</details>
+{%- endmacro %}
 <!doctype html>
 <html lang="en">
 <head>
@@ -53,6 +78,7 @@
     <div class="actions"><p id="workspace-gallery"></p><button id="edit-gallery" class="secondary">Gallery settings</button></div>
     <button id="find-org" class="secondary">Join an organization</button>
     <div id="bots" class="cards"></div>
+    {{ voice_keys("personal-voice-keys", "My voice provider keys") }}
   </section>
   <section id="organization" hidden>
     <button class="quiet back">← Your AskLits</button><h1 id="org-title">Organization</h1>
@@ -66,12 +92,14 @@
       <label>Microsoft tenant IDs<textarea id="organization-tenants" rows="2" placeholder="One tenant UUID per line"></textarea></label>
       <p class="muted">Members can sign in. These rules also admit accounts from the selected Google domains or Microsoft tenants.</p>
       <h2>Voice</h2><p class="muted">Browser voice is available to everyone.</p>
-      <label class="choice"><input id="organization-paid-voice" type="checkbox"><span>Allow paid speech services</span></label>
+      <label class="choice"><input id="organization-paid-voice" type="checkbox"><span>Allow paid transcription and read-aloud services</span></label>
       <p id="organization-voice-status" class="muted"></p>
       <label>Paid speech requests per day<input id="organization-voice-limit" type="number" min="1" max="5000" value="100"></label>
       <p class="muted">A spoken exchange usually uses two speech requests, plus a normal model answer.</p>
       <button id="save-organization-sharing">Save organization settings</button>
     </details>
+    {{ pilot_controls("org-voice-pilots") }}
+    {{ voice_keys("org-voice-keys", "Organization voice provider keys") }}
     <details class="panel"><summary>Usage &amp; cost</summary><p>Model calls and estimated AI cost for this organization over the last 30 days.</p><button id="refresh-org-usage" class="secondary">Refresh usage</button><div id="org-usage"></div></details>
     <div class="panel"><h2>Members</h2><div id="members"></div><div id="membership-requests"></div></div>
     <div id="local-accounts-panel" class="panel"><div class="heading"><h2>Local accounts</h2><button id="new-local-account">Create account</button></div><div id="local-accounts"></div></div>
@@ -158,7 +186,12 @@
       <fieldset class="voice-settings"><legend>Voice for participants</legend>
         <label class="choice"><input id="voice-enabled" type="checkbox" checked><span>Offer voice (dictation and read-aloud)</span></label>
         <label>Transcribe participants’ speech with<select id="voice-listen"><option value="browser">Browser (free)</option><option value="service">Paid service</option></select></label>
-        <label>Read replies aloud with<select id="voice-speak"><option value="browser">Browser (free)</option><option value="service">Paid service (AI voice)</option></select></label>
+        <label>Voice pilot billing<select id="voice-funding"><option value="default">Workspace default</option><option value="organization">Organization credentials</option><option value="creator">Creator's personal credentials</option></select></label>
+        <label>Model for spoken questions<select id="voice-model"><option value="">Use the chat model</option>{% for value, label in pilot_models %}<option value="{{ value }}" disabled>{{ label }}</option>{% endfor %}</select></label>
+        <label id="voice-thinking-label" class="choice" hidden><input id="voice-thinking" type="checkbox"><span>Use Gemini Extended Thinking (higher reasoning, slower replies)</span></label>
+        <p id="voice-billing-status" class="muted" role="status"></p>
+        <p class="muted">Pilot models answer dictated questions in their own voice. Typed questions use the chat model.</p>
+        <label>Read text replies aloud with<select id="voice-speak"><option value="browser">Browser (free)</option><option value="service">Paid service (AI voice)</option></select></label>
         <label>Paid transcription provider<select id="voice-listen-provider"><option value="default">Organization default</option><option value="openai">OpenAI</option><option value="aws">Amazon Transcribe</option></select></label>
         <label>Paid voice provider<select id="voice-speak-provider"><option value="default">Organization default</option><option value="openai">OpenAI (more expressive)</option><option value="aws">Amazon Polly (neural)</option></select></label>
         <label>Voice<select id="voice-persona"><option value="neutral">Neutral / default</option><option value="feminine">Feminine</option><option value="masculine">Masculine</option></select></label>
@@ -232,6 +265,7 @@
 <label>Public link prefix<input id="admin-gallery-slug" required minlength="2" maxlength="80" pattern="[a-z0-9]+(-[a-z0-9]+)*"></label>
 <label class="choice"><input id="admin-gallery-enabled" type="checkbox">Enable gallery</label>
 <p><a id="admin-gallery-url" target="_blank" rel="noopener"></a></p><button>Save gallery settings</button></form>
+{{ pilot_controls("admin-voice-pilots") }}{{ voice_keys("admin-voice-keys", "Organization voice provider keys") }}
 <h3>Members</h3><div id="admin-school-members"></div><h3>Invite a professor</h3><form id="admin-school-invite"><label>Email<input id="admin-school-email" type="email" required maxlength="320"></label><label>Role<select id="admin-school-role"><option value="member">Author — own AskLits</option><option value="admin">Administrator — all organization AskLits</option><option value="owner">Owner — manages administrators too</option></select></label><p class="muted">{% if require_author_approval %}This invitation includes hosting approval. {% endif %}It can be used once within seven days, with Google, Microsoft, or a new local account.</p><button>Create invitation link</button></form><label id="admin-school-link-label" hidden>Invitation link<input id="admin-school-link" readonly></label><button id="admin-school-copy" class="secondary" hidden>Copy link</button><p id="admin-school-error" role="alert"></p><h3>Pending invitations</h3><div id="admin-school-invitations"></div><h3>Usage</h3><div id="admin-school-usage"></div></dialog>
   <dialog id="org-lifecycle-dialog" aria-labelledby="org-lifecycle-title"><form id="org-lifecycle-form"><h2 id="org-lifecycle-title"></h2><p id="org-lifecycle-description"></p><label id="org-lifecycle-confirm-label" hidden>Type the organization’s name to confirm<input id="org-lifecycle-confirm" autocomplete="off" maxlength="200"></label><p id="org-lifecycle-error" role="alert"></p><div class="actions"><button type="button" id="org-lifecycle-cancel" class="secondary">Cancel</button><button id="org-lifecycle-submit">Confirm</button></div></form></dialog>
 {% if not require_author_approval %}

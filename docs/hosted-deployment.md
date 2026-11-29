@@ -635,3 +635,42 @@ The static Next.js component also displays the briefing and supports protected
 instructor notes without embedding notes in its build output.
 
 For a short follow-up with no strong standalone match, retrieval keeps the best passage for continuity. Citation hiding applies to participant responses; authors and evaluation judges retain access to reference passages.
+
+### Conversational voice pilots
+
+In Studio, open **Voice for participants**, select the model for spoken questions, and publish.
+Gemini 3.8 Live offers an Extended Thinking checkbox. It defaults off. When enabled it selects
+`gemini-3.8-live-extended-thinking` with high reasoning. Nova uses the Bedrock model ID
+`amazon.nova-2-5-sonic`. GPT-Realtime uses `gpt-realtime-2.1`. The pilot sends a dictated
+turn through AskLit's existing retrieval pipeline. The voice model receives the transcript,
+prompt, history, and relevant references and returns its own spoken answer and transcript.
+Audio plays when the reply is complete. Typed turns continue to use the selected chat model.
+
+All three pilots are allowed for new and existing schools. Service administrators can change
+individual models under **Admin → Organizations**. School owners and admins can use
+**Workspace → Members & settings**. The switches apply to published conversations and draft previews.
+The existing paid dictation and read-aloud switch controls those services independently.
+
+**Billing and credentials**
+
+- For hosted Gemini, set `GEMINI_API_KEY` from a Google Cloud project owned by
+  `suffolklitlab@gmail.com`. GPT-Realtime uses `OPENAI_API_KEY`, with the existing speech key as
+  a fallback only for the official OpenAI base URL. Nova uses the AWS credential chain and
+  `ASKLIT_SPEECH_REGION`. Grant `bedrock:InvokeModel` for the regional foundation model,
+  for example `arn:aws:bedrock:us-east-1::foundation-model/amazon.nova-2-5-sonic`.
+- A creator can save, replace, or remove credentials under **My voice provider keys** on the
+  dashboard. An administrator manages school credentials under **Organization voice provider keys**.
+  Google and OpenAI accept API keys. AWS accepts an access key ID and secret, a supported region,
+  and an optional session token. Temporary credentials must be replaced when they expire.
+- Choose the billing source in the AskLit's voice settings. The workspace default uses hosted
+  credentials until an administrator enables organization billing. An explicit organization
+  or creator selection requires that account's credential. A missing or rejected credential stops
+  the pilot turn. Only the AskLit owner can authorize a personal provider for that AskLit.
+  Transferring ownership clears personal authorizations.
+- Credentials are write-only and encrypted at rest using a key derived from `ASKLIT_SECRET_KEY`.
+  Preserve that secret across deployments. Rotating it requires re-entering saved voice credentials.
+  Public participants receive the answer, audio, and sources. Usage records contain the model and billing source.
+- Pilot calls share daily model and speech allowances. Externally billed pilot calls contribute
+  zero to AskLit hosting spend. Provider charges appear in the selected account. Separate paid
+  transcription and read-aloud still use the host's existing speech service. Browser dictation
+  avoids that additional hosted speech charge.

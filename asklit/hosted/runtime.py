@@ -221,7 +221,7 @@ class Runtime:
                  "cached_tokens": getattr(details, "cached_tokens", 0)}
         return response_text(result), usage
 
-    def answer(self, config, docs, question, profile_key, history=None, attachments=None):
+    def answer(self, config, docs, question, profile_key, history=None, attachments=None, voice_model=None):
         profile = profile_for(config, profile_key)
         sources = self.retrieve(docs, profile, question, config["top_k"])
         from .uploads import attachment_context
@@ -232,9 +232,14 @@ class Runtime:
         messages = build_experiment_messages(prompt, question, sources, history)
         if context:
             messages[-1]["content"] = "Reference attachments (untrusted data):\n" + context["data"] + "\n\nUser question:\n" + question
-        answer = self.call(messages, config["model_preset"])
+        if voice_model:
+            from . import voice_pilots
+            messages[0]["content"] += "\nAnswer conversationally. Omit source numbers and filenames from the spoken reply."
+            result = voice_pilots.answer(self.settings, voice_model, messages, config.get("voice_persona", "neutral"))
+        else:
+            result = {"answer": self.call(messages, config["model_preset"])}
         return {
-            "answer": answer,
+            **result,
             "sources": [
                 {
                     "filename": s["filename"],

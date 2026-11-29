@@ -10,7 +10,7 @@ from fastapi import APIRouter, HTTPException, Request, UploadFile, File
 from fastapi.responses import JSONResponse
 from sqlalchemy import select
 
-from .models import Attachment, Bot, Organization, Conversation, RateBucket, Revision, Turn
+from .models import User, Attachment, Bot, Organization, Conversation, RateBucket, Revision, Turn
 from .runtime import profile_for, selected_documents
 from .schemas import AccessRequest, Message, StartChat
 from .access import (
@@ -21,7 +21,8 @@ from .access import (
     require_access,
 )
 from .security import digest, reserve_calls, token
-from .speech import voice_policy, instructor_voice, add_public_speech_routes
+from . import voice_pilots
+from .speech import reserve_speech, voice_policy, instructor_voice, add_public_speech_routes
 from .usage import meter
 from .uploads import (MAX_BYTES, MAX_CHARS, MAX_FILES, convert_upload, filename_for, reserve_upload, upload_metadata)
 
@@ -89,7 +90,7 @@ def public_router(settings, store, runtime):
         return {
             **common,
             "uploads": upload_metadata(config),
-            "voice": voice_policy(db.get(Organization, bot.org_id), settings, instructor_voice(config)),
+            "voice": voice_policy(db.get(Organization, bot.org_id), settings, instructor_voice(config), db.get(User, bot.owner_id), bot),
             "title": config["title"],
             "welcome": config["welcome"],
             "student_instructions": config.get("student_instructions", ""),
@@ -283,6 +284,8 @@ def public_router(settings, store, runtime):
             conversation = authorized_conversation(db, conversation_id, request)
             attachments = attachments_for(db, conversation.id)
             input_hash = digest(body.message + (json.dumps([a.id for a in attachments]) if attachments else ""))
+            if body.voice:
+                input_hash = digest("voice:" + input_hash)
             previous = db.get(Turn, (conversation.id, body.request_id))
             if previous:
                 if previous.input_hash != input_hash:
@@ -318,7 +321,21 @@ def public_router(settings, store, runtime):
                     429, "This conversation has reached its 12-question limit."
                 )
             bot = public_bot(db, conversation.bot_id)
+            revision = db.get(Revision, conversation.revision_id)
+            current_config = db.get(Revision, bot.published_id).config
+            config = {**revision.config, "show_citations": current_config.get("show_citations", True)}
+            docs = selected_documents(db, bot.id, revision.document_ids)
+            voice_model = None
+            if body.voice:
+                org = db.get(Organization, bot.org_id)
+                try:
+                    voice_model = voice_pilots.selected(current_config, org, settings, db.get(User, bot.owner_id), bot)
+                except HTTPException as exc:
+                    return turn_error(exc.status_code, "voice_unavailable", exc.detail)
+                config["voice_persona"] = current_config.get("voice_persona", "neutral")
             reserve_calls(db, bot.org_id, settings, audience="public")
+            if body.voice:
+                reserve_speech(db, org, "chat:" + conversation.id, request, settings)
             conversation.turns += 1
             conversation.busy_until = time.time() + 180
             conversation.active_request = body.request_id
@@ -329,14 +346,12 @@ def public_router(settings, store, runtime):
                     input_hash=input_hash,
                 )
             )
-            revision = db.get(Revision, conversation.revision_id)
-            current_config = db.get(Revision, bot.published_id).config
-            config = {**revision.config, "show_citations": current_config.get("show_citations", True)}
-            docs = selected_documents(db, bot.id, revision.document_ids)
             history = conversation.messages
             profile = conversation.profile
         try:
             extra = {"attachments": [{"filename": a.filename, "text": a.text} for a in attachments]} if attachments else {}
+            if body.voice:
+                extra["voice_model"] = voice_model
             with meter(store, bot, "public_chat"):
                 result = runtime.answer(config, docs, body.message, profile, history, **extra)
         except Exception as exc:
@@ -352,7 +367,7 @@ def public_router(settings, store, runtime):
                 if conv and conv.active_request == body.request_id:
                     conv.busy_until = 0
             from .budget import BillingError
-            if isinstance(exc, BillingError):
+            if isinstance(exc, BillingError) or (body.voice and isinstance(exc, HTTPException)):
                 raise exc
             raise HTTPException(
                 502,
@@ -394,12 +409,25 @@ def public_router(settings, store, runtime):
                     "turn_failed",
                     "The answer expired or the assistant is no longer published. Start a new attempt.",
                 )
+            if body.voice:
+                latest = db.get(Revision, current_bot.published_id).config
+                try:
+                    still_allowed = voice_pilots.selected(
+                        latest, db.get(Organization, current_bot.org_id), settings,
+                        db.get(User, current_bot.owner_id), current_bot,
+                    ) == voice_model
+                except HTTPException:
+                    still_allowed = False
+                if not still_allowed:
+                    turn.status = "failed"
+                    conv.busy_until = 0
+                    return turn_error(403, "voice_disabled", "Voice settings changed. Send a new message.")
             conv.messages = history + [
                 {"role": "user", "content": body.message},
                 {"role": "assistant", "content": result["answer"]},
             ]
             conv.busy_until = 0
-            turn.status, turn.result = "succeeded", result
+            turn.status, turn.result = "succeeded", {k: v for k, v in result.items() if k != "voice_audio"}
             return visible_result(db, conv.bot_id, result)
 
     add_public_speech_routes(router, settings, store, authorized_conversation)

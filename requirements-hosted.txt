@@ -4,6 +4,7 @@ uvicorn>=0.30,<1
 sqlalchemy>=2.0,<3
 alembic>=1.14,<2
 psycopg[binary]>=3.2,<4
+cryptography>=42
 authlib>=1.3,<2
 itsdangerous>=2.2,<3
 python-multipart>=0.0.18
@@ -11,3 +12,6 @@ jinja2>=3.1,<4
 httpx>=0.27,<1
 firecrawl-anydoc==0.2.4
 amazon-transcribe>=0.6.2,<1
+# Compatible with the AWS CRT version used by amazon-transcribe.
+aws-sdk-bedrock-runtime==0.1.0
+websockets>=14,<17

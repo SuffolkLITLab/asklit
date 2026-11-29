@@ -11,7 +11,7 @@
 <script src="/static/studio.js" defer></script>
 </head>
 <body data-approval-required="{{ 'true' if require_author_approval else 'false' }}">
-<header><a href="/" class="brand"><img src="/static/brand/lit-lab.svg" alt="Suffolk LIT Lab"><span class="product">AskLit <span>Studio</span></span></a><a href="/gallery" class="quiet button" target="_blank" rel="noopener">Gallery</a><button id="operator" class="quiet" hidden>Admin</button><span id="identity"></span><button id="change-password" class="quiet" hidden>Change password</button><button id="logout" class="quiet" hidden>Sign out</button></header>
+<header><a href="/" class="brand"><img src="/static/brand/lit-lab.svg" alt="Suffolk LIT Lab"><span class="product">AskLit <span>Studio</span></span></a><a id="nav-gallery" href="/gallery" class="quiet button" target="_blank" rel="noopener">Gallery</a><button id="operator" class="quiet" hidden>Admin</button><span id="identity"></span><button id="change-password" class="quiet" hidden>Change password</button><button id="logout" class="quiet" hidden>Sign out</button></header>
 <main>
   <p id="archived-workspace-notice" hidden>Your organization is archived. Its AskLits and records are preserved. Contact litlab@suffolk.edu to request restoration.</p>
   <div id="notice" role="status" aria-live="polite"></div>

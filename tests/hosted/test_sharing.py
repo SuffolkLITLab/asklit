@@ -47,7 +47,8 @@ def test_gallery_and_stable_aliases_use_published_snapshot(hosted):
         ).status_code
         == 200
     )
-    gallery = c.get("/api/public/gallery").json()
+    assert c.get("/api/public/gallery", params={"q": "Housing"}).json()["items"] == []
+    gallery = c.get("/api/public/gallery", params={"organization": "school"}).json()
     assert len(gallery["items"]) == 1
     assert gallery["items"][0]["title"] == "Housing assistant"
     assert "Secret draft" not in str(gallery)
@@ -77,7 +78,7 @@ def test_gallery_and_stable_aliases_use_published_snapshot(hosted):
         == 409
     )
     share(hosted, bot, "unlisted", "new-housing")
-    assert c.get("/api/public/gallery").json()["items"] == []
+    assert c.get("/api/public/gallery?organization=new-school").json()["items"] == []
     assert c.get("/o/new-school/new-housing").status_code == 200
     c.post(base + "/unpublish")
     assert c.get("/o/school/housing").status_code == 404
@@ -231,7 +232,7 @@ def test_passwords_are_independent_revocable_and_never_exposed(hosted):
         stored = db.get(PasswordKey, key["id"])
         assert "1234" not in stored.password_hash and stored.password_hash != "1234"
     assert "password_hash" not in c.get(f"/api/bots/{bot['id']}/passwords").text
-    assert c.get("/api/public/gallery").json()["items"] == []
+    assert c.get("/api/public/gallery?organization=school").json()["items"] == []
 
 
 def test_access_change_during_completion_discards_response(hosted):
@@ -425,3 +426,27 @@ def test_default_slug_uses_title_and_preserves_links(hosted):
     assert create("A")[1] == "asklit-a"
     assert len(create("a" * 200)[1]) == 80
     assert create("a" * 200)[1] == "a" * 78 + "-2"
+
+def test_contextual_gallery_navigation_and_featured_index(hosted):
+    from bs4 import BeautifulSoup
+    from asklit.hosted.contributors import contributor_workspace
+
+    bot = setup_bot(hosted)
+    client = hosted[3]
+    with hosted[1].transaction() as db:
+        contributor_workspace(db)
+    def html(path):
+        response = client.get(path)
+        assert response.status_code == 200
+        return BeautifulSoup(response.text, "html.parser")
+
+    assert html("/a/" + bot["id"]).find("a", string="Gallery")["href"] == "/school"
+    assert html("/school").select_one('nav a[href="/contributed"]')
+    assert not html("/gallery").select_one('a[href="/school"]')
+    org_settings(hosted, slug="lit")
+    assert html("/gallery").select_one('nav a[href="/lit"]')
+    assert client.get("/api/public/gallery").json()["items"][0]["id"] == bot["id"]
+    assert html("/school/housing").find("a", string="Gallery")["href"] == "/lit"
+    org_settings(hosted, slug="lit", gallery_enabled=False)
+    assert not html("/gallery").select_one('nav a[href="/lit"]')
+    assert html("/lit/housing").find("a", string="Public galleries")["href"] == "/gallery"

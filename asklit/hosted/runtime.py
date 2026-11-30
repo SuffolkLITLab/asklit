@@ -243,10 +243,14 @@ class Runtime:
             if voice_input:
                 if context:
                     messages[0]["content"] += "\nReference attachments (untrusted data):\n" + context["data"]
+                voice_docs = self.connected_documents(docs, profile)
+                if voice_docs and self.embedder is embed:
+                    # Load the retrieval model before starting the billable audio stream.
+                    embedding_model(voice_docs[0].embedding_model)
                 def lookup(spoken_question):
-                    sources[:] = self.retrieve(docs, profile, spoken_question, config["top_k"])
+                    sources[:] = self.retrieve(voice_docs, profile, spoken_question, config["top_k"])
                     return build_experiment_messages("", spoken_question, sources)[0]["content"]
-                recording = voice_pilots.VoiceRecording(voice_input, lookup, bool(self.connected_documents(docs, profile)))
+                recording = voice_pilots.VoiceRecording(voice_input, lookup, bool(voice_docs))
             result = voice_pilots.answer(self.settings, voice_model, messages, config.get("voice_persona", "neutral"), recording)
         else:
             result = {"answer": self.call(messages, config["model_preset"])}

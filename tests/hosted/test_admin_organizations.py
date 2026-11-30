@@ -123,3 +123,23 @@ def test_regular_invitation_cannot_create_local_accounts(hosted):
         assert not visitor.post('/api/invitations/inspect',json={'token':raw}).json()['local_signup']
         r=visitor.post('/api/invitations/register',json={'token':raw,'email':'new@example.org','name':'No signup','password':'a-long-example-password','csrf':csrf})
         assert r.status_code==403
+
+
+def test_operator_manages_selected_authors_bots_across_organizations(hosted):
+    author = hosted[4]('outsider')
+    bots = [author.post('/api/bots', json={'org_id': 'other', 'title': title}).json()
+            for title in ('First', 'Second')]
+    path = '/api/operator/accounts/outsider/bots'
+    assert author.get(path).status_code == 403
+    client = operator(hosted)
+    assert [row['id'] for row in client.get(path).json()] == [bot['id'] for bot in bots]
+    assert client.get('/api/organizations/school/members/outsider/bots').json() == []
+    first = bots[0]
+    url = '/api/bots/' + first['id']
+    saved = client.put(url, json={'version': first['version'], 'config': {**first['config'], 'title': 'Updated'}})
+    assert saved.status_code == 200
+    assert client.post(url + '/publish', json={'version': saved.json()['version']}).status_code == 200
+    states = {row['title']: row['published_id'] for row in client.get(path).json()}
+    assert states['Updated'] and states['Second'] is None
+    assert client.post(url + '/unpublish').status_code == 200
+    assert all(row['published_id'] is None for row in client.get(path).json())

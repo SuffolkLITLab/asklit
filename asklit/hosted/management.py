@@ -132,12 +132,12 @@ def approved_owner(db, settings, user_id):
         raise HTTPException(403, "The author needs hosting approval.")
 
 
-def publication_bot(db, settings, bot_id, user_id):
-    snapshot = accessible_bot(db, bot_id, user_id)
+def publication_bot(db, settings, bot_id, user_id, *, allow_operator=False):
+    snapshot = accessible_bot(db, bot_id, user_id, allow_operator=allow_operator)
     owner_id = snapshot.owner_id
     # Same lock order as suspension: owner, then bot.
     approved_owner(db, settings, owner_id)
-    bot = accessible_bot(db, bot_id, user_id, True)
+    bot = accessible_bot(db, bot_id, user_id, True, allow_operator=allow_operator)
     if bot.owner_id != owner_id:
         raise HTTPException(409, "The owner changed. Reload and try again.")
     return bot
@@ -324,6 +324,24 @@ def management_router(settings, store, runtime):
                 for e in events
             ]
 
+    @router.get("/operator/accounts/{user_id}/bots")
+    @router.get("/organizations/{org_id}/members/{user_id}/bots")
+    def account_bots(user_id: str, request: Request, org_id: str | None = None):
+        from .usage import platform_operator
+        with store.transaction() as db:
+            if org_id is None:
+                platform_operator(db, request)
+            else:
+                membership(db, org_id, login_session(db, request).user_id, admin=True)
+            stmt = (
+                select(Bot, Organization.name).join(Organization, Organization.id == Bot.org_id)
+                .where(Bot.owner_id == user_id, Bot.archived.is_(False), Organization.archived.is_(False))
+                .order_by(Organization.name, Bot.title, Bot.id)
+            )
+            if org_id is not None:
+                stmt = stmt.where(Bot.org_id == org_id)
+            return [{**bot_view(bot), "organization": name} for bot, name in db.execute(stmt)]
+
     @router.get("/bots")
     def bots(request: Request):
         with store.transaction() as db:
@@ -376,11 +394,11 @@ def management_router(settings, store, runtime):
             from .local_accounts import password_hash
             with store.transaction() as db:
                 session = login_session(db, request, True)
-                accessible_bot(db, bot_id, session.user_id)
+                accessible_bot(db, bot_id, session.user_id, allow_operator=True)
             hashed = password_hash(body.instructor_password)
         with store.transaction() as db:
             session = login_session(db, request, True)
-            bot = accessible_bot(db, bot_id, session.user_id, True)
+            bot = accessible_bot(db, bot_id, session.user_id, True, allow_operator=True)
             check_version(bot, body.version)
             if config.get("voice_funding") == "creator" and config.get("voice_model"):
                 model = config["voice_model"]
@@ -560,7 +578,7 @@ def management_router(settings, store, runtime):
     def publish(bot_id: str, body: Version, request: Request):
         with store.transaction() as db:
             session = login_session(db, request, True)
-            bot = publication_bot(db, settings, bot_id, session.user_id)
+            bot = publication_bot(db, settings, bot_id, session.user_id, allow_operator=True)
             check_version(bot, body.version)
             validate_config(bot.draft, settings)
             docs = ready_documents(db, bot)
@@ -585,7 +603,7 @@ def management_router(settings, store, runtime):
     def unpublish(bot_id: str, request: Request):
         with store.transaction() as db:
             session = login_session(db, request, True)
-            bot = accessible_bot(db, bot_id, session.user_id, True)
+            bot = accessible_bot(db, bot_id, session.user_id, True, allow_operator=True)
             bot.published_id = None
             trim_creator_voice_grants(db, bot)
             audit(db, session.user_id, bot.org_id, "bot.unpublish", bot.id)

@@ -146,7 +146,7 @@ def sharing_router(settings, store):
     def bot_voice(bot_id: str, request: Request):
         with store.transaction() as db:
             session = login_session(db, request)
-            bot = accessible_bot(db, bot_id, session.user_id)
+            bot = accessible_bot(db, bot_id, session.user_id, allow_operator=True)
             # Authors can try every option; the draft persona shows how participants will hear it.
             rules = bot_voice_rules(db, bot, published=False)
             org = db.get(Organization, bot.org_id)

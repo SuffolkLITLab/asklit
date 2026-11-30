@@ -136,6 +136,10 @@ def test_operator_manages_selected_authors_bots_across_organizations(hosted):
     assert client.get('/api/organizations/school/members/outsider/bots').json() == []
     first = bots[0]
     url = '/api/bots/' + first['id']
+    voice = client.get(url + '/voice')
+    assert voice.is_success and voice.json()['pilot_choices']['creator'] == []
+    assert hosted[4]('bob').get(url + '/voice').status_code == 404
+    client = hosted[4]('owner')
     saved = client.put(url, json={'version': first['version'], 'config': {**first['config'], 'title': 'Updated'}})
     assert saved.status_code == 200
     assert client.post(url + '/publish', json={'version': saved.json()['version']}).status_code == 200

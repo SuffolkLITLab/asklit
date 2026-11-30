@@ -5,9 +5,10 @@ from time import time as current_time
 from fastapi import APIRouter, HTTPException, Query, Request
 from sqlalchemy import func, select
 
-from .access import matches_signin_rules
-from .contributors import DEFAULT_ID, has_contributions, leave_unused_default
+from .access import ensure_links, matches_signin_rules
+from .contributors import DEFAULT_ID, leave_unused_default
 from .models import (
+    Bot,
     Identity,
     JoinRequest,
     LocalAccount,
@@ -218,7 +219,6 @@ def membership_requests_router(settings, store):
                 raise HTTPException(
                     409, "Assign another owner before moving the last owner."
                 )
-            keep_contributions = org_id == DEFAULT_ID and has_contributions(db, user_id)
             local = db.get(LocalAccount, user_id)
             if local and user.platform_admin:
                 raise HTTPException(
@@ -229,13 +229,24 @@ def membership_requests_router(settings, store):
                 local.managed_org_id = destination
             if not db.get(Membership, (destination, user_id)):
                 db.add(Membership(org_id=destination, user_id=user_id, role="member"))
-            if not keep_contributions:
-                db.delete(source)
+            bots = db.scalars(
+                select(Bot).where(Bot.org_id == org_id, Bot.owner_id == user_id)
+                .order_by(Bot.id).with_for_update()
+            ).all()
+            for bot in bots:
+                previous_slug = bot.slug
+                bot.org_id = destination
+                bot.slug = None
+                bot.version += 1
+                bot.access_version += 1
+                ensure_links(db, bot, preferred_slug=previous_slug)
+                audit(db, actor.id, destination, "bot.move", bot.id)
+            db.delete(source)
             pending = db.get(JoinRequest, (destination, user_id))
             if pending:
                 db.delete(pending)
             audit(db, actor.id, org_id, "membership.move.out", user_id)
             audit(db, actor.id, destination, "membership.move.in", user_id)
-            return {"org_id": destination, "retained_contributions": keep_contributions}
+            return {"org_id": destination, "moved_asklits": len(bots)}
 
     return router

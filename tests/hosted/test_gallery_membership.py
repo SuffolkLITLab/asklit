@@ -130,3 +130,37 @@ def test_removed_member_returns_to_default_only_after_losing_last_membership(hos
         db.get(Organization, "other").archived = True
     archived = as_user("outsider").get("/api/me").json()
     assert archived["organizations"] == [] and archived["archived_organizations"] == ["Other"]
+
+
+def test_move_contributor_with_draft_and_publication(hosted):
+    admin = operator(hosted)
+    gallery = {"name": "School", "slug": "school", "gallery_enabled": True}
+    assert admin.put("/api/operator/organizations/school/gallery", json=gallery).is_success
+    with TestClient(hosted[3].app) as author:
+        assert signup(author).is_success
+        me = author.get("/api/me").json()
+        author.headers["x-csrf-token"] = me["csrf"]
+        source = me["organizations"][0]["id"]
+        published, draft = [
+            author.post("/api/bots", json={"org_id": source, "title": title}).json()
+            for title in ("Published", "Draft")
+        ]
+        path = f"/api/bots/{published['id']}"
+        sharing = {"slug": "custom-link", "access_mode": "public"}
+        assert author.put(path + "/sharing", json=sharing).is_success
+        revision = author.post(path + "/publish", json={"version": published["version"]}).json()
+        collision = admin.post("/api/bots", json={"org_id": "school", "title": "Custom link"}).json()
+        move = f"/api/operator/organizations/{source}/members/{me['id']}/move/school"
+        assert admin.post(move).json()["moved_asklits"] == 2
+        assert admin.post(move).status_code == 404
+        moved = author.get(path).json()
+        assert moved["org_id"] == "school" and moved["published_id"] == revision["revision_id"]
+        moved_draft = author.get(f"/api/bots/{draft['id']}").json()
+        assert moved_draft["org_id"] == "school" and moved_draft["published_id"] is None
+        assert admin.get(f"/api/bots/{collision['id']}/sharing").json()["slug"] == "custom-link"
+        old = author.get("/contributed/custom-link", follow_redirects=False)
+        assert old.is_redirect and old.headers["location"] == "/school/custom-link-2"
+        assert author.get(old.headers["location"]).is_success
+        items = author.get("/api/public/gallery?organization=school").json()["items"]
+        assert [item["id"] for item in items] == [published["id"]]
+        assert [org["id"] for org in author.get("/api/me").json()["organizations"]] == ["school"]

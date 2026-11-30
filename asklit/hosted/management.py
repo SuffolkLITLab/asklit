@@ -366,6 +366,8 @@ def management_router(settings, store, runtime):
     def new_bot(body: NewBot, request: Request):
         with store.transaction() as db:
             session = login_session(db, request, True)
+            # Serialize creation with member moves before checking membership.
+            db.get(Organization, body.org_id, with_for_update=True)
             membership(db, body.org_id, session.user_id)
             preset = next(iter(settings.models))
             bot = Bot(

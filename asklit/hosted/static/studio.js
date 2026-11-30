@@ -2056,12 +2056,11 @@ async function refreshAdminSchool() {
       for (const destination of destinations.filter(o => o.id !== org.id))
         option(select, destination.id, destination.name + " /" + destination.slug);
       row.lastElementChild.remove();
-      row.append(label, action("Confirm move", async () => {
+      row.append(label, action("Move member and their AskLits", async () => {
         if (!select.value) return;
         try {
           const moved = await api(`/operator/organizations/${org.id}/members/${member.id}/move/${select.value}`, "POST");
-          $("admin-school-error").textContent = moved.retained_contributions
-            ? "Moved. The author keeps access to their existing contributed AskLits." : "Member moved.";
+          $("admin-school-error").textContent = `Member moved with ${moved.moved_asklits} AskLit${moved.moved_asklits === 1 ? "" : "s"}.`;
           await refreshAdminSchool();
           await refreshMe();
           await adminOrganizations();

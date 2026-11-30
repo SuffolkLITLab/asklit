@@ -61,10 +61,11 @@ def lifecycle_router(settings, store):
                 or db.scalar(select(UsageEvent.id).where(UsageEvent.owner_id.in_(local_ids),UsageEvent.org_id != org_id).limit(1))):
                 raise HTTPException(409, 'A local login managed here is used by another organization. Move its management before deleting this organization.')
             bots = select(Bot.id).where(Bot.org_id == org_id)
+            usage_to_erase = (UsageEvent.org_id == org_id) | UsageEvent.bot_id.in_(bots)
             conversations = select(Conversation.id).where(Conversation.bot_id.in_(bots))
             if (db.scalar(select(Job.id).where(Job.bot_id.in_(bots), Job.status == 'running').limit(1))
                 or db.scalar(select(Conversation.id).where(Conversation.bot_id.in_(bots), Conversation.busy_until > time.time()).limit(1))
-                or db.scalar(select(UsageEvent.id).where(UsageEvent.org_id == org_id, UsageEvent.status == 'started', UsageEvent.created > time.time()-900).limit(1))):
+                or db.scalar(select(UsageEvent.id).where(usage_to_erase, UsageEvent.status == 'started', UsageEvent.created > time.time()-900).limit(1))):
                 raise HTTPException(409, 'Work is still finishing. The organization is archived; retry deletion in a few minutes.')
             # Match the spending reservation lock before transferring totals. No school,
             # author, bot, prompt, or per-request history survives in these totals.
@@ -77,9 +78,9 @@ def lifecycle_router(settings, store):
             lock_bucket(db, key)
             today = voice_day()
             voice_bucket = lock_bucket(db, voice_bucket_key(today))
-            voice_bucket.count += round(voice_cost(db, today, org.id) * 1_000_000)
+            voice_bucket.count += round(voice_cost(db, today, condition=usage_to_erase) * 1_000_000)
             totals = {}
-            for event in db.scalars(select(UsageEvent).where(UsageEvent.org_id == org_id)):
+            for event in db.scalars(select(UsageEvent).where(usage_to_erase)):
                 month = datetime.fromtimestamp(event.created, timezone.utc).strftime('%Y-%m')
                 amount = event.estimated_cost_usd if event.estimated_cost_usd is not None else event.budget_reserved_usd
                 totals[month] = totals.get(month, 0) + (amount if amount is not None else 1.0)
@@ -98,8 +99,8 @@ def lifecycle_router(settings, store):
                 (Conversation, Conversation.bot_id.in_(bots)),
                 (AccessGrant, AccessGrant.bot_id.in_(bots) | AccessGrant.user_id.in_(local_ids)),
                 (PasswordKey, PasswordKey.bot_id.in_(bots)),
-                (BotAlias, BotAlias.org_id == org_id),
-                (UsageEvent, UsageEvent.org_id == org_id),
+                (BotAlias, (BotAlias.org_id == org_id) | BotAlias.bot_id.in_(bots)),
+                (UsageEvent, usage_to_erase),
                 (Job, Job.bot_id.in_(bots)), (Revision, Revision.bot_id.in_(bots)),
                 (Document, Document.bot_id.in_(bots)),
                 (LoginSession, LoginSession.user_id.in_(local_users)),

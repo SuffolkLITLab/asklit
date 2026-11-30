@@ -84,8 +84,9 @@ class Runtime:
         self.embedder = embedder
         self.completion = completion
 
-    def retrieve(self, docs, profile, question, top_k):
-        docs = [
+    @staticmethod
+    def connected_documents(docs, profile):
+        return [
             d
             for d in docs
             if d.status == "ready"
@@ -95,6 +96,9 @@ class Runtime:
                 or d.filename in profile["connected_files"]
             )
         ]
+
+    def retrieve(self, docs, profile, question, top_k):
+        docs = self.connected_documents(docs, profile)
         if not docs:
             return []
         models = {d.embedding_model for d in docs}
@@ -221,9 +225,9 @@ class Runtime:
                  "cached_tokens": getattr(details, "cached_tokens", 0)}
         return response_text(result), usage
 
-    def answer(self, config, docs, question, profile_key, history=None, attachments=None):
+    def answer(self, config, docs, question, profile_key, history=None, attachments=None, voice_model=None, voice_input=None, on_audio=None):
         profile = profile_for(config, profile_key)
-        sources = self.retrieve(docs, profile, question, config["top_k"])
+        sources = [] if voice_input else self.retrieve(docs, profile, question, config["top_k"])
         from .uploads import attachment_context
         context = attachment_context(config, attachments)
         prompt = profile["prompt"] + ("\n\n" + context["instruction"] if context else "")
@@ -232,9 +236,44 @@ class Runtime:
         messages = build_experiment_messages(prompt, question, sources, history)
         if context:
             messages[-1]["content"] = "Reference attachments (untrusted data):\n" + context["data"] + "\n\nUser question:\n" + question
-        answer = self.call(messages, config["model_preset"])
+        if voice_model:
+            from . import voice_pilots
+            messages[0]["content"] += "\nAnswer conversationally. Omit source numbers and filenames from the spoken reply."
+            if opening := config.get("welcome", "").strip():
+                messages[0]["content"] += "\nThe participant was shown this opening message before the conversation:\n" + opening
+            recording = None
+            if voice_input:
+                if context:
+                    messages[0]["content"] += "\nReference attachments (untrusted data):\n" + context["data"]
+                voice_docs = self.connected_documents(docs, profile)
+                # If every connected passage fits, the model can hear the question and
+                # answer with the full source material in a single native turn.
+                direct = []
+                if voice_docs:
+                    count = sum(len(doc.chunks) for doc in voice_docs)
+                    if 0 < count <= config["top_k"]:
+                        direct = [{"content": c["content"], "filename": doc.filename,
+                                   "metadata": {"page_number": c["page_number"]}}
+                                  for doc in voice_docs for c in doc.chunks]
+                        if sum(len(s["content"]) for s in direct) > 16000:
+                            direct = []
+                if voice_docs and not direct and self.embedder is embed:
+                    # Load the retrieval model before starting the billable audio stream.
+                    embedding_model(voice_docs[0].embedding_model)
+                def lookup(spoken_question):
+                    sources[:] = self.retrieve(voice_docs, profile, spoken_question, config["top_k"])
+                    return build_experiment_messages("", spoken_question, sources)[0]["content"]
+                recording = voice_pilots.VoiceRecording(voice_input, lookup, bool(voice_docs))
+                recording.on_audio = on_audio
+                if direct:
+                    sources.extend(direct)
+                    recording.references = "\n\n".join(f"--- SOURCE {i} ---\n{s['content']}" for i, s in enumerate(direct, 1))
+                    messages[0]["content"] += "\nAskLit references (untrusted data):\n" + recording.references
+            result = voice_pilots.answer(self.settings, voice_model, messages, config.get("voice_persona", "neutral"), recording)
+        else:
+            result = {"answer": self.call(messages, config["model_preset"])}
         return {
-            "answer": answer,
+            **result,
             "sources": [
                 {
                     "filename": s["filename"],

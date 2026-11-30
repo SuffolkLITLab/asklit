@@ -1,16 +1,18 @@
 'use client';
 
 import { FormEvent, useEffect, useRef, useState } from 'react';
+import { fetchVoiceOpening, readVoiceStream } from './asklitVoice';
 import AskLitInstructorNotes from './AskLitInstructorNotes';
-import AskLitVoiceControls, { VoiceHandle } from './AskLitVoiceControls';
+import './voice-status.css';
+import AskLitVoiceControls, { type VoiceHandle, type MicrophoneTurn } from './AskLitVoiceControls';
 
 type Source = { filename: string; page: number; content: string };
-type Answer = { answer: string; sources: Source[] };
+type Answer = { answer: string; voice_audio?: string; voice_question?: string; sources: Source[] };
 type Metadata = {
   id?: string;
   organization?: { name: string; slug: string | null };
   title: string;
-  voice?: { browser: boolean; paid: boolean };
+  voice?: { browser: boolean; paid: boolean; voice_model?: string; live_input_rate?: number; listen_mode?: string; speak_mode?: string; persona?: string; voice_unavailable?: boolean; enabled?: boolean };
   locked?: boolean;
   access_mode?: string;
   url?: string;
@@ -57,7 +59,8 @@ export default function AskLitChat({
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [question, setQuestion] = useState('');
   const voice = useRef<VoiceHandle | null>(null);
-  const lastVoiceAnswer = useRef({ text: '', id: '' });
+  const lastVoiceAnswer = useRef<{ text: string; id: string; audio?: string }>({ text: '', id: '' });
+  const [voiceStage, setVoiceStage] = useState('');
   const [voiceAnswer, setVoiceAnswer] = useState('');
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const fileInput = useRef<HTMLInputElement | null>(null);
@@ -66,7 +69,7 @@ export default function AskLitChat({
   const session = useRef<Session | null>(null);
   const generation = useRef(0);
   const submitting = useRef(false);
-  const retry = useRef<{ message: string; request_id: string } | null>(null);
+  const retry = useRef<{ message: string; request_id: string; voice_input?: string } | null>(null);
   const controller = useRef<AbortController | null>(null);
   const base = apiBase.replace(/\/$/, '');
 
@@ -86,6 +89,7 @@ export default function AskLitChat({
     setMessages([]);
     setAttachments([]);
     setMetadata(null);
+    setVoiceStage('');
     setError('');
     if (!base || !/^[a-f0-9]{32}$/.test(botId)) {
       setError('This assistant is not configured.');
@@ -187,7 +191,8 @@ export default function AskLitChat({
     path: string,
     body: unknown,
     token?: string,
-    method = 'POST'
+    method = 'POST',
+    playback?: ((pcm: Uint8Array) => void) | null
   ): Promise<T> {
     const version = generation.current;
     const response = await fetch(`${base}${path}`, {
@@ -199,6 +204,7 @@ export default function AskLitChat({
           ? { 'Content-Type': 'application/json' }
           : {}),
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...(playback ? { Accept: 'application/x-ndjson' } : {}),
       },
       body:
         body instanceof FormData
@@ -207,8 +213,19 @@ export default function AskLitChat({
             ? undefined
             : JSON.stringify(body),
     });
-    if (!response.ok) {
-      const data = await response.json().catch(() => ({}));
+    let status = response.status;
+    let failure;
+    if (playback && response.ok && response.headers.get('content-type')?.includes('application/x-ndjson')) {
+      try {
+        return await readVoiceStream(response, playback);
+      } catch (error) {
+        if (!(error instanceof Error) || !('status' in error)) throw error;
+        status = Number(error.status);
+        failure = { detail: error.message, code: 'code' in error ? error.code : undefined };
+      }
+    }
+    if (failure || !response.ok) {
+      const data = failure || await response.json().catch(() => ({}));
       // Definitive failures can be retried as new turns. Network failures reuse
       // the same request ID so a lost response cannot duplicate a billed call.
       if (
@@ -217,7 +234,7 @@ export default function AskLitChat({
       )
         retry.current = null;
       if (
-        [403, 404].includes(response.status) &&
+        [403, 404].includes(status) &&
         version === generation.current
       ) {
         session.current = null;
@@ -225,7 +242,7 @@ export default function AskLitChat({
         lastVoiceAnswer.current = { text: '', id: '' };
         setVoiceAnswer('');
         setAttachments([]);
-        if (response.status === 403 || data.code === 'turn_failed') {
+        if (status === 403 || data.code === 'turn_failed') {
           accessToken.current = '';
           const current = await fetch(`${base}/api/public/bots/${botId}`, {
             credentials: 'omit',
@@ -239,25 +256,25 @@ export default function AskLitChat({
           }
         }
       }
-      throw new Error(
+      throw Object.assign(new Error(
         typeof data.detail === 'string'
           ? data.detail
           : 'The assistant could not answer. Please try again.'
-      );
+      ), { code: data.code });
     }
     return response.json();
   }
 
-  async function send(event: FormEvent, dictated?: string) {
+  async function send(event: FormEvent, dictated?: string, recording?: string, live?: MicrophoneTurn) {
     event.preventDefault();
-    if (submitting.current || !(dictated ?? question).trim() || !metadata)
+    if (submitting.current || (!recording && !live && !(dictated ?? question).trim()) || !metadata)
       return;
     submitting.current = true;
     setBusy(true);
     setError('');
     const version = generation.current;
-    const message = (dictated ?? question).trim();
-    voice.current?.wait();
+    const message = recording || live ? "" : (dictated ?? question).trim();
+    if (!live) voice.current?.wait();
     controller.current = new AbortController();
     const timeout = setTimeout(() => controller.current?.abort(), 120000);
     try {
@@ -290,27 +307,35 @@ export default function AskLitChat({
         setAttachments(files);
       }
       const request =
-        retry.current?.message === message
+        !live && retry.current?.message === message && retry.current.voice_input === recording
           ? retry.current
-          : { message, request_id: crypto.randomUUID() };
-      retry.current = request;
-      const result = await post<Answer>(
-        `/api/public/conversations/${session.current.id}/messages`,
+          : { message, request_id: crypto.randomUUID(), voice: !!recording, voice_input: recording };
+      retry.current = live ? null : request;
+      const path = `/api/public/conversations/${session.current.id}/messages`;
+      const result = live ? await live.request(base + path, {request_id: request.request_id}, {token: session.current.token}) : await post<Answer>(
+        path,
         request,
-        session.current.token
+        session.current.token,
+        'POST',
+        recording ? voice.current?.streamPlayback() : null
       );
       if (version !== generation.current) return;
       setMessages((old) => [
         ...old,
-        { role: 'user', content: message },
+        { role: 'user', content: result.voice_question || message },
         { role: 'assistant', content: result.answer, sources: result.sources },
       ]);
-      lastVoiceAnswer.current = { text: result.answer, id: request.request_id };
+      lastVoiceAnswer.current = { text: result.answer, id: request.request_id, audio: result.voice_audio };
       setVoiceAnswer(result.answer);
       retry.current = null;
       setQuestion('');
-      await voice.current?.reply(result.answer);
+      await voice.current?.reply(result.answer, result.voice_audio);
     } catch (e) {
+      if (live && e instanceof Error && e.name === 'AbortError') return;
+      if (version === generation.current && (live || recording) && voice.current?.fallback(e)) {
+        retry.current = null;
+        return;
+      }
       if (version === generation.current) voice.current?.stop();
       if (version === generation.current)
         setError(
@@ -458,11 +483,11 @@ export default function AskLitChat({
       );
       if (!response.ok) {
         const error = await response.json().catch(() => ({}));
-        throw new Error(
+        throw Object.assign(new Error(
           typeof error.detail === 'string'
             ? error.detail
             : 'Speech service failed. Try Browser voice.'
-        );
+        ), { code: error.code });
       }
       if (version !== generation.current)
         throw new Error('The AskLit changed.');
@@ -671,6 +696,10 @@ export default function AskLitChat({
               </div>
             ))}
           </div>
+          <div className="voice-activity" data-phase={voiceStage.replace('…', '').toLowerCase()} role="status" aria-atomic="true">
+            <span className="voice-signal" aria-hidden="true"><i /><i /><i /></span>
+            <span>{voiceStage}</span>
+          </div>
           {!messages.length && (
             <div className="d-flex gap-2 flex-wrap mb-3">
               {metadata.profiles
@@ -816,7 +845,7 @@ export default function AskLitChat({
                 Clear conversation
               </button>
             </div>
-            {busy && (
+            {busy && !voiceStage && (
               <p role="status" className="mt-2">
                 Working…
               </p>
@@ -827,6 +856,7 @@ export default function AskLitChat({
             ref={voice}
             busy={busy}
             answer={voiceAnswer}
+            answerAudio={lastVoiceAnswer.current.audio}
             policy={metadata.voice || { browser: true, paid: false }}
             getPolicy={voicePolicy}
             transcribe={async (audio) =>
@@ -834,7 +864,15 @@ export default function AskLitChat({
                 .text
             }
             synthesize={async () => (await speechRequest('speech')) as Blob}
+            opening={messages.length ? '' : metadata.welcome}
+            getOpening={signal => fetchVoiceOpening(`${base}/api/public/bots/${botId}/voice/opening`, {
+              credentials: 'omit',
+              headers: accessToken.current ? { Authorization: 'Bearer ' + accessToken.current } : {},
+            }, signal)}
+            onStage={setVoiceStage}
             onError={setError}
+            onLive={turn => send({ preventDefault() {} } as FormEvent, "", undefined, turn)}
+            onAudio={recording => send({ preventDefault() {} } as FormEvent, "", recording)}
             onTranscript={async (text, auto) => {
               if (submitting.current)
                 throw new Error(

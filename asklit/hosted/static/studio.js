@@ -53,8 +53,9 @@ async function perform(button, fn) {
     }
   }
 }
-async function api(path, method = "GET", data, asBlob = false) {
+async function api(path, method = "GET", data, asBlob = false, playback = null) {
   const headers = {};
+  if (playback) headers.Accept = "application/x-ndjson";
   if (me) headers["X-CSRF-Token"] = me.csrf;
   if (data !== undefined && !(data instanceof FormData))
     headers["Content-Type"] = "application/json";
@@ -69,18 +70,23 @@ async function api(path, method = "GET", data, asBlob = false) {
           : JSON.stringify(data),
   });
   if (!r.ok) {
+    let code;
     let message = `Request failed (${r.status}).`;
     try {
       const body = await r.json();
+      code = body.code;
       message =
         typeof body.detail === "string"
           ? body.detail
           : JSON.stringify(body.detail);
     } catch {}
     const error = new Error(message);
+    error.code = code;
     error.status = r.status;
     throw error;
   }
+  if (playback && r.headers.get("content-type")?.includes("application/x-ndjson"))
+    return AskLitVoice.readVoiceStream(r, playback);
   if (asBlob) return r.blob();
   return r.headers.get("content-type")?.includes("application/json")
     ? r.json()
@@ -169,13 +175,21 @@ $("profile-kb").addEventListener("input", () => {
   knowledgeHint();
 });
 $("connected-files").addEventListener("input", knowledgeHint);
+let preserveMixedVoice = false;
 function readConfig() {
   readProfile();
+  const mode = document.querySelector('[name="voice-mode"]:checked').value;
+  if (mode === "voice-to-voice" && !$("voice-model").value && $("voice-enabled").checked)
+    throw new Error("Select a voice model for voice-to-voice mode.");
   Object.assign(bot.config, {
+    voice_mode: preserveMixedVoice ? null : mode,
     show_citations: $("show-citations").checked,
+    voice_funding: $("voice-funding").value,
+    voice_model: mode === "voice-to-voice" ? $("voice-model").value || null : null,
+    voice_extended_thinking: mode === "voice-to-voice" && $("voice-model").value === "gemini-3.8-live" && $("voice-thinking").checked,
     voice_enabled: $("voice-enabled").checked,
-    voice_listen: $("voice-listen").value,
-    voice_speak: $("voice-speak").value,
+    voice_listen: preserveMixedVoice ? bot.config.voice_listen : mode === "stt-llm-tts" ? "service" : "browser",
+    voice_speak: preserveMixedVoice ? bot.config.voice_speak : mode === "stt-llm-tts" ? "service" : "browser",
     voice_persona: $("voice-persona").value,
     voice_listen_provider: $("voice-listen-provider").value,
     voice_speak_provider: $("voice-speak-provider").value,
@@ -243,6 +257,7 @@ async function save() {
   dirty = false;
   $("bot-heading").textContent = bot.title;
   $("save-status").textContent = "Saved";
+  previewVoice.setPolicy(await api(`/bots/${bot.id}/voice`));
   renderEvaluationOptions();
   $("preview-attach").hidden = !bot.config.uploads_enabled;
   if (!bot.config.uploads_enabled) {
@@ -258,6 +273,7 @@ async function dashboard() {
   if (!me.author_approved) { show("approval"); return; }
   updateGalleryNav($("org").value);
   show("dashboard");
+  prepareVoiceKeys("personal-voice-keys", "me");
   const bots = await api("/bots");
   const org = $("org").value;
   $("org-usage").replaceChildren();
@@ -324,9 +340,41 @@ function availableModels() {
     .filter(key => key && (me.models.includes(key) || me.model_labels?.[key]));
 }
 // Grey out paid providers the host has not configured, so an author cannot pick one that cannot run.
+document.querySelectorAll('[name="voice-mode"]').forEach(radio => radio.addEventListener("click", () => {
+  preserveMixedVoice = false;
+  $("voice-legacy-mix").hidden = true;
+}));
+function voiceModeVisibility() {
+  const mode = document.querySelector('[name="voice-mode"]:checked').value;
+  $("voice-settings-body").hidden = !$("voice-enabled").checked;
+  $("voice-pipeline-options").hidden = mode !== "stt-llm-tts";
+  $("voice-live-options").hidden = mode !== "voice-to-voice";
+  thinkingVisibility();
+}
+document.querySelectorAll('[name="voice-mode"], #voice-enabled').forEach(el => el.addEventListener("change", voiceModeVisibility));
+function thinkingVisibility() {
+  $("voice-thinking-label").hidden = $("voice-model").value !== "gemini-3.8-live";
+}
+$("voice-model").addEventListener("change", thinkingVisibility);
 async function voiceProviders() {
   try {
-    const { providers } = await api(`/bots/${bot.id}/voice`);
+    const id = bot.id;
+    const { providers, pilot_choices, organization_voice_billing, paid } = await api(`/bots/${id}/voice`);
+    if (bot?.id !== id) return;
+    $("voice-service-status").hidden = paid;
+    const update = () => {
+      const source = $("voice-funding").value;
+      const allowed = pilot_choices[source];
+      for (const opt of $("voice-model").options) opt.disabled = !!opt.value && !allowed.includes(opt.value);
+      const payer = source === "creator" ? "the AskLit owner's account" :
+        source === "organization" || organization_voice_billing ? "the organization's account" : "AskLit hosting";
+      $("voice-billing-status").textContent = $("voice-model").value && !allowed.includes($("voice-model").value)
+        ? "This model is unavailable with this billing source. Check the provider key and organization settings."
+        : `Voice calls are billed to ${payer}.`;
+    };
+    $("voice-funding").onchange = update;
+    $("voice-model").onchange = update;
+    update();
     for (const [id, direction] of [["voice-listen-provider", "listen"], ["voice-speak-provider", "speak"]])
       for (const opt of $(id).options)
         opt.disabled = opt.value !== "default" && !providers[direction].includes(opt.value) && opt.value !== $(id).value;
@@ -360,9 +408,18 @@ async function openBot(id) {
   availableModels().forEach((m) => option($("model"), m, me.model_labels?.[m] || m));
   $("model").value = bot.config.model_preset;
   $("show-citations").checked = bot.config.show_citations !== false;
+  $("voice-funding").value = bot.config.voice_funding || "default";
+  $("voice-model").value = bot.config.voice_model || "";
+  $("voice-thinking").checked = !!bot.config.voice_extended_thinking;
+  thinkingVisibility();
   $("voice-enabled").checked = bot.config.voice_enabled !== false;
-  $("voice-listen").value = bot.config.voice_listen || "browser";
-  $("voice-speak").value = bot.config.voice_speak || "browser";
+  preserveMixedVoice = !bot.config.voice_mode && !bot.config.voice_model &&
+    (bot.config.voice_listen || "browser") !== (bot.config.voice_speak || "browser");
+  $("voice-legacy-mix").hidden = !preserveMixedVoice;
+  const mode = bot.config.voice_mode || (bot.config.voice_model ? "voice-to-voice" :
+    [bot.config.voice_listen, bot.config.voice_speak].includes("service") ? "stt-llm-tts" : "browser");
+  document.querySelector(`[name="voice-mode"][value="${mode}"]`).checked = true;
+  voiceModeVisibility();
   $("voice-persona").value = bot.config.voice_persona || "neutral";
   $("voice-listen-provider").value = bot.config.voice_listen_provider || "default";
   $("voice-speak-provider").value = bot.config.voice_speak_provider || "default";
@@ -782,47 +839,55 @@ function appendMessage(role, text, sources = []) {
   box.scrollIntoView({ block: "nearest" });
   return box;
 }
-$("preview").onsubmit = async (e) => {
+async function submitPreview(e, audio, live) {
   e.preventDefault();
   if (previewUploadBusy) { previewVoice.stop(); return; }
-  previewVoice.wait();
+  if (!live) previewVoice.wait();
   previewVoice.setBusy(true);
-  let answered = false;
+  let answered = false, usingBrowser = false;
   try {
   await perform(e.submitter, async () => {
     if (history.length >= 24)
       throw new Error("Start a new preview after 12 questions.");
-    await save();
-    const question = $("question").value;
-    const userMessage = appendMessage("user", question);
-    const pending = appendMessage("assistant", "Thinking…");
+    if (!live || dirty) await save();
+    const question = audio || live ? "" : $("question").value;
+    const userMessage = appendMessage("user", audio || live ? "Voice message" : question);
+    const pending = previewVoice.isActive() ? null : appendMessage("assistant", "Thinking…");
     let result;
     try {
-      result = await api(`/bots/${bot.id}/preview`, "POST", {
+      const body = {
         message: question,
         profile: bot.config.profiles[profileIndex].key,
         history,
         attachments: previewAttachments,
-      });
+      };
+      result = live ? await live.request(`/api/bots/${bot.id}/preview`, body, {csrf: me.csrf}) :
+        await api(`/bots/${bot.id}/preview`, "POST", {...body, voice: !!audio, voice_input: audio},
+          false, audio ? previewVoice.streamPlayback() : null);
     } catch (error) {
-      previewVoice.stop();
       userMessage.remove();
+      usingBrowser = !!(audio || live) && previewVoice.fallback(error);
+      if (usingBrowser) return;
+      previewVoice.stop();
+      if (error.name === "AbortError") return;
       throw error;
     } finally {
-      pending.remove();
+      pending?.remove();
     }
     appendMessage("assistant", result.answer, result.sources);
+    if (audio || live) userMessage.textContent = result.voice_question;
     history.push(
-      { role: "user", content: question },
+      { role: "user", content: result.voice_question || question },
       { role: "assistant", content: result.answer },
     );
     $("question").value = "";
     answered = true;
-    previewVoice.setAnswer(result.answer);
-    await previewVoice.reply(result.answer);
+    previewVoice.setAnswer(result.answer, "", result.sources, result.voice_audio);
+    await previewVoice.reply(result.answer, result.sources, result.voice_audio);
   });
-  } finally { if (!answered) previewVoice.stop(); previewVoice.setBusy(false); }
+  } finally { if (!answered && !usingBrowser) previewVoice.stop(); previewVoice.setBusy(false); }
 };
+$("preview").onsubmit = e => submitPreview(e);
 bind("clear-preview", async () => {
   history = [];
   previewGeneration++;
@@ -1425,11 +1490,87 @@ function renderOrgSharing(value) {
   $("organization-gallery-link").href = value.gallery_url;
   $("organization-gallery-link").textContent = value.gallery_url;
 }
+function prepareVoiceKeys(id, scope) {
+  const panel = $(id);
+  const url = "/voice-keys/" + encodeURIComponent(scope);
+  const fields = panel.querySelector("fieldset");
+  const provider = panel.querySelector("[data-provider]");
+  const status = panel.querySelector("[data-status]");
+  let configured = [];
+  panel.dataset.scope = scope;
+  const clear = () => panel.querySelectorAll("input").forEach(input => { input.value = ""; });
+  const render = () => {
+    const saved = configured.includes(provider.value);
+    panel.querySelector("[data-api]").hidden = provider.value === "aws";
+    panel.querySelector("[data-aws]").hidden = provider.value !== "aws";
+    panel.querySelector("[data-remove]").disabled = !saved;
+    status.textContent = saved ? "A key is saved. Enter a new one to replace it." : "No key saved for this provider.";
+  };
+  const load = async () => {
+    fields.disabled = true;
+    try {
+      const value = await api(url);
+      if (panel.dataset.scope !== scope) return;
+      configured = value.configured;
+      render();
+      fields.disabled = false;
+    } catch (e) { if (panel.dataset.scope === scope) status.textContent = e.message; }
+  };
+  clear();
+  fields.disabled = true;
+  panel.ontoggle = () => { clear(); if (panel.open) void load(); };
+  if (panel.open) void load();
+  provider.onchange = () => { clear(); render(); };
+  const change = async remove => {
+    const body = {};
+    for (const field of panel.querySelectorAll("[data-key]")) {
+      if (!field.closest("[hidden]") && field.value) body[field.dataset.key] = field.value;
+    }
+    fields.disabled = true;
+    try {
+      const value = await api(url + "/" + provider.value, remove ? "DELETE" : "PUT", remove ? undefined : body);
+      if (panel.dataset.scope !== scope) return;
+      configured = value.configured;
+      clear();
+      render();
+    } catch (e) { if (panel.dataset.scope === scope) status.textContent = e.message; }
+    finally { if (panel.dataset.scope === scope) fields.disabled = false; }
+  };
+  panel.querySelector("[data-save]").onclick = () => void change(false);
+  panel.querySelector("[data-remove]").onclick = () => void change(true);
+}
+async function loadPilotControls(id, orgId) {
+  const panel = $(id);
+  const url = `/organizations/${orgId}/voice-pilots`;
+  panel.dataset.org = orgId;
+  panel.disabled = true;
+  const status = panel.querySelector("[role=status]");
+  status.textContent = "";
+  const policy = await api(url);
+  if (panel.dataset.org !== orgId) return;
+  const choices = Array.from(panel.querySelectorAll("input[value]"));
+  const billing = panel.querySelector("[data-billing]");
+  billing.checked = policy.organization_voice_billing;
+  for (const choice of choices) choice.checked = !policy.disabled_voice_pilots.includes(choice.value);
+  panel.disabled = false;
+  panel.querySelector("button").onclick = async () => {
+    panel.disabled = true;
+    try {
+      await api(url, "PUT", { organization_voice_billing: billing.checked, disabled_voice_pilots: choices.filter(c => !c.checked).map(c => c.value) });
+      if (panel.dataset.org === orgId) status.textContent = "Saved";
+    } catch (e) {
+      if (panel.dataset.org === orgId) status.textContent = e.message;
+    } finally {
+      if (panel.dataset.org === orgId) panel.disabled = false;
+    }
+  };
+}
 async function organization() {
   show("organization");
   const id = $("org").value;
   const org = me.organizations.find((o) => o.id === id);
   $("org-title").textContent = org.name;
+  prepareVoiceKeys("org-voice-keys", id);
   $("invite-role").querySelector("[value=admin]").disabled =
     org.role !== "owner";
   $("invite-link").textContent = "";
@@ -1438,6 +1579,7 @@ async function organization() {
     api(`/organizations/${id}/audit`),
     api(`/organizations/${id}/sharing`),
     api(`/organizations/${id}/local-accounts`),
+    loadPilotControls("org-voice-pilots", id),
   ]);
   renderOrgSharing(organizationSharing);
   $("local-accounts-panel").hidden = !org.local_accounts_enabled;
@@ -1609,11 +1751,21 @@ $("preview-file").onchange = async () => {
   });
 };
 
+bind("clear-voice-cache", async () => {
+  await api(`/bots/${bot.id}/voice/cache`, "DELETE");
+  notice("Voice cache cleared. The next voice start will generate a new opening.");
+});
 const previewVoice = mountVoicePanel("preview", {
+  opening: () => history.length ? "" : $("welcome").value,
+  getOpening: signal => AskLitVoice.fetchVoiceOpening(`/api/bots/${bot.id}/preview/voice/opening`,
+    { credentials: "same-origin", headers: { "X-CSRF-Token": me.csrf } }, signal),
   getPolicy: async () => {
     if (!bot) throw new Error("Open an AskLit first.");
+    if (dirty) await save();
     return api(`/bots/${bot.id}/voice`);
   },
+  onLive: turn => submitPreview({ preventDefault() {}, submitter: $("preview").querySelector(".send-arrow") }, null, turn),
+  onAudio: audio => submitPreview({ preventDefault() {}, submitter: $("preview").querySelector(".send-arrow") }, audio),
   onTranscript: async (text, auto) => {
     $("question").value = [$("question").value.trim(), text].filter(Boolean).join(" ");
     if (auto) await $("preview").onsubmit({ preventDefault() {}, submitter: $("preview").querySelector(".send-arrow") });
@@ -1696,6 +1848,10 @@ let accountPage = 1, approvalGeneration = 0, deleteApprovalId = null;
 function renderUsage(target, report) {
   target.replaceChildren();
   const t = report.totals;
+  const voiceBudget = report.budget?.daily_voice;
+  if (voiceBudget?.limit_usd != null) {
+    target.append(el("p", `$${voiceBudget.remaining_usd.toFixed(2)} of $${voiceBudget.limit_usd.toFixed(2)} available for hosted voice today. Resets at midnight UTC.`));
+  }
   if (report.budget?.limit_usd != null) {
     const b = report.budget;
     target.append(el("p", `$${b.committed_usd.toFixed(2)} of $${b.limit_usd.toFixed(2)} monthly AI allowance committed · $${b.remaining_usd.toFixed(2)} remaining`));
@@ -1714,7 +1870,9 @@ function renderUsage(target, report) {
   const body=el("tbody");
   for (const r of report.rows) {
     const row=el("tr");
-    for (const value of [`${r.organization} / ${r.asklit}`, `${r.model} / ${r.purpose}`, r.requests, `$${r.estimated_cost_usd.toFixed(6)}`, r.unknown_cost_requests]) row.append(el("td", String(value)));
+    const external = ["voice-pilot-organization", "voice-pilot-creator"].includes(r.preset);
+    const cost = external ? `Billed to ${r.preset.slice("voice-pilot-".length)}` : `$${r.estimated_cost_usd.toFixed(6)}`;
+    for (const value of [`${r.organization} / ${r.asklit}`, `${r.model} / ${r.purpose}`, r.requests, cost, r.unknown_cost_requests]) row.append(el("td", String(value)));
     body.append(row);
   }
   table.append(body);const wrap=el("div",undefined,"usage-table");wrap.append(table);target.append(wrap);
@@ -1800,7 +1958,7 @@ async function adminOrganizations() {
 }
 async function refreshAdminSchool() {
   const org = adminSchool;
-  const [members, invites, usage] = await Promise.all([api(`/operator/organizations/${org.id}/members`),api(`/operator/organizations/${org.id}/invitations`),api(`/operator/organizations/${org.id}/usage?days=${$("admin-org-days").value}`)]);
+  const [members, invites, usage] = await Promise.all([api(`/operator/organizations/${org.id}/members`),api(`/operator/organizations/${org.id}/invitations`),api(`/operator/organizations/${org.id}/usage?days=${$("admin-org-days").value}`), org.archived ? null : loadPilotControls("admin-voice-pilots", org.id)]);
   if (adminSchool?.id !== org.id) return;
   $("admin-school-members").replaceChildren();
   if (!members.length) $("admin-school-members").append(el("p", "No members yet. Invite the school’s first author or administrator.", "muted"));
@@ -1843,6 +2001,8 @@ async function refreshAdminSchool() {
   renderUsage($("admin-school-usage"), usage);
 }
 async function openAdminSchool(org) {
+  $("admin-voice-pilots").hidden = $("admin-voice-keys").hidden = !!org.archived;
+  if (!org.archived) prepareVoiceKeys("admin-voice-keys", org.id);
   adminSchool=org;$("admin-school-title").textContent=org.name;
   $("admin-school-error").textContent="";$("admin-school-link-label").hidden=true;$("admin-school-copy").hidden=true;
   $("admin-school-invite").reset();$("admin-school-dialog").showModal();

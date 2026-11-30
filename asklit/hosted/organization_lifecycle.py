@@ -7,7 +7,7 @@ from sqlalchemy import select, delete, update
 from .models import (Organization, Bot, Job, Conversation, UsageEvent, LocalAccount,
     User, LoginSession, Membership, Invitation, OrganizationAlias, BotAlias,
     AccessGrant, PasswordKey, Attachment, Turn, Revision, Document, Audit,
-    DeletedOrganizationSpend, RateBucket, PendingObjectDeletion, Identity)
+    DeletedOrganizationSpend, PendingObjectDeletion, Identity)
 from .contributors import DEFAULT_ID
 from .usage import platform_operator
 from .security import audit
@@ -68,14 +68,16 @@ def lifecycle_router(settings, store):
                 raise HTTPException(409, 'Work is still finishing. The organization is archived; retry deletion in a few minutes.')
             # Match the spending reservation lock before transferring totals. No school,
             # author, bot, prompt, or per-request history survives in these totals.
-            from .budget import month_start
+            from .budget import month_start, voice_day, voice_bucket_key, lock_bucket, voice_cost
             key = 'monthly-ai-budget:' + month_start().strftime('%Y-%m')
             if db.bind.dialect.name == 'postgresql':
                 from sqlalchemy.dialects.postgresql import insert
             else:
                 from sqlalchemy.dialects.sqlite import insert
-            db.execute(insert(RateBucket).values(key=key,count=0,expires=time.time()+70*86400).on_conflict_do_nothing())
-            db.scalar(select(RateBucket).where(RateBucket.key == key).with_for_update())
+            lock_bucket(db, key)
+            today = voice_day()
+            voice_bucket = lock_bucket(db, voice_bucket_key(today))
+            voice_bucket.count += round(voice_cost(db, today, org.id) * 1_000_000)
             totals = {}
             for event in db.scalars(select(UsageEvent).where(UsageEvent.org_id == org_id)):
                 month = datetime.fromtimestamp(event.created, timezone.utc).strftime('%Y-%m')

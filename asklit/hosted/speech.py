@@ -18,7 +18,8 @@ from fastapi import File, HTTPException, Request, UploadFile
 from fastapi.responses import Response
 from sqlalchemy import select
 
-from .models import Bot, Conversation, Organization, RateBucket, Revision, Turn, UsageEvent
+from .budget import SpeechAllowanceReached
+from .models import User, Bot, Conversation, Organization, RateBucket, Revision, Turn, UsageEvent
 from .schemas import SpeechRequest
 from .security import accessible_bot, login_session, token
 
@@ -100,7 +101,7 @@ def speech_event_names(settings, kind):
 def record_speech_event(db, settings, org_id, bot, kind, cost):
     """Reserve cost against the monthly budget and write the ledger row in the caller's transaction."""
     from .budget import reserve_amount
-    reserved = reserve_amount(db, settings, cost)
+    reserved = reserve_amount(db, settings, cost, hosted_voice=True)
     if reserved is None:
         reserved = cost  # No budget: still a known, bounded cost, not a $1 legacy unknown.
     preset, model = speech_event_names(settings, kind)
@@ -128,7 +129,8 @@ def finish_speech_event(store, event_id, status, cost, elapsed):
 def instructor_voice(config):
     """What the instructor chose for this AskLit. Voice is on by default with free browser modes; paid voice needs the instructor to choose Service."""
     config = config or {}
-    return {"enabled": config.get("voice_enabled", True), "listen": config.get("voice_listen", "browser"),
+    return {"mode": config.get("voice_mode") or ("voice-to-voice" if config.get("voice_model") else None),
+            "funding": config.get("voice_funding", "default"), "model": config.get("voice_model"), "enabled": config.get("voice_enabled", True), "listen": config.get("voice_listen", "browser"),
             "speak": config.get("voice_speak", "browser"), "persona": config.get("voice_persona", "neutral"),
             "listen_provider": config.get("voice_listen_provider", "default"),
             "speak_provider": config.get("voice_speak_provider", "default")}
@@ -163,17 +165,31 @@ def bot_voice_rules(db, bot, published=True):
     return instructor_voice(revision.config if revision else bot.draft)
 
 
-def voice_policy(org, settings, rules=None):
+def voice_policy(org, settings, rules=None, owner=None, bot=None):
     settings = with_providers(settings, rules) if rules is not None else settings
     enabled = bool(org.paid_voice_enabled)
     stt, tts = enabled and kind_configured(settings, "transcribe"), enabled and kind_configured(settings, "speak")
     # `paid` (both directions) stays for clients that only know the combined Service mode.
     policy = {"browser": True, "paid": stt and tts, "paid_stt": stt, "paid_tts": tts,
               "max_recording_seconds": MAX_SECONDS, "max_speech_characters": max_speech_chars(settings)}
+    if rules and rules["enabled"] and rules.get("model"):
+        from .voice_pilots import available, live_input_rate
+        funding = rules.get("funding", "default")
+        policy["voice_model"] = rules["model"]
+        policy["live_input_rate"] = live_input_rate(rules["model"])
+        if not (rules["model"] in available(org, settings, funding, owner)
+                and (funding != "creator" or (bot and rules["model"] in bot.creator_voice_grants))):
+            policy["voice_unavailable"] = True
     if rules is not None:  # participants: the instructor's choices are fixed
+        if rules.get("mode") == "stt-llm-tts" and not (stt and tts):
+            policy["voice_unavailable"] = True
+        if rules.get("mode"):
+            policy["mode"] = rules["mode"]
         policy.update(locked=True, enabled=bool(rules["enabled"]), persona=rules["persona"],
                       listen_mode="service" if rules["listen"] == "service" and stt else "browser",
                       speak_mode="service" if rules["speak"] == "service" and tts else "browser")
+        if rules.get("mode") == "voice-to-voice":
+            policy["listen_mode"] = policy["speak_mode"] = "voice-to-voice"
     return policy
 
 
@@ -219,11 +235,16 @@ def normalized_wav(data):
 
 def reserve_speech(db, org, subject, request, settings):
     day = datetime.now(timezone.utc).date().isoformat()
-    ip = request.client.host if request.client else "unknown"
-    ip_hash = hmac.new(settings.secret_key.encode(), ip.encode(), hashlib.sha256).hexdigest()[:32]
-    limits = [("global", settings.speech_daily_calls), ("org:" + org.id, org.paid_voice_daily_calls),
-              ("subject:" + subject, 24 if subject.startswith("chat:") else 60), ("ip:" + ip_hash, 30)]
-    for label, limit in limits:
+    org_limit = ("org:" + org.id, org.paid_voice_daily_calls, "organization")
+    limits = [org_limit]
+    if settings.daily_voice_budget_usd is None:
+        ip = request.client.host if request.client else "unknown"
+        ip_hash = hmac.new(settings.secret_key.encode(), ip.encode(), hashlib.sha256).hexdigest()[:32]
+        chat = subject.startswith("chat:")
+        scope = "conversation" if chat else "opening" if subject.startswith("opening:") else "author"
+        limits = [("global", settings.speech_daily_calls, "service"), org_limit,
+                  ("subject:" + subject, 24 if chat else 60, scope), ("ip:" + ip_hash, 30, "IP address")]
+    for label, limit, scope in limits:
         key = f"speech:{label}:{day}"
         if db.bind.dialect.name == "postgresql":
             from sqlalchemy.dialects.postgresql import insert
@@ -232,7 +253,9 @@ def reserve_speech(db, org, subject, request, settings):
         db.execute(insert(RateBucket).values(key=key, count=0, expires=time.time() + 172800).on_conflict_do_nothing())
         row = db.scalar(select(RateBucket).where(RateBucket.key == key).with_for_update())
         if row.count >= limit:
-            raise HTTPException(429, "The paid-speech allowance has been reached. Use browser voice.")
+            unit = "request" if limit == 1 else "requests"
+            raise SpeechAllowanceReached(429, f"The daily paid-speech limit of {limit} {unit} for this {scope} "
+                                              "has been reached. It resets at midnight UTC.")
         row.count += 1
 
 
@@ -341,7 +364,9 @@ def run_paid(store, settings, request, authorize, kind, value):
             rules = bot_voice_rules(db, bot, published=conv is not None)
             settings = with_providers(settings, rules)  # the author's provider choice, if any
             check_paid(org, settings, kind)
-            if conv is not None and (not rules["enabled"] or rules["listen" if kind == "transcribe" else "speak"] != "service"):
+            if rules.get("mode") == "voice-to-voice":
+                raise HTTPException(403, "This AskLit sends audio directly to its voice model.")
+            if (conv is not None or rules.get("mode")) and (not rules["enabled"] or rules["listen" if kind == "transcribe" else "speak"] != "service"):
                 raise HTTPException(403, "Your instructor has not enabled paid voice for this AskLit. Use browser voice.")
             settings = persona_settings(settings, rules["persona"]) if kind == "speak" else settings
             if conv:
@@ -391,7 +416,7 @@ def add_public_speech_routes(router, settings, store, authorize_conversation):
     def policy(conversation_id: str, request: Request):
         with store.transaction() as db:
             org_id, _, _, bot = authorize(db, conversation_id, request)
-            return voice_policy(db.get(Organization, org_id), settings, bot_voice_rules(db, bot))
+            return voice_policy(db.get(Organization, org_id), settings, bot_voice_rules(db, bot), db.get(User, bot.owner_id), bot)
 
     @router.post("/conversations/{conversation_id}/transcribe")
     def transcribe(conversation_id: str, request: Request, file: UploadFile = File(...)):

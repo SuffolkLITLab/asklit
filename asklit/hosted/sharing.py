@@ -10,6 +10,10 @@ from .contributors import DEFAULT_ID
 from .access import ensure_links, hash_password, password_lookup, public_path
 from .models import BotAlias, Organization, OrganizationAlias, PasswordKey
 from .schemas import BotSharing, NewPassword, OrganizationSharing, PasswordState
+from . import voice_pilots
+from .schemas import VoicePilotPolicy
+from .models import User
+from .voice_keys import pilot_admin
 from .speech import voice_policy, speech_configured, bot_voice_rules, available_providers, with_providers
 from .security import accessible_bot, audit, login_session, membership
 
@@ -116,6 +120,22 @@ def sharing_router(settings, store):
                 409, "That organization link is already in use."
             ) from None
 
+    @router.get("/organizations/{org_id}/voice-pilots")
+    def get_voice_pilots(org_id: str, request: Request):
+        with store.transaction() as db:
+            _, org = pilot_admin(db, org_id, request)
+            return {"disabled_voice_pilots": org.disabled_voice_pilots, "organization_voice_billing": org.organization_voice_billing}
+
+    @router.put("/organizations/{org_id}/voice-pilots")
+    def put_voice_pilots(org_id: str, body: VoicePilotPolicy, request: Request):
+        with store.transaction() as db:
+            session, org = pilot_admin(db, org_id, request, True)
+            org.disabled_voice_pilots = sorted(body.disabled_voice_pilots)
+            if "organization_voice_billing" in body.model_fields_set:
+                org.organization_voice_billing = body.organization_voice_billing
+            audit(db, session.user_id, org.id, "organization.voice_pilots", org.id)
+            return {"disabled_voice_pilots": org.disabled_voice_pilots, "organization_voice_billing": org.organization_voice_billing}
+
     @router.get("/bots/{bot_id}/sharing")
     def get_bot(bot_id: str, request: Request):
         with store.transaction() as db:
@@ -129,7 +149,13 @@ def sharing_router(settings, store):
             bot = accessible_bot(db, bot_id, session.user_id)
             # Authors can try every option; the draft persona shows how participants will hear it.
             rules = bot_voice_rules(db, bot, published=False)
-            return {**voice_policy(db.get(Organization, bot.org_id), with_providers(settings, rules)),
+            org = db.get(Organization, bot.org_id)
+            owner = db.get(User, bot.owner_id)
+            choices = {source: voice_pilots.available(org, settings, source, owner) for source in ("default", "organization", "creator")}
+            if session.user_id != bot.owner_id:
+                choices["creator"] = [m for m in choices["creator"] if m in bot.creator_voice_grants]
+            return {**voice_policy(org, settings, rules, owner, bot),
+                    "pilot_choices": choices, "organization_voice_billing": org.organization_voice_billing,
                     "persona": rules["persona"], "providers": available_providers(settings)}
 
     @router.put("/bots/{bot_id}/sharing")

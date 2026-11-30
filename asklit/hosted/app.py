@@ -35,7 +35,7 @@ class FlyClientAddress:
         self.app = app
 
     async def __call__(self, scope, receive, send):
-        if scope["type"] == "http":
+        if scope["type"] in {"http", "websocket"}:
             raw = dict(scope.get("headers", [])).get(b"fly-client-ip", b"")
             try:
                 address = str(ip_address(raw.decode("ascii")))
@@ -143,6 +143,8 @@ def create_app(settings=None, store=None, runtime=None):
         response.headers["Cache-Control"] = "no-store"
         return response
 
+    from .voice_keys import voice_key_router
+    app.include_router(voice_key_router(settings, store))
     from .usage import usage_router
     app.include_router(usage_router(settings, store))
     from .admin_organizations import admin_organizations_router

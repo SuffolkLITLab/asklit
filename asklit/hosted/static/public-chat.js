@@ -120,17 +120,21 @@ async function request(
   token = "",
   authenticated = false,
   asBlob = false,
+  playback = null,
 ) {
   const response = await fetch(path, {
     method,
     credentials: authenticated ? "same-origin" : "omit",
     headers: {
       ...(body && !(body instanceof FormData) ? { "Content-Type": "application/json" } : {}),
+      ...(playback ? { Accept: "application/x-ndjson" } : {}),
       ...(token ? { Authorization: "Bearer " + token } : {}),
       ...(authenticated && csrf ? { "X-CSRF-Token": csrf } : {}),
     },
     body: body instanceof FormData ? body : body ? JSON.stringify(body) : undefined,
   });
+  if (playback && response.ok && response.headers.get("content-type")?.includes("application/x-ndjson"))
+    return AskLitVoice.readVoiceStream(response, playback);
   const value = response.ok && asBlob ? null : await response.json().catch(() => ({}));
   if (!response.ok) {
     const error = new Error(
@@ -270,12 +274,12 @@ function setBusy(value) {
   $("chat-profile").disabled = value || !!session;
   renderFiles();
 }
-$("chat-send").onsubmit = async (event) => {
+async function sendMessage(event, audio, live) {
   event.preventDefault();
   if (busy) return;
-  const question = $("chat-question").value.trim();
-  if (!question) return;
-  chatVoice.wait();
+  const question = audio || live ? "" : $("chat-question").value.trim();
+  if (!question && !audio && !live) return;
+  if (!live) chatVoice.wait();
   setBusy(true);
   $("chat-error").textContent = "";
   let pending;
@@ -290,31 +294,35 @@ $("chat-send").onsubmit = async (event) => {
       attachments = await request(`/api/public/conversations/${session.id}/attachments`, "GET", undefined, session.token);
       renderFiles();
     }
-    retry =
-      retry?.message === question
+    retry = live ? { request_id: crypto.randomUUID() } :
+      retry?.message === question && retry.voice_input === audio
         ? retry
-        : { message: question, request_id: crypto.randomUUID() };
-    pending = append("assistant", "Thinking…");
-    const result = await request(
-      `/api/public/conversations/${session.id}/messages`,
+        : { message: question, request_id: crypto.randomUUID(), voice: !!audio, voice_input: audio };
+    if (!chatVoice.isActive()) pending = append("assistant", "Thinking…");
+    const path = `/api/public/conversations/${session.id}/messages`;
+    const result = live ? await live.request(path, retry, {token: session.token}) : await request(
+      path,
       "POST",
       retry,
-      session.token,
+      session.token, false, false, audio ? chatVoice.streamPlayback() : null,
     );
-    pending.remove();
+    pending?.remove();
     pending = null;
-    append("user", question);
+    append("user", result.voice_question || question);
     append("assistant", result.answer, result.sources);
-    remember(question, result);
-    chatVoice.setAnswer(result.answer, retry.request_id, result.sources);
+    remember(result.voice_question || question, result);
+    chatVoice.setAnswer(result.answer, retry.request_id, result.sources, result.voice_audio);
     retry = null;
     $("chat-question").value = "";
-    await chatVoice.reply(result.answer, result.sources);
+    await chatVoice.reply(result.answer, result.sources, result.voice_audio);
   } catch (e) {
+    if (live) retry = null;
+    if (e.name === "AbortError") return;
+    if ((audio || live) && chatVoice.fallback(e)) { retry = null; return; }
     chatVoice.stop();
     if (e.status && !["turn_pending", "conversation_busy"].includes(e.code))
       retry = null;
-    if (e.status === 403 || e.status === 404) {
+    if ((e.status === 403 && !e.code?.startsWith("voice_")) || e.status === 404) {
       session = null;
       persist();
       chatVoice.setAnswer("", "");
@@ -331,6 +339,7 @@ $("chat-send").onsubmit = async (event) => {
     setBusy(false);
   }
 };
+$("chat-send").onsubmit = e => sendMessage(e);
 $("chat-clear").onclick = async () => {
   if (busy) return;
   if (transcript.length && !saved &&
@@ -383,12 +392,17 @@ async function paidVoiceRequest(path, body, token, asBlob = false) {
   finally { setBusy(previous); }
 }
 const chatVoice = mountVoicePanel("chat", {
+  opening: () => transcript.length ? "" : metadata?.welcome || "",
+  getOpening: signal => AskLitVoice.fetchVoiceOpening(`/api/public/bots/${botId}/voice/opening`,
+    { credentials: "omit", headers: accessToken ? { Authorization: "Bearer " + accessToken } : {} }, signal),
   getPolicy: async () => {
     if (session) return request(`/api/public/conversations/${session.id}/voice`, "GET", undefined, session.token);
     const data = await request(`/api/public/bots/${botId}`, "GET", undefined, accessToken);
     if (data.locked) throw new Error("Unlock this AskLit before using voice.");
     return data.voice || { browser: true, paid: false };
   },
+  onLive: turn => sendMessage({ preventDefault() {} }, null, turn),
+  onAudio: audio => sendMessage({ preventDefault() {} }, audio),
   onTranscript: async (text, auto) => {
     $("chat-question").value = [$("chat-question").value.trim(), text].filter(Boolean).join(" ");
     if (auto) await $("chat-send").onsubmit({ preventDefault() {} });

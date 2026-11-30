@@ -5,14 +5,18 @@ import hashlib
 import time
 from pathlib import Path
 
-from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
+from fastapi import APIRouter, WebSocket, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import Response
 from .usage import meter
 from .storage import object_store
-from .speech import add_preview_speech_routes
+from . import voice_pilots
+from .voice_openings import opening_audio
+from .voice_stream import voice_response
+from .live_microphone import live_socket, require_live_model
+from .speech import add_preview_speech_routes, reserve_speech
 from .contributors import DEFAULT_ID, leave_unused_default
 from .access import ensure_links, public_path
-from sqlalchemy import func, or_, select
+from sqlalchemy import delete, func, or_, select
 from asklit.experiments import parse_scenario_csv, scenarios_to_csv
 from .evaluation import plan, generate, scenario_from_scaffold, scaffold_scenarios
 
@@ -29,6 +33,7 @@ from .models import (
     Organization,
     Revision,
     User,
+    VoiceOpening,
     uid,
 )
 from .runtime import MAX_CHUNKS, profile_for, selected_documents, validate_config
@@ -136,6 +141,17 @@ def publication_bot(db, settings, bot_id, user_id):
     if bot.owner_id != owner_id:
         raise HTTPException(409, "The owner changed. Reload and try again.")
     return bot
+
+
+def trim_creator_voice_grants(db, bot):
+    """Retire personal billing consent once neither the draft nor the publication uses it."""
+    if not bot.creator_voice_grants:
+        return
+    configs = [bot.draft]
+    if bot.published_id:
+        configs.append(db.get(Revision, bot.published_id).config)
+    needed = {c.get("voice_model") for c in configs if c.get("voice_funding") == "creator" and c.get("voice_enabled", True)}
+    bot.creator_voice_grants = [model for model in bot.creator_voice_grants if model in needed]
 
 
 def management_router(settings, store, runtime):
@@ -366,12 +382,19 @@ def management_router(settings, store, runtime):
             session = login_session(db, request, True)
             bot = accessible_bot(db, bot_id, session.user_id, True)
             check_version(bot, body.version)
+            if config.get("voice_funding") == "creator" and config.get("voice_model"):
+                model = config["voice_model"]
+                if model not in bot.creator_voice_grants:
+                    if bot.owner_id != session.user_id:
+                        raise HTTPException(403, "Only the AskLit owner can authorize their personal voice key.")
+                    bot.creator_voice_grants = [*bot.creator_voice_grants, model]
             if body.instructor_notes is not None:bot.instructor_notes = body.instructor_notes
             if hashed:bot.instructor_password_hash = hashed
             if body.instructor_shared is False:bot.instructor_password_hash = ""
             if body.instructor_shared and not bot.instructor_password_hash:
                 raise HTTPException(422, "Set an instructor password of at least 12 characters.")
             bot.draft, bot.title, bot.version = config, config["title"], bot.version + 1
+            trim_creator_voice_grants(db, bot)
             audit(db, session.user_id, bot.org_id, "bot.save", bot.id)
             return bot_view(bot)
 
@@ -392,6 +415,8 @@ def management_router(settings, store, runtime):
             bot = accessible_bot(db, bot_id, session.user_id, True)
             membership(db, bot.org_id, session.user_id, True)
             membership(db, bot.org_id, body.owner_id)
+            if bot.owner_id != body.owner_id:
+                bot.creator_voice_grants = []
             bot.owner_id = body.owner_id
             audit(db, session.user_id, bot.org_id, "bot.transfer", bot.id)
             return bot_view(bot)
@@ -547,6 +572,7 @@ def management_router(settings, store, runtime):
             db.add(revision)
             db.flush()
             bot.published_id = revision.id
+            trim_creator_voice_grants(db, bot)
             ensure_links(db, bot)
             audit(db, session.user_id, bot.org_id, "bot.publish", revision.id)
             return {
@@ -561,6 +587,7 @@ def management_router(settings, store, runtime):
             session = login_session(db, request, True)
             bot = accessible_bot(db, bot_id, session.user_id, True)
             bot.published_id = None
+            trim_creator_voice_grants(db, bot)
             audit(db, session.user_id, bot.org_id, "bot.unpublish", bot.id)
             return {"published": False}
 
@@ -588,6 +615,7 @@ def management_router(settings, store, runtime):
                 raise HTTPException(404)
             validate_config(revision.config, settings)
             bot.published_id = revision.id
+            trim_creator_voice_grants(db, bot)
             audit(db, session.user_id, bot.org_id, "bot.rollback", revision.id)
             return {"revision_id": revision.id}
 
@@ -611,6 +639,13 @@ def management_router(settings, store, runtime):
 
     @router.post("/bots/{bot_id}/preview")
     def preview(bot_id: str, body: Preview, request: Request):
+        return answer_preview(bot_id, body, request)
+
+    @router.websocket("/bots/{bot_id}/preview/live")
+    async def live_preview(bot_id: str, socket: WebSocket):
+        await live_socket(socket, settings, Preview, answer_preview, bot_id, preview=True)
+
+    def answer_preview(bot_id, body, request, microphone=None):
         if any(
             set(m) != {"role", "content"}
             or m["role"] not in {"user", "assistant"}
@@ -628,19 +663,47 @@ def management_router(settings, store, runtime):
             attachment_context(bot.draft, [a.model_dump() for a in body.attachments])
             reserve_calls(db, bot.org_id, settings)
             config = bot.draft
-        try:
-            with meter(store, bot, "preview"):
-                return runtime.answer(
-                    config, docs, body.message, body.profile, body.history,
-                    attachments=[a.model_dump() for a in body.attachments],
+            extra = {}
+            if body.voice:
+                org = db.get(Organization, bot.org_id)
+                extra["voice_model"] = voice_pilots.selected(config, org, settings, db.get(User, bot.owner_id), bot)
+                require_live_model(microphone, extra["voice_model"])
+                extra["voice_input"] = microphone or body.voice_input
+                reserve_speech(db, org, "author:" + session.user_id, request, settings)
+
+        def check_audio_access():
+            with store.transaction() as db:
+                session = login_session(db, request, True)
+                bot = accessible_bot(db, bot_id, session.user_id)
+                selection = voice_pilots.selected(
+                    bot.draft, db.get(Organization, bot.org_id), settings, db.get(User, bot.owner_id), bot,
                 )
-        except HTTPException:
-            raise
-        except Exception:
-            raise HTTPException(
-                502,
-                "The model could not answer. Check the operator's model configuration.",
-            ) from None
+                if selection != extra["voice_model"]:
+                    raise HTTPException(403, "Voice settings changed. Try the preview again.")
+
+        def finish(on_audio=None):
+            if on_audio:
+                extra["on_audio"] = on_audio
+            try:
+                with meter(store, bot, "preview"):
+                    result = runtime.answer(
+                        config, docs, body.message, body.profile, body.history,
+                        attachments=[a.model_dump() for a in body.attachments], **extra,
+                    )
+                if body.voice:
+                    check_audio_access()
+                return result
+            except HTTPException:
+                raise
+            except Exception:
+                raise HTTPException(
+                    502,
+                    "The model could not answer. Check the operator's model configuration.",
+                ) from None
+
+        if microphone is not None:
+            microphone.check_access = check_audio_access
+        return voice_response(request, extra.get("voice_model"), finish, check_audio_access)
 
     @router.get("/bots/{bot_id}/evaluation-plan")
     def evaluation_plan(bot_id: str, request: Request):
@@ -827,12 +890,28 @@ def management_router(settings, store, runtime):
                     "Import into a new bot so existing documents are not reassigned.",
                 )
             bot.draft, bot.title, bot.version = config, config["title"], bot.version + 1
+            trim_creator_voice_grants(db, bot)
             audit(db, session.user_id, bot.org_id, "workspace.import", bot.id)
             return {
                 "bot": bot_view(bot),
                 "files_to_reupload": missing,
                 "notice": "The hosted model preset is operator-controlled. Reupload source files; custom endpoints and image branding were not imported.",
             }
+
+    def opening_author(db, bot_id, request):
+        session = login_session(db, request, True)
+        return accessible_bot(db, bot_id, session.user_id, lock=True)
+
+    @router.post("/bots/{bot_id}/preview/voice/opening")
+    def preview_opening(bot_id: str, request: Request):
+        return opening_audio(store, settings, request, lambda db: opening_author(db, bot_id, request), preview=True)
+
+    @router.delete("/bots/{bot_id}/voice/cache")
+    def clear_voice_cache(bot_id: str, request: Request):
+        with store.transaction() as db:
+            opening_author(db, bot_id, request)
+            db.execute(delete(VoiceOpening).where(VoiceOpening.bot_id == bot_id))
+        return Response(status_code=204)
 
     add_preview_speech_routes(router, settings, store)
     return router

@@ -1,7 +1,9 @@
 """Strict, data-only bot definitions and request contracts."""
 
 from typing import Literal
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import ValidationInfo, BaseModel, ConfigDict, Field, model_validator
+
+from .voice_pilots import Pilot
 
 
 class Strict(BaseModel):
@@ -48,6 +50,10 @@ class GenerateScenarios(Strict):
 class BotConfig(Strict):
     show_citations: bool = True
     # Instructor-controlled voice. Participants cannot change these.
+    voice_mode: Literal["browser", "stt-llm-tts", "voice-to-voice"] | None = None
+    voice_funding: Literal["default", "organization", "creator"] = "default"
+    voice_model: Pilot | None = None
+    voice_extended_thinking: bool = False
     voice_enabled: bool = True  # master switch; free browser voice needs no opt-in, and nobody is required to use it
     voice_listen: Literal["browser", "service"] = "browser"
     voice_speak: Literal["browser", "service"] = "browser"
@@ -70,6 +76,22 @@ class BotConfig(Strict):
     rubrics: list[str] = Field(default_factory=list, max_length=10)
     footer: str = Field(default="Made with AskLit", max_length=1000)
     top_k: int = Field(default=3, ge=1, le=10)
+
+
+    @model_validator(mode="after")
+    def apply_voice_mode(self):
+        if self.voice_mode is None:
+            return self  # Older drafts may have independent listen and speak settings.
+        live = self.voice_mode == "voice-to-voice"
+        if live and self.voice_enabled and not self.voice_model:
+            raise ValueError("Select a voice model for voice-to-voice mode.")
+        if not live:
+            self.voice_model = None
+            self.voice_funding = "default"
+        if self.voice_model != "gemini-3.8-live":
+            self.voice_extended_thinking = False
+        self.voice_listen = self.voice_speak = "service" if self.voice_mode == "stt-llm-tts" else "browser"
+        return self
 
 
 class SaveBot(Strict):
@@ -142,8 +164,32 @@ class PasswordState(Strict):
     enabled: bool
 
 
-class Message(Strict):
-    message: str = Field(min_length=1, max_length=8000)
+class VoicePilotPolicy(Strict):
+    disabled_voice_pilots: set[Pilot]
+    organization_voice_billing: bool = False
+
+
+class TurnInput(Strict):
+    voice: bool = False
+    message: str = Field(default="", max_length=8000)
+    voice_input: str | None = Field(default=None, min_length=1, max_length=1_400_000, repr=False)
+
+    @model_validator(mode="after")
+    def validate_input(self, info: ValidationInfo):
+        if self.voice_input is not None:
+            if self.message or not self.voice:
+                raise ValueError("Send either a recording or a text message.")
+            from .voice_pilots import recording_pcm
+            recording_pcm(self.voice_input)
+        elif self.voice:
+            if not (info.context or {}).get("microphone"):
+                raise ValueError("Voice-to-voice requires microphone audio.")
+        elif not self.message:
+            raise ValueError("A message or recording is required.")
+        return self
+
+
+class Message(TurnInput):
     request_id: str = Field(pattern=r"^[a-zA-Z0-9_-]{1,100}$")
 
 
@@ -152,9 +198,8 @@ class PreviewAttachment(Strict):
     text: str = Field(min_length=1, max_length=30000)
 
 
-class Preview(Strict):
+class Preview(TurnInput):
     attachments: list[PreviewAttachment] = Field(default_factory=list, max_length=3)
-    message: str = Field(min_length=1, max_length=8000)
     profile: str = "default"
     history: list[dict] = Field(default_factory=list, max_length=24)
 

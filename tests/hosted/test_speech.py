@@ -79,7 +79,10 @@ def test_paid_quota_and_capabilities(hosted, monkeypatch):
     assert hosted[3].get(f"/api/public/conversations/{conv['id']}/transcribe", headers=headers).status_code == 405
     assert transcribe(hosted, conv, headers).json()["text"] == "When is the deadline?"
     assert calls == ["transcribe"]
-    assert transcribe(hosted, conv, headers).status_code == 429
+    exhausted = transcribe(hosted, conv, headers)
+    assert exhausted.status_code == 429
+    assert exhausted.json()["code"] == "speech_allowance_reached"
+    assert "1 request for this organization" in exhausted.json()["detail"]
     assert calls == ["transcribe"]
     # The speech cap never disables normal text or browser voice.
     assert hosted[3].post(f"/api/public/conversations/{conv['id']}/messages",
@@ -349,10 +352,10 @@ def test_voice_persona_selects_the_provider_voice(hosted, monkeypatch, persona, 
     assert seen == [(openai, polly)] if persona != "neutral" else seen == [("alloy", "Ivy")]
 
 
-def test_author_preview_ignores_the_published_lock_but_uses_the_draft_persona(hosted):
+def test_author_preview_uses_the_draft_voice_settings(hosted):
     bot, _, _ = setup(hosted, paid=True, voice=("browser", "browser", "masculine"))
     policy = hosted[3].get(f"/api/bots/{bot['id']}/voice").json()
-    assert policy["persona"] == "masculine" and "locked" not in policy
+    assert policy["persona"] == "masculine" and policy["locked"] and policy["listen_mode"] == "browser"
 
 
 def test_author_chooses_openai_or_polly_per_direction(hosted, monkeypatch):
@@ -389,3 +392,30 @@ def test_preview_policy_lists_the_providers_an_author_can_pick(hosted):
     assert providers == {"listen": ["aws"], "speak": ["aws"]}  # no OpenAI key configured
     hosted[0].speech_api_key, hosted[0].speech_tts_model, hosted[0].speech_stt_model = "k", "m", "m"
     assert hosted[3].get(f"/api/bots/{bot['id']}/voice").json()["providers"] == {"listen": ["openai", "aws"], "speak": ["openai", "aws"]}
+
+
+def test_daily_voice_dollars_across_requests_and_midnight(hosted, monkeypatch):
+    from asklit.hosted.models import UsageEvent
+    from asklit.hosted.budget import daily_voice_report, voice_day
+    settings, store = hosted[:2]
+    bot, conv, headers = setup(hosted, paid=True, limit=1000)
+    settings.daily_voice_budget_usd = 5
+    settings.speech_daily_calls = 1  # Replaced by the USD ceiling.
+    monkeypatch.setattr("asklit.hosted.speech.provider_request", lambda *a: {"text": "Hello"})
+    with store.transaction() as db:
+        org = db.get(Organization, "school")
+        # Include an earlier hosted voice model call from this UTC day.
+        event = UsageEvent(org_id=org.id, bot_id=bot["id"], owner_id="alice", purpose="public_chat",
+                           preset="voice-pilot-hosted", model="test", estimated_cost_usd=4.995)
+        db.add(event)
+        db.flush()
+        first_id = event.id
+    for _ in range(31):
+        assert transcribe(hosted, conv, headers).status_code == 200
+    with store.transaction() as db:
+        assert daily_voice_report(db, settings, voice_day())["remaining_usd"] == pytest.approx(0.0019)
+        db.get(UsageEvent, first_id).estimated_cost_usd = 5
+    assert transcribe(hosted, conv, headers).json()["code"] == "speech_allowance_reached"
+    with store.transaction() as db:
+        db.get(UsageEvent, first_id).created = voice_day().timestamp()-1
+    assert transcribe(hosted, conv, headers).status_code == 200

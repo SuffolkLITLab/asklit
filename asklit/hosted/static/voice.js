@@ -54,6 +54,140 @@
       null
     );
   }
+  function wavHeader(frames, rate) {
+    const buffer = new ArrayBuffer(44),
+      view = new DataView(buffer);
+    const write = (offset, text) =>
+      [...text].forEach((c, i) => view.setUint8(offset + i, c.charCodeAt(0)));
+    write(0, 'RIFF');
+    view.setUint32(4, 36 + frames * 2, true);
+    write(8, 'WAVE');
+    write(12, 'fmt ');
+    view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true);
+    view.setUint16(22, 1, true);
+    view.setUint32(24, rate, true);
+    view.setUint32(28, rate * 2, true);
+    view.setUint16(32, 2, true);
+    view.setUint16(34, 16, true);
+    write(36, 'data');
+    view.setUint32(40, frames * 2, true);
+    return buffer;
+  }
+
+  async function readVoiceStream(response, play, onAudioEnd) {
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let pending = '', size = 0;
+    const chunks = [];
+    try {
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) throw new Error('The voice response was interrupted.');
+        pending += decoder.decode(value, { stream: true });
+        let end;
+        while ((end = pending.indexOf('\n')) !== -1) {
+          const event = JSON.parse(pending.slice(0, end));
+          pending = pending.slice(end + 1);
+          if (event.detail) {
+            throw Object.assign(new Error(event.detail), { status: event.status, code: event.code });
+          }
+          if (event.audio_end) {
+            onAudioEnd?.();
+            continue;
+          }
+          if (event.result) {
+            if (size) {
+              // Keep the complete WAV for the existing Read reply control.
+              const wav = new Blob([wavHeader(size / 2, 24000), ...chunks], { type: 'audio/wav' });
+              event.result.voice_audio = await new Promise((resolve, reject) => {
+                const file = new FileReader();
+                file.onload = () => resolve(file.result.split(',')[1]);
+                file.onerror = () => reject(file.error);
+                file.readAsDataURL(wav);
+              });
+            }
+            return event.result;
+          }
+          const pcm = Uint8Array.from(atob(event.audio), c => c.charCodeAt(0));
+          size += pcm.byteLength;
+          if (pcm.byteLength % 2 || size > 24000 * 2 * 120) throw new Error('Invalid voice audio.');
+          chunks.push(pcm);
+          play(pcm);
+        }
+      }
+    } finally {
+      await reader.cancel();
+      reader.releaseLock();
+    }
+  }
+
+  async function fetchVoiceOpening(path, init, signal) {
+    while (!signal.aborted) {
+      const response = await fetch(path, { ...init, method: 'POST', signal, cache: 'no-store' });
+      if (response.status === 202) {
+        // Another listener is generating the same opening.
+        await new Promise(resolve => setTimeout(resolve, 1000));
+        continue;
+      }
+      if (!response.ok) {
+        const detail = await response.json().catch(() => ({}));
+        throw Object.assign(new Error(detail.detail || 'The opening could not be loaded.'), { code: detail.code });
+      }
+      return response.blob();
+    }
+    throw new DOMException('Voice stopped.', 'AbortError');
+  }
+
+  // One socket per spoken turn. Buffer only the microphone frames captured
+  // while the authenticated chat request and socket handshake are opening.
+  function liveMicrophone(model, play, onAudioEnd) {
+    let socket, ended = false, stopped = false;
+    const pending = [];
+    function send(frame) {
+      if (stopped) return;
+      if (socket?.readyState === WebSocket.OPEN) socket.send(frame);
+      else pending.push(frame);
+    }
+    return {
+      write: send,
+      end() { if (!ended) { ended = true; send('end'); } },
+      stop() {
+        stopped = true;
+        pending.length = 0;
+        socket?.close();
+      },
+      async request(path, body, credentials) {
+        if (stopped) throw new DOMException('Voice stopped.', 'AbortError');
+        const url = new URL(path + '/live', window.location.href);
+        url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+        socket = new WebSocket(url);
+        const input = new ReadableStream({
+          start(controller) {
+            const encoder = new TextEncoder();
+            socket.onopen = () => {
+              if (stopped) return socket.close();
+              socket.send(JSON.stringify({ body, ...credentials, voice_model: model, audio_end_events: true }));
+              for (const frame of pending) socket.send(frame);
+              pending.length = 0;
+            };
+            socket.onmessage = event => controller.enqueue(encoder.encode(event.data.trimEnd() + '\n'));
+            socket.onclose = () => controller.close();
+          },
+          cancel() { socket.onmessage = socket.onclose = null; socket.close(); },
+        });
+        try {
+          return await readVoiceStream(new Response(input), play, onAudioEnd);
+        } catch (error) {
+          if (stopped) throw new DOMException('Voice stopped.', 'AbortError');
+          throw error;
+        } finally {
+          socket.close();
+        }
+      },
+    };
+  }
+
   function createVoiceController(options) {
     const env = options.env || window;
     let epoch = 0,
@@ -69,10 +203,52 @@
       playbackTimer = null,
       sessionTimer = null,
       turns = 0;
-    let finishRecording = null;
+    let finishRecording = null, liveTurn = null;
+    let recorder = null, handoff = null, openingRequest = null;
+    let playbackContext = null, scheduledUntil = 0, lastSource = null;
+    function streamPlayback() {
+      const version = epoch;
+      if (!active || !playbackContext || config.mode !== 'voice-to-voice') return null;
+      return bytes => {
+        if (!active || epoch !== version || !playbackContext || !bytes.length) return;
+        const ctx = playbackContext;
+        const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+        let offset = 0;
+        if (!lastSource) {
+          // Skip digital silence at the head of a reply. Keep a short lead-in
+          // for the onset of the first word, including quiet consonants.
+          while (offset < bytes.length && Math.abs(view.getInt16(offset, true)) < 16) offset += 2;
+          if (offset === bytes.length) return;
+          offset = Math.max(0, offset - 480);
+        }
+        const buffer = ctx.createBuffer(1, (bytes.length - offset) / 2, 24000);
+        const samples = buffer.getChannelData(0);
+        for (let i = 0; i < samples.length; i++) samples[i] = view.getInt16(offset + i * 2, true) / 32768;
+        const source = ctx.createBufferSource();
+        source.buffer = buffer;
+        source.connect(ctx.destination);
+        const start = Math.max(ctx.currentTime + (lastSource ? 0 : 0.08), scheduledUntil);
+        if (handoff) {
+          // A chunk may arrive after a gap. Only retain input after the last
+          // audible output sample, even if the transcript arrives much later.
+          let i = samples.length - 1;
+          while (i >= 0 && Math.abs(samples[i]) < 0.003) i--;
+          if (i >= 0) {
+            handoff.ended = false;
+            handoff.after = start + (i + 1) / buffer.sampleRate;
+            handoff.frames.length = 0;
+            handoff.lead.length = 0;
+          }
+        }
+        source.start(start);
+        scheduledUntil = start + buffer.duration;
+        if (!lastSource) state('Responding…');
+        lastSource = source;
+      };
+    }
     function state(next) {
       stage = next;
-      options.onState?.({ active, stage });
+      options.onState?.({ active, stage, browserFallback: active && !!config.browserFallback, canFinish: stage === 'Listening…' && !!finishRecording });
     }
     function releaseCapture() {
       clearTimeout(listenTimer);
@@ -84,17 +260,27 @@
           old.abort();
         } catch {}
       }
+      if (recorder) {
+        recorder.node.port.onmessage = null;
+        recorder.source.disconnect();
+        recorder.node.disconnect();
+        recorder = null;
+      }
+      handoff = null;
       stream?.getTracks().forEach((track) => track.stop());
       stream = null;
-      if (context) void context.close().catch(() => {});
+      if (context && playbackContext !== context) void context.close().catch(() => {});
       context = null;
       finishRecording = null;
     }
     function releasePlayback() {
       clearTimeout(playbackTimer);
+      if (playbackContext && playbackContext !== context) void playbackContext.close().catch(() => {});
+      playbackContext = lastSource = null;
+      scheduledUntil = 0;
       env.speechSynthesis?.cancel();
       if (player) {
-        player.onended = player.onerror = null;
+        player.onplaying = player.onended = player.onerror = null;
         player.pause();
         player.src = '';
         player = null;
@@ -103,6 +289,10 @@
       audioUrl = null;
     }
     function stop() {
+      openingRequest?.abort();
+      openingRequest = null;
+      liveTurn?.stop();
+      liveTurn = null;
       ++epoch;
       active = false;
       clearTimeout(sessionTimer);
@@ -114,14 +304,47 @@
       stop();
       options.onError?.(message instanceof Error ? message.message : message);
     }
+    function fallback(error, text = '', opening = false) {
+      if (!active || config.browserFallback || error?.code !== 'speech_allowance_reached') return false;
+      const needsMic = !text || opening || config.loop;
+      if (needsMic && !env.SpeechRecognition && !env.webkitSpeechRecognition) {
+        fail(error.message + ' Browser speech recognition is unavailable here. You can type your message.');
+        return true;
+      }
+      ++epoch;
+      liveTurn?.stop();
+      liveTurn = null;
+      releaseCapture();
+      releasePlayback();
+      config = { ...config, mode: 'browser', listenMode: 'browser', speakMode: 'browser',
+        liveMicrophone: false, browserFallback: true };
+      const canSpeak = !!(env.speechSynthesis && env.SpeechSynthesisUtterance);
+      config.readReplies &&= canSpeak;
+      const hint = !text ? ' Browser voice is listening. Please repeat your message.' : ' Switched to browser voice.';
+      options.onError?.(error.message + hint);
+      if (text && config.readReplies) void reply(text, [], null, opening);
+      else if (needsMic) void listen(epoch);
+      else stop();
+      return true;
+    }
     /* Transcription (listen) and read-aloud (speak) choose Browser or Service independently. */
     function modes(value) {
       const base = value.mode || 'browser';
       return { ...value, listenMode: value.listenMode || base, speakMode: value.speakMode || base };
     }
-    async function check(version, direction) {
+    async function check(version, direction, freshPolicy) {
+      if (config.mode === 'voice-to-voice') {
+        const policy = freshPolicy || await options.getPolicy();
+        if (version !== epoch || !active) return false;
+        if (!policy.voice_model || policy.voice_unavailable || policy.enabled === false)
+          throw new Error('Voice-to-voice is unavailable. You can type your question.');
+        config.voiceModel = policy.voice_model;
+        config.liveInputRate = policy.live_input_rate || (policy.voice_model === 'amazon-nova-2.5-sonic' ? 16000 : 0);
+        config.liveMicrophone = !!config.liveInputRate && !!options.onLive;
+        return true;
+      }
       const service = (direction === 'speak' ? config.speakMode : config.listenMode) === 'service';
-      const policy = service ? await options.getPolicy() : {};
+      const policy = service ? freshPolicy || await options.getPolicy() : {};
       if (version !== epoch || !active) return false;
       const allowed = direction === 'speak' ? policy.paid_tts ?? policy.paid : policy.paid_stt ?? policy.paid;
       if (service && !allowed)
@@ -206,33 +429,17 @@
         at += chunk.length;
       }
       const frames = Math.min(480000, Math.floor((length * 16000) / rate));
-      const buffer = new ArrayBuffer(44 + frames * 2),
-        view = new DataView(buffer);
-      const write = (offset, text) =>
-        [...text].forEach((c, i) => view.setUint8(offset + i, c.charCodeAt(0)));
-      write(0, 'RIFF');
-      view.setUint32(4, 36 + frames * 2, true);
-      write(8, 'WAVE');
-      write(12, 'fmt ');
-      view.setUint32(16, 16, true);
-      view.setUint16(20, 1, true);
-      view.setUint16(22, 1, true);
-      view.setUint32(24, 16000, true);
-      view.setUint32(28, 32000, true);
-      view.setUint16(32, 2, true);
-      view.setUint16(34, 16, true);
-      write(36, 'data');
-      view.setUint32(40, frames * 2, true);
+      const buffer = new ArrayBuffer(frames * 2), view = new DataView(buffer);
       for (let i = 0; i < frames; i++) {
         const sample = Math.max(
           -1,
           Math.min(1, samples[Math.floor((i * rate) / 16000)] || 0)
         );
-        view.setInt16(44 + i * 2, sample * (sample < 0 ? 32768 : 32767), true);
+        view.setInt16(i * 2, sample * (sample < 0 ? 32768 : 32767), true);
       }
-      return new Blob([buffer], { type: 'audio/wav' });
+      return new Blob([wavHeader(frames, 16000), buffer], { type: 'audio/wav' });
     }
-    async function serviceListen(version) {
+    async function openRecorder(version) {
       const AudioContext = env.AudioContext || env.webkitAudioContext;
       if (
         !AudioContext ||
@@ -259,8 +466,99 @@
       await ctx.audioWorklet.addModule(options.workletUrl);
       if (version !== epoch || !active) return;
       await ctx.resume();
+      if (version !== epoch || !active) return;
       const source = ctx.createMediaStreamSource(media);
-      const node = new env.AudioWorkletNode(ctx, 'asklit-recorder');
+      const node = new env.AudioWorkletNode(ctx, 'asklit-recorder', {
+        processorOptions: { timestamps: true },
+      });
+      source.connect(node);
+      node.connect(ctx.destination); // The worklet outputs silence.
+      recorder = { ctx, node, source };
+      return recorder;
+    }
+    function samplesAfter(event, ctx, after) {
+      const samples = event.data.samples || event.data;
+      const end = event.data.endTime ?? ctx.currentTime;
+      if (end <= after) return samples.subarray(0, 0);
+      const keep = Math.floor((end - after) * ctx.sampleRate);
+      return keep >= samples.length ? samples : samples.subarray(samples.length - keep);
+    }
+    function bufferFollowUp(event) {
+      if (!handoff || !recorder) return;
+      const { ctx } = recorder;
+      const samples = samplesAfter(event, ctx, handoff.after);
+      // A short confirmation can overlap the quiet tail of the speaker's last
+      // syllable. Keep a little context, but never trigger a turn from it.
+      if (config.liveMicrophone) {
+        const nearEnd = samplesAfter(event, ctx, handoff.after - 0.24);
+        if (nearEnd.length > samples.length)
+          handoff.lead.push(nearEnd.subarray(0, nearEnd.length - samples.length));
+      }
+      if (!samples.length) return;
+      if (handoff.ended && stage === 'Responding…') state('Listening…');
+      handoff.frames.push(samples);
+      // The browser holds at most one recording locally during the handoff.
+      if (handoff.frames.length > Math.ceil(30 * ctx.sampleRate / 2048)) handoff.frames.shift();
+    }
+    async function serviceListen(version) {
+      const isFollowUp = !!handoff && (handoff.opening || config.liveMicrophone);
+      if (handoff && !isFollowUp) releaseCapture();
+      const graph = recorder || await openRecorder(version);
+      if (!graph || version !== epoch || !active) return;
+      const { ctx, node } = graph;
+      const buffered = handoff?.frames || [];
+      const lead = handoff?.lead || [];
+      const after = handoff?.after ?? -Infinity;
+      handoff = null;
+      let turn, resampleAt = 0, sentBytes = 0;
+      const preroll = [];
+      function writePcm(frame) {
+        const remaining = 30 * config.liveInputRate * 2 - sentBytes;
+        if (frame.byteLength > remaining) frame = frame.slice(0, remaining);
+        if (frame.byteLength >= 256) {
+          turn.write(frame);
+          sentBytes += frame.byteLength;
+        }
+        if (remaining - frame.byteLength < 256) void finish();
+      }
+      function streamSamples(samples) {
+        const step = ctx.sampleRate / config.liveInputRate;
+        const count = Math.ceil((samples.length - resampleAt) / step);
+        const pcm = new DataView(new ArrayBuffer(count * 2));
+        for (let i = 0; i < count; i++, resampleAt += step) {
+          const value = Math.max(-1, Math.min(1, samples[Math.floor(resampleAt)]));
+          pcm.setInt16(i * 2, value * (value < 0 ? 32768 : 32767), true);
+        }
+        resampleAt -= samples.length;
+        if (pcm.byteLength < 256) return;
+        if (turn) return writePcm(pcm.buffer);
+        preroll.push(pcm.buffer);
+        if (preroll.length > Math.ceil(0.45 * ctx.sampleRate / samples.length)) preroll.shift();
+        if (!heard) return;
+        if (++turns > 12) return fail('Start a new conversation to continue using voice.');
+        turn = liveTurn = liveMicrophone(config.voiceModel, bytes => {
+          if (version !== epoch || !active) return;
+          if (!finishing) void finish();
+          streamPlayback()?.(bytes);
+        }, () => {
+          if (version === epoch && handoff && turn === liveTurn) {
+            handoff.ended = true;
+            // Overlap the next permission check with the tail of playback and
+            // the final transcript. A rejection is handled before sending audio.
+            handoff.policy = check(version, 'listen').catch(error => {
+              if (version === epoch) fail(error);
+              return false;
+            });
+          }
+        });
+        for (const frame of preroll) writePcm(frame);
+        preroll.length = 0;
+        clearTimeout(listenTimer);
+        listenTimer = setTimeout(() => void finish(), 30000);
+        void Promise.resolve(options.onLive(turn)).catch(error => {
+          if (version === epoch) fail(error);
+        });
+      }
       const chunks = [];
       let frames = 0,
         silent = 0,
@@ -270,23 +568,40 @@
       async function finish() {
         if (finishing || version !== epoch || !active) return;
         finishing = true;
-        const audio = wav(chunks, ctx.sampleRate);
-        releaseCapture();
+        const audio = turn ? null : wav(chunks, ctx.sampleRate);
+        if (heard && config.mode === 'voice-to-voice') {
+          playbackContext = ctx;
+        }
+        if (turn && config.loop) {
+          clearTimeout(listenTimer);
+          finishRecording = null;
+          handoff = { after: Infinity, frames: [], lead: [] };
+          node.port.onmessage = bufferFollowUp;
+        } else releaseCapture();
         if (!heard) return fail('No speech was detected. Try again.');
-        state('Transcribing…');
+        state(config.mode === 'voice-to-voice' ? 'Thinking…' : 'Transcribing…');
+        if (turn) { turn.end(); return; }
         try {
-          if (!(await check(version, 'listen'))) return;
+          if (config.mode !== 'voice-to-voice' && !(await check(version, 'listen'))) return;
+          if (config.mode === 'voice-to-voice') {
+            if (++turns > 12) return fail('Start a new conversation to continue using voice.');
+            const bytes = new Uint8Array(await audio.arrayBuffer());
+            let binary = '';
+            for (let pos = 0; pos < bytes.length; pos += 8192)
+              binary += String.fromCharCode(...bytes.subarray(pos, pos + 8192));
+            if (version === epoch && active) await options.onAudio(btoa(binary));
+            return;
+          }
           const text = await options.transcribe(audio);
           if (version === epoch) await received(text, version);
         } catch (e) {
-          if (version === epoch) fail(e);
+          if (version === epoch && !fallback(e)) fail(e);
         }
       }
       finishRecording = finish;
-      node.port.onmessage = (event) => {
-        if (version !== epoch || !active || finishing) return;
-        const samples = event.data;
-        chunks.push(samples);
+      function record(samples) {
+        if (version !== epoch || !active || finishing || !samples.length) return;
+        if (!config.liveMicrophone) chunks.push(samples);
         frames += samples.length;
         const loud =
           Math.sqrt(
@@ -294,31 +609,63 @@
           ) > 0.012;
         if (loud) {
           voiced += samples.length / ctx.sampleRate;
-          heard = voiced >= 0.25;
+          heard = voiced >= (config.liveMicrophone ? 0.08 : 0.25);
           silent = 0;
-        } else silent += samples.length / ctx.sampleRate;
-        if ((heard && silent > 1.4) || frames / ctx.sampleRate >= 30)
-          void finish();
-        else if (!heard && frames / ctx.sampleRate > 10)
+        } else {
+          silent += samples.length / ctx.sampleRate;
+          if (config.liveMicrophone && !heard && silent > 0.16) voiced = 0;
+        }
+        if (config.liveMicrophone) streamSamples(samples);
+        const pause = config.mode !== 'voice-to-voice' ? 1.4 : voiced < 3 ? 0.72 : 0.95;
+        if (!heard && frames / ctx.sampleRate >= (isFollowUp ? 30 : 10))
           fail('No speech was detected. Try again.');
-      };
-      source.connect(node);
-      node.connect(ctx.destination); // The worklet outputs silence, never microphone feedback.
+        else if ((heard && silent > pause) ||
+                 (!config.liveMicrophone && frames / ctx.sampleRate >= 30))
+          void finish();
+      }
+      node.port.onmessage = event => record(samplesAfter(event, ctx, after));
       state('Listening…');
       listenTimer = setTimeout(() => void finish(), 30000);
+      if (config.liveMicrophone) {
+        for (const samples of lead) streamSamples(samples);
+      }
+      for (const samples of buffered) record(samples);
     }
-    async function listen(version) {
+    async function listen(version, freshPolicy) {
       if (version !== epoch || !active) return;
       try {
-        if (!(await check(version, 'listen'))) return;
+        if (!(await (handoff?.policy || check(version, 'listen', freshPolicy))) || version !== epoch || !active) return;
         releasePlayback();
-        if (config.listenMode === 'service') await serviceListen(version);
+        if (config.mode === 'voice-to-voice' || config.listenMode === 'service') await serviceListen(version);
         else browserListen(version);
       } catch (e) {
         if (version === epoch) fail(e);
       }
     }
-    async function start(value) {
+    async function playOpening(version, audio) {
+      const graph = await openRecorder(version);
+      if (!graph || version !== epoch) return;
+      const { ctx, node } = graph;
+      const buffer = await ctx.decodeAudioData(await audio.arrayBuffer());
+      if (version !== epoch) return;
+      // Use one audio clock for the greeting and the first microphone frames.
+      // A short answer can arrive before the recording's trailing silence ends.
+      const samples = buffer.getChannelData(0);
+      let last = samples.length - 1;
+      while (last >= 0 && Math.abs(samples[last]) < 0.003) last--;
+      const source = ctx.createBufferSource();
+      source.buffer = buffer;
+      source.connect(ctx.destination);
+      const start = ctx.currentTime;
+      handoff = { opening: true, after: start + (last + 1) / buffer.sampleRate, ended: true, frames: [], lead: [] };
+      node.port.onmessage = bufferFollowUp;
+      playbackContext = ctx;
+      lastSource = source;
+      scheduledUntil = start + buffer.duration;
+      source.start(start);
+      state('Responding…');
+    }
+    async function start(value, freshPolicy) {
       stop();
       config = modes({ mode: 'browser', loop: false, readReplies: true, ...value });
       active = true;
@@ -329,46 +676,93 @@
         if (active)
           fail('Voice paused after ten minutes. Start it again to continue.');
       }, 600000);
-      await listen(version);
+      const opening = config.opening?.trim();
+      if (opening && config.readReplies) {
+        try {
+          if (!(await check(version, 'speak', freshPolicy))) return;
+          let audio = null;
+          if (config.mode === 'voice-to-voice' || config.speakMode === 'service') {
+            state('Preparing opening…');
+            openingRequest = new AbortController();
+            audio = await options.getOpening(openingRequest.signal);
+            if (version !== epoch) return;
+            openingRequest = null;
+            if (config.mode === 'voice-to-voice' || config.listenMode === 'service') {
+              await playOpening(version, audio);
+              if (version !== epoch) return;
+            }
+          }
+          await reply(opening, [], audio, true);
+          return;
+        } catch (error) {
+          if (version !== epoch) return;
+          openingRequest = null;
+          releaseCapture();
+          releasePlayback();
+          if (fallback(error, opening, true)) return;
+          options.onError?.(error.message);
+        }
+      }
+      await listen(version, opening ? undefined : freshPolicy);
     }
-    async function reply(rawText, sources) {
-      const text = speakable(rawText, sources);
+    async function reply(rawText, sources, recordedAudio, opening = false) {
+      const text = opening ? rawText : speakable(rawText, sources);
       if (!active) return;
       const version = epoch;
-      releaseCapture();
+      if (!handoff) releaseCapture();
+      let completed = false;
       function complete() {
-        if (version !== epoch || !active) return;
+        if (version !== epoch || !active || completed) return;
+        completed = true;
+        liveTurn = null;
+        if (handoff?.after === Infinity) handoff.after = context.currentTime;
         releasePlayback();
-        if (config.loop) void listen(version);
+        if (opening || config.loop) void listen(version);
         else stop();
       }
+      function playbackFailed(message) {
+        if (version !== epoch || completed) return;
+        if (opening) {
+          options.onError?.('The opening could not play.');
+          complete();
+        } else fail(message);
+      }
+      if (lastSource && playbackContext) {
+        if (handoff && Number.isFinite(handoff.after)) {
+          // The authenticated result has arrived. Re-arm at the last audible
+          // sample, including when the final PCM block ends in silence.
+          playbackTimer = setTimeout(complete, Math.max(0, handoff.after - playbackContext.currentTime) * 1000);
+        } else if (playbackContext.currentTime >= scheduledUntil) complete();
+        else lastSource.onended = complete;
+        return;
+      }
+      if (config.mode === 'voice-to-voice' && !recordedAudio) return stop();
       if (!config.readReplies) return complete();
       if (!text || text.length > 8000)
         return fail(
           'This reply is too long to read aloud. Read it in the conversation.'
         );
-      state('Speaking…');
+      state('Thinking…');
       try {
-        if (!(await check(version, 'speak'))) return;
+        if (!recordedAudio && !(await check(version, 'speak'))) return;
         playbackTimer = setTimeout(
           () => {
-            if (version === epoch) fail('Speech playback timed out.');
+            playbackFailed('Speech playback timed out.');
           },
           Math.max(120000, text.length * 100)
         );
-        if (config.speakMode === 'service') {
-          const blob = await options.synthesize(text);
+        if (recordedAudio || config.speakMode === 'service') {
+          let blob = recordedAudio;
+          if (typeof blob === 'string')
+            blob = new Blob([Uint8Array.from(atob(blob), c => c.charCodeAt(0))], { type: 'audio/wav' });
+          if (!blob) blob = await options.synthesize(text);
           if (version !== epoch || !active) return;
           audioUrl = env.URL.createObjectURL(blob);
           const audio = new env.Audio(audioUrl);
           player = audio;
+          audio.onplaying = () => { if (version === epoch) state('Responding…'); };
           audio.onended = complete;
-          audio.onerror = () => {
-            if (version === epoch)
-              fail(
-                'Audio could not play. Use Browser voice or read the reply.'
-              );
-          };
+          audio.onerror = () => playbackFailed('Audio could not play. Use Browser voice or read the reply.');
           await audio.play();
         } else {
           if (!env.speechSynthesis || !env.SpeechSynthesisUtterance)
@@ -385,23 +779,22 @@
               utterance.lang,
               config.persona
             );
+            utterance.onstart = () => { if (version === epoch) state('Responding…'); };
             utterance.onend = next;
-            utterance.onerror = () => {
-              if (version === epoch) fail('Read-aloud stopped. Try again.');
-            };
+            utterance.onerror = () => playbackFailed('Read-aloud stopped. Try again.');
             env.speechSynthesis.speak(utterance);
           };
           next();
         }
       } catch (e) {
-        if (version === epoch) fail(e);
+        if (version === epoch && !fallback(e, text, opening)) playbackFailed(e);
       }
     }
-    async function read(text, value, sources) {
+    async function read(text, value, sources, recordedAudio) {
       stop();
       config = modes({ mode: 'browser', ...value, readReplies: true, loop: false });
       active = true;
-      await reply(text, sources);
+      await reply(text, sources, recordedAudio);
     }
     const hidden = () => {
       if (env.document?.hidden) stop();
@@ -409,12 +802,17 @@
     env.document?.addEventListener('visibilitychange', hidden);
     return {
       start,
+      fallback,
+      streamPlayback,
       stop,
       reply,
       read,
       wait() {
         if (active) {
           ++epoch;
+          openingRequest?.abort();
+          openingRequest = null;
+          if (handoff || player || env.speechSynthesis?.speaking) releasePlayback();
           releaseCapture();
           state('Thinking…');
         }
@@ -427,5 +825,5 @@
       },
     };
   }
-  return { createVoiceController, speakable, pickVoice };
+  return { createVoiceController, speakable, pickVoice, readVoiceStream, fetchVoiceOpening };
 });

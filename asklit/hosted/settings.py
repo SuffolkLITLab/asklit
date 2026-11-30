@@ -16,11 +16,14 @@ class Settings:
     secret_key: str = field(repr=False)
     speech_base_url: str = "https://api.openai.com/v1"
     speech_api_key: str = field(default="", repr=False)
+    gemini_api_key: str = field(default="", repr=False)
+    openai_realtime_key: str = field(default="", repr=False)
     speech_key_header: str = "Authorization"
     speech_stt_model: str = ""
     speech_tts_model: str = ""
     speech_voice: str = "alloy"
     speech_daily_calls: int = 1000
+    daily_voice_budget_usd: float | None = None
     speech_provider: str = "compatible"  # default for both directions: "compatible" (HTTP /audio/*) or "aws" (Polly + Transcribe)
     speech_stt_provider: str = ""  # per-direction overrides; empty inherits speech_provider
     speech_tts_provider: str = ""
@@ -96,6 +99,8 @@ class Settings:
         if not all(math.isfinite(r) and r > 0 for r in (self.speech_tts_usd_per_million_chars, self.speech_stt_usd_per_minute,
                                            self.speech_compat_tts_usd_per_million_chars, self.speech_compat_stt_usd_per_minute)):
             raise ValueError("Speech rates must be positive.")
+        if self.daily_voice_budget_usd is not None and (not math.isfinite(self.daily_voice_budget_usd) or self.daily_voice_budget_usd <= 0):
+            raise ValueError("Daily voice budget must be a finite positive USD amount.")
         if self.speech_daily_calls < 1:
             raise ValueError("Speech allowance must be positive.")
         if self.dev_mode:
@@ -231,6 +236,8 @@ class Settings:
             monthly_ai_budget_usd=float(os.environ["ASKLIT_MONTHLY_AI_BUDGET_USD"]) if os.getenv("ASKLIT_MONTHLY_AI_BUDGET_USD") else None,
             speech_base_url=os.getenv("ASKLIT_SPEECH_BASE_URL", "https://api.openai.com/v1").rstrip("/"),
             speech_api_key=os.getenv("ASKLIT_SPEECH_API_KEY", ""),
+            gemini_api_key=os.getenv("GEMINI_API_KEY", ""),
+            openai_realtime_key=os.getenv("OPENAI_API_KEY", ""),
             speech_key_header=os.getenv("ASKLIT_SPEECH_KEY_HEADER", "Authorization"),
             speech_stt_model=os.getenv("ASKLIT_SPEECH_STT_MODEL", ""),
             speech_tts_model=os.getenv("ASKLIT_SPEECH_TTS_MODEL", ""),
@@ -244,6 +251,7 @@ class Settings:
             speech_tts_provider=os.getenv("ASKLIT_SPEECH_TTS_PROVIDER", "").strip().lower(),
             speech_compat_tts_usd_per_million_chars=float(os.getenv("ASKLIT_SPEECH_COMPAT_TTS_USD_PER_MILLION_CHARS", "30.0")),
             speech_compat_stt_usd_per_minute=float(os.getenv("ASKLIT_SPEECH_COMPAT_STT_USD_PER_MINUTE", "0.006")),
+            daily_voice_budget_usd=float(os.environ["ASKLIT_DAILY_VOICE_BUDGET_USD"]) if os.getenv("ASKLIT_DAILY_VOICE_BUDGET_USD") else None,
             speech_daily_calls=int(os.getenv("ASKLIT_SPEECH_DAILY_CALLS", "1000")),
             speech_provider=os.getenv("ASKLIT_SPEECH_PROVIDER", "compatible").strip().lower(),
             speech_region=os.getenv("ASKLIT_SPEECH_REGION", "us-east-1").strip(),

@@ -225,6 +225,7 @@ Defaults:
 
 | Limit | Default |
 | --- | --- |
+| `ASKLIT_DAILY_VOICE_BUDGET_USD` | Fly pilot uses $5 per UTC day across organizations for hosted realtime voice, transcription and read-aloud. In-flight and unknown-cost requests retain a reservation. The organization speech request setting and general model-call limits also apply. BYOK voice and cached opening playback use no hosted voice budget. Leaving this variable unset restores the original per-IP, per-subject and host speech request limits. |
 | `ASKLIT_DAILY_CALLS` | 500 model calls per organization per UTC day |
 | `ASKLIT_GLOBAL_DAILY_CALLS` | 5,000 authoring calls across the host per UTC day |
 | `ASKLIT_PUBLIC_DAILY_CALLS` | Separate 5,000 public-chat calls per UTC day |
@@ -430,29 +431,19 @@ the voice controls; browser failures never automatically incur paid speech costs
 
 ### Instructor voice controls
 
-Each AskLit has a **Voice for participants** section (Studio → Assistant). Instructors
-can switch voice off, choose Browser or Paid service separately for transcription and
-read-aloud, and pick a voice persona (neutral, feminine, masculine). Participants
-never see these choices, are never required to use voice, and cannot override them:
-the paid endpoints reject any call the instructor did not choose, so calling the API
-directly does not bypass the setting. Settings are read from the published version.
+Under **Voice for participants**, the creator can turn voice on or off, select a voice persona, and choose a mode.
 
-Browser voice is free and needs no opt-in, so it is on by default. Paid voice applies
-only when the instructor chooses Paid service *and* the organization administrator
-has enabled paid voice. The persona picks a provider voice: OpenAI `nova`/`echo`
-(`ASKLIT_SPEECH_VOICE_FEMININE`/`_MASCULINE`) and Polly `Joanna`/`Matthew`
-(`ASKLIT_SPEECH_AWS_VOICE_FEMININE`/`_MASCULINE`); neutral keeps the operator default.
-Browsers expose no voice gender, so there the persona is matched by well-known voice
-names, best effort.
+- **Browser** uses the browser for dictation and read-aloud. The configured chat model answers the transcribed question.
+- **STT–LLM–TTS** uses a transcription provider, the configured chat model, and a speech synthesis provider. The organization must enable paid speech. Creators can select the default, OpenAI, or AWS provider for each speech step.
+- **Voice-to-voice** sends the microphone recording to the selected live model and plays its audio reply. Creators choose the model and billing source. Gemini also offers extended thinking.
 
-### Mixing providers (browser, AWS, OpenAI)
+The preview uses the draft settings. Publishing applies the choices to participants. Existing AskLits with mixed browser and service settings keep them until the creator selects a mode.
 
-Transcription and read-aloud are independent. On the page, **Transcribe my speech**
-and **Read replies aloud** each choose Browser or Paid service, so a user can
-dictate with the browser and hear an AI voice. On the server,
+### Speech pipeline providers
+
 `ASKLIT_SPEECH_STT_PROVIDER` and `ASKLIT_SPEECH_TTS_PROVIDER` (each `aws` or
 `compatible`) override `ASKLIT_SPEECH_PROVIDER` per direction. The voice policy
-reports `paid_stt` and `paid_tts` separately (`paid` means both).
+reports `paid_stt` and `paid_tts` separately.
 
 `compatible` speaks the OpenAI HTTP API (`/audio/transcriptions`, `/audio/speech`):
 set `ASKLIT_SPEECH_API_KEY`, `ASKLIT_SPEECH_BASE_URL` (default
@@ -485,7 +476,7 @@ Rates are list prices; reconcile with the AWS invoice and update them if AWS
 changes pricing.
 
 Each transcription and synthesis counts separately, including provider failures.
-The host allowance defaults to 1,000 requests/day, each organization to 100, each
+Without a configured daily voice dollar budget, the host allowance defaults to 1,000 requests/day, each organization to 100, each
 conversation to 24, each preview author to 60, and each IP to 30. Counters use the
 shared database (PostgreSQL/Supabase or local SQLite); there are four concurrent
 speech requests per API process. These are request caps, not currency budgets.
@@ -635,3 +626,40 @@ The static Next.js component also displays the briefing and supports protected
 instructor notes without embedding notes in its build output.
 
 For a short follow-up with no strong standalone match, retrieval keeps the best passage for continuity. Citation hiding applies to participant responses; authors and evaluation judges retain access to reference passages.
+
+### Conversational voice pilots
+
+In Studio, open **Voice for participants**, select the model for spoken questions, and publish.
+Gemini 3.8 Live offers an Extended Thinking checkbox. It defaults off. When enabled it selects
+`gemini-3.8-live-extended-thinking` with high reasoning. Nova uses the Bedrock model ID
+`amazon.nova-2-5-sonic`. GPT-Realtime uses `gpt-realtime-2.1`. Chat and preview open a WebSocket for each spoken turn and forward microphone samples as they arrive (16 kHz for Nova and Gemini, 24 kHz for GPT). The connection starts on detected speech and closes on Stop, disconnect, or turn completion. Hosting proxies must allow WebSocket upgrades on the messages/live and preview/live routes. Clients using the recording upload endpoint can still submit a completed turn. All pilots include conversation history and profile instructions. All three providers receive the connected passages up front when the entire set fits the configured passage limit and 16,000 characters. Larger collections use lookup for the spoken question before AskLit plays the answer. Nova uses a fresh session for the grounded reply. Gemini extended thinking receives the references in a follow-up, as does standard Gemini if it skips the lookup. GPT Realtime transcribes the microphone item in parallel with the answer when the references are ready or no documents are connected. Usage includes both responses. Public chat and Studio preview stream the spoken answer while its transcript finishes.
+Audio plays when the reply is complete. Typed turns continue to use the selected chat model.
+
+All three pilots are allowed for new and existing schools. Service administrators can change
+individual models under **Admin → Organizations**. School owners and admins can use
+**Workspace → Members & settings**. The switches apply to published conversations and draft previews.
+The existing paid dictation and read-aloud switch controls those services independently.
+
+**Billing and credentials**
+
+- For hosted Gemini, set `GEMINI_API_KEY` from a Google Cloud project owned by
+  `suffolklitlab@gmail.com`. GPT-Realtime uses `OPENAI_API_KEY`, with the existing speech key as
+  a fallback only for the official OpenAI base URL. Nova uses the AWS credential chain and
+  `ASKLIT_SPEECH_REGION`. Grant `bedrock:InvokeModel` for the regional foundation model,
+  for example `arn:aws:bedrock:us-east-1::foundation-model/amazon.nova-2-5-sonic`.
+- A creator can save, replace, or remove credentials under **My voice provider keys** on the
+  dashboard. An administrator manages school credentials under **Organization voice provider keys**.
+  Google and OpenAI accept API keys. AWS accepts an access key ID and secret, a supported region,
+  and an optional session token. Temporary credentials must be replaced when they expire.
+- Choose the billing source in the AskLit's voice settings. The workspace default uses hosted
+  credentials until an administrator enables organization billing. An explicit organization
+  or creator selection requires that account's credential. A missing or rejected credential stops
+  the pilot turn. Only the AskLit owner can authorize a personal provider for that AskLit.
+  Transferring ownership clears personal authorizations.
+- Credentials are write-only and encrypted at rest using a key derived from `ASKLIT_SECRET_KEY`.
+  Preserve that secret across deployments. Rotating it requires re-entering saved voice credentials.
+  Public participants receive the answer, audio, and sources. Usage records contain the model and billing source.
+- Pilot calls share daily model and speech allowances. Externally billed pilot calls contribute
+  zero to AskLit hosting spend. Provider charges appear in the selected account. Separate paid
+  transcription and read-aloud still use the host's existing speech service. Browser dictation
+  avoids that additional hosted speech charge.

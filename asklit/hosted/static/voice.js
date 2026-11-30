@@ -183,6 +183,7 @@
       sessionTimer = null,
       turns = 0;
     let finishRecording = null, liveTurn = null;
+    let recorder = null, handoff = null;
     let playbackContext = null, scheduledUntil = 0, lastSource = null;
     function streamPlayback() {
       const version = epoch;
@@ -197,6 +198,16 @@
         source.buffer = buffer;
         source.connect(ctx.destination);
         const start = Math.max(ctx.currentTime + (lastSource ? 0 : 0.08), scheduledUntil);
+        if (handoff) {
+          // A chunk may arrive after a gap. Only retain input after the last
+          // audible output sample, even if the transcript arrives much later.
+          let i = samples.length - 1;
+          while (i >= 0 && Math.abs(samples[i]) < 0.003) i--;
+          if (i >= 0) {
+            handoff.after = start + (i + 1) / buffer.sampleRate;
+            handoff.frames.length = 0;
+          }
+        }
         source.start(start);
         scheduledUntil = start + buffer.duration;
         if (!lastSource) state('Speaking…');
@@ -217,15 +228,22 @@
           old.abort();
         } catch {}
       }
+      if (recorder) {
+        recorder.node.port.onmessage = null;
+        recorder.source.disconnect();
+        recorder.node.disconnect();
+        recorder = null;
+      }
+      handoff = null;
       stream?.getTracks().forEach((track) => track.stop());
       stream = null;
-      if (context) void context.close().catch(() => {});
+      if (context && playbackContext !== context) void context.close().catch(() => {});
       context = null;
       finishRecording = null;
     }
     function releasePlayback() {
       clearTimeout(playbackTimer);
-      if (playbackContext) void playbackContext.close().catch(() => {});
+      if (playbackContext && playbackContext !== context) void playbackContext.close().catch(() => {});
       playbackContext = lastSource = null;
       scheduledUntil = 0;
       env.speechSynthesis?.cancel();
@@ -260,10 +278,11 @@
     async function check(version, direction) {
       if (config.mode === 'voice-to-voice') {
         const policy = await options.getPolicy();
+        if (version !== epoch || !active) return false;
         if (!policy.voice_model || policy.voice_unavailable || policy.enabled === false)
           throw new Error('Voice-to-voice is unavailable. You can type your question.');
         config.liveMicrophone = policy.voice_model === 'amazon-nova-2.5-sonic' && !!options.onLive;
-        return version === epoch && active;
+        return true;
       }
       const service = (direction === 'speak' ? config.speakMode : config.listenMode) === 'service';
       const policy = service ? await options.getPolicy() : {};
@@ -361,7 +380,7 @@
       }
       return new Blob([wavHeader(frames, 16000), buffer], { type: 'audio/wav' });
     }
-    async function serviceListen(version) {
+    async function openRecorder(version) {
       const AudioContext = env.AudioContext || env.webkitAudioContext;
       if (
         !AudioContext ||
@@ -388,10 +407,52 @@
       await ctx.audioWorklet.addModule(options.workletUrl);
       if (version !== epoch || !active) return;
       await ctx.resume();
+      if (version !== epoch || !active) return;
       const source = ctx.createMediaStreamSource(media);
-      const node = new env.AudioWorkletNode(ctx, 'asklit-recorder');
-      let turn, resampleAt = 0;
+      const node = new env.AudioWorkletNode(ctx, 'asklit-recorder', {
+        processorOptions: { timestamps: true },
+      });
+      source.connect(node);
+      node.connect(ctx.destination); // The worklet outputs silence.
+      recorder = { ctx, node, source };
+      return recorder;
+    }
+    function samplesAfter(event, ctx, after) {
+      const samples = event.data.samples || event.data;
+      const end = event.data.endTime ?? ctx.currentTime;
+      if (end <= after) return samples.subarray(0, 0);
+      const keep = Math.floor((end - after) * ctx.sampleRate);
+      return keep >= samples.length ? samples : samples.subarray(samples.length - keep);
+    }
+    function bufferFollowUp(event) {
+      if (!handoff || !recorder) return;
+      const { ctx } = recorder;
+      const samples = samplesAfter(event, ctx, handoff.after);
+      if (!samples.length) return;
+      handoff.frames.push(samples);
+      // The browser holds at most one recording locally during the handoff.
+      if (handoff.frames.length > Math.ceil(30 * ctx.sampleRate / 2048)) handoff.frames.shift();
+    }
+    async function serviceListen(version) {
+      const isFollowUp = !!handoff && config.liveMicrophone;
+      if (handoff && !isFollowUp) releaseCapture();
+      const graph = recorder || await openRecorder(version);
+      if (!graph || version !== epoch || !active) return;
+      const { ctx, node } = graph;
+      const buffered = handoff?.frames || [];
+      const after = handoff?.after ?? -Infinity;
+      handoff = null;
+      let turn, resampleAt = 0, sentBytes = 0;
       const preroll = [];
+      function writePcm(frame) {
+        const remaining = 30 * 16000 * 2 - sentBytes;
+        if (frame.byteLength > remaining) frame = frame.slice(0, remaining);
+        if (frame.byteLength >= 256) {
+          turn.write(frame);
+          sentBytes += frame.byteLength;
+        }
+        if (remaining - frame.byteLength < 256) void finish();
+      }
       function streamSamples(samples) {
         const step = ctx.sampleRate / 16000;
         const count = Math.ceil((samples.length - resampleAt) / step);
@@ -402,7 +463,7 @@
         }
         resampleAt -= samples.length;
         if (pcm.byteLength < 256) return;
-        if (turn) return turn.write(pcm.buffer);
+        if (turn) return writePcm(pcm.buffer);
         preroll.push(pcm.buffer);
         if (preroll.length > Math.ceil(0.45 * ctx.sampleRate / samples.length)) preroll.shift();
         if (!heard) return;
@@ -412,8 +473,10 @@
           if (!finishing) void finish();
           streamPlayback()?.(bytes);
         });
-        for (const frame of preroll) turn.write(frame);
+        for (const frame of preroll) writePcm(frame);
         preroll.length = 0;
+        clearTimeout(listenTimer);
+        listenTimer = setTimeout(() => void finish(), 30000);
         void Promise.resolve(options.onLive(turn)).catch(error => {
           if (version === epoch) fail(error);
         });
@@ -429,12 +492,14 @@
         finishing = true;
         const audio = turn ? null : wav(chunks, ctx.sampleRate);
         if (heard && config.mode === 'voice-to-voice') {
-          source.disconnect();
-          node.disconnect();
-          context = null;
           playbackContext = ctx;
         }
-        releaseCapture();
+        if (turn && config.loop) {
+          clearTimeout(listenTimer);
+          finishRecording = null;
+          handoff = { after: Infinity, frames: [] };
+          node.port.onmessage = bufferFollowUp;
+        } else releaseCapture();
         if (!heard) return fail('No speech was detected. Try again.');
         state(config.mode === 'voice-to-voice' ? 'Thinking…' : 'Transcribing…');
         if (turn) { turn.end(); return; }
@@ -456,9 +521,8 @@
         }
       }
       finishRecording = finish;
-      node.port.onmessage = (event) => {
-        if (version !== epoch || !active || finishing) return;
-        const samples = event.data;
+      function record(samples) {
+        if (version !== epoch || !active || finishing || !samples.length) return;
         if (!config.liveMicrophone) chunks.push(samples);
         frames += samples.length;
         const loud =
@@ -467,22 +531,23 @@
           ) > 0.012;
         if (loud) {
           voiced += samples.length / ctx.sampleRate;
-          heard = voiced >= (config.liveMicrophone ? 0.12 : 0.25);
+          heard = voiced >= (config.liveMicrophone ? 0.08 : 0.25);
           silent = 0;
-        } else silent += samples.length / ctx.sampleRate;
-        if (config.liveMicrophone) {
-          const remaining = Math.round(30 * ctx.sampleRate) - (frames - samples.length);
-          streamSamples(samples.subarray(0, Math.min(samples.length, remaining)));
+        } else {
+          silent += samples.length / ctx.sampleRate;
+          if (config.liveMicrophone && !heard && silent > 0.16) voiced = 0;
         }
-        if ((heard && silent > (config.mode === 'voice-to-voice' ? 0.95 : 1.4)) || frames / ctx.sampleRate >= 30)
-          void finish();
-        else if (!heard && frames / ctx.sampleRate > 10)
+        if (config.liveMicrophone) streamSamples(samples);
+        if (!heard && frames / ctx.sampleRate >= (isFollowUp ? 30 : 10))
           fail('No speech was detected. Try again.');
-      };
-      source.connect(node);
-      node.connect(ctx.destination); // The worklet outputs silence, never microphone feedback.
+        else if ((heard && silent > (config.mode === 'voice-to-voice' ? 0.95 : 1.4)) ||
+                 (!config.liveMicrophone && frames / ctx.sampleRate >= 30))
+          void finish();
+      }
+      node.port.onmessage = event => record(samplesAfter(event, ctx, after));
       state('Listening…');
       listenTimer = setTimeout(() => void finish(), 30000);
+      for (const samples of buffered) record(samples);
     }
     async function listen(version) {
       if (version !== epoch || !active) return;
@@ -512,10 +577,11 @@
       const text = speakable(rawText, sources);
       if (!active) return;
       const version = epoch;
-      releaseCapture();
+      if (!handoff) releaseCapture();
       function complete() {
         if (version !== epoch || !active) return;
         liveTurn = null;
+        if (handoff?.after === Infinity) handoff.after = context.currentTime;
         releasePlayback();
         if (config.loop) void listen(version);
         else stop();
@@ -602,6 +668,7 @@
       wait() {
         if (active) {
           ++epoch;
+          if (handoff) releasePlayback();
           releaseCapture();
           state('Thinking…');
         }

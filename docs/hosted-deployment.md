@@ -631,7 +631,7 @@ For a short follow-up with no strong standalone match, retrieval keeps the best 
 In Studio, open **Voice for participants**, select the model for spoken questions, and publish.
 Gemini 3.8 Live offers an Extended Thinking checkbox. It defaults off. When enabled it selects
 `gemini-3.8-live-extended-thinking` with high reasoning. Nova uses the Bedrock model ID
-`amazon.nova-2-5-sonic`. GPT-Realtime uses `gpt-realtime-2.1`. AskLit sends the recorded audio, conversation history, and profile instructions to the voice model. When documents are connected, AskLit looks up references for the spoken question. Nova and Gemini extended thinking use the model’s input transcript to look up documents and supply the references in the same voice session. Gemini standard also uses this path if it omits the lookup. Usage includes both steps.
+`amazon.nova-2-5-sonic`. GPT-Realtime uses `gpt-realtime-2.1`. AskLit sends the recorded audio, conversation history, and profile instructions to the voice model. When documents are connected, AskLit looks up references for the spoken question. Nova uses a short native transcription pass and sends the original recording and retrieved references to a fresh Nova session for the answer. Gemini extended thinking supplies references in a follow-up within the same session. Gemini standard also uses its input transcript if it omits the lookup. Usage includes both steps.
 Audio plays when the reply is complete. Typed turns continue to use the selected chat model.
 
 All three pilots are allowed for new and existing schools. Service administrators can change

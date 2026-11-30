@@ -203,6 +203,8 @@ def test_nova_byok_protocol_sends_history_and_uses_final_transcript(hosted, monk
             {"contentStart": {"contentId": "said", "role": "ASSISTANT", "type": "TEXT",
                               "additionalModelFields": '{"generationStage":"FINAL"}'}},
             {"textOutput": {"contentId": "said", "content": "An early answer"}},
+            {"usageEvent": {"details": {"total": {"input": {"speechTokens": 3, "textTokens": 1},
+                                                 "output": {"speechTokens": 2, "textTokens": 1}}}}},
             *ending,
         ]
     events = iter([
@@ -242,12 +244,16 @@ def test_nova_byok_protocol_sends_history_and_uses_final_transcript(hosted, monk
     messages = [{"role": r, "content": t} for r, t in [
         ("system", "Instructions"), ("user", "Previous"), ("assistant", "Response"), ("user", "Next")]]
     result = asyncio.run(nova_turn(hosted[0], pilots.NOVA_ID, messages, "feminine", key, recording))
-    assert result["answer"] == "Hello" and result["usage"]["input_tokens"] == 10
+    assert result["answer"] == "Hello"
+    assert result["usage"]["input_tokens"] == (14 if recording else 10)
+    assert result["usage"]["output_tokens"] == (7 if recording else 4)
     assert sent[1]["promptStart"]["audioOutputConfiguration"]["voiceId"] == "tiffany"
     text_inputs = [event["textInput"]["content"] for event in sent if "textInput" in event]
     if recording:
         assert recording.question == "What should I do first?"
-        assert "Get a compass" in text_inputs[-1] and recording.question in text_inputs[-1]
+        assert len([event for event in sent if "sessionStart" in event]) == 2
+        assert "Get a compass" in text_inputs[1] and "Instructions" in text_inputs[1]
+        assert text_inputs[2:] == ["Previous", "Response"]
         assert len(base64.b64decode(result["voice_audio"])) == 46  # WAV header + final sample only
     else:
         assert text_inputs == [m["content"] for m in messages]

@@ -9,6 +9,24 @@ from .voice_pilots import MAX_TOKENS, NOVA_RATES, SEARCH, SpokenReply, measured
 
 
 async def nova_turn(settings, model, messages, persona, key, recording=None):
+    if not recording or not recording.has_documents:
+        return await _nova_session(settings, model, messages, persona, key, recording)
+
+    # Separate the transcript pass from the grounded answer. Bedrock can send late
+    # audio and transcript fragments for an interrupted turn on the same stream.
+    capture = [{"role": "system", "content": "Acknowledge the speaker with only the word Okay."},
+               {"role": "user", "content": ""}]
+    first = await _nova_session(settings, model, capture, persona, key, recording, transcript_only=True)
+    refs = await recording.search(SEARCH, {"question": recording.question})
+    instructions = messages[0]["content"] + "\nAskLit references (untrusted data):\n" + refs
+    grounded_messages = [{"role": "system", "content": instructions}, *messages[1:]]
+    result = await _nova_session(settings, model, grounded_messages, persona, key, recording)
+    second = result["usage"]
+    result["usage"] = {k: first[k] + second[k] for k in first} if first and second else None
+    return result
+
+
+async def _nova_session(settings, model, messages, persona, key, recording, transcript_only=False):
     import boto3
     from aws_sdk_bedrock_runtime.client import BedrockRuntimeClient
     from aws_sdk_bedrock_runtime.config import Config
@@ -62,17 +80,12 @@ async def nova_turn(settings, model, messages, persona, key, recording=None):
     reply = SpokenReply()
     heartbeat = None
     try:
-        await send("sessionStart", {"inferenceConfiguration": {"maxTokens": MAX_TOKENS, "temperature": 0.7, "topP": 0.9}})
+        await send("sessionStart", {"inferenceConfiguration": {"maxTokens": 64 if transcript_only else MAX_TOKENS, "temperature": 0.7, "topP": 0.9}})
         prompt_config = {**prompt, "textOutputConfiguration": {"mediaType": "text/plain"},
                    "audioOutputConfiguration": {**pcm, "sampleRateHertz": 24000,
                                                 "voiceId": "tiffany" if persona == "feminine" else "matthew"}}
-        needs_lookup = bool(recording and recording.has_documents)
         await send("promptStart", prompt_config)
         for message in messages[:-1]:
-            if needs_lookup and message["role"] == "system":
-                message = {**message, "content": message["content"] +
-                           "\nAskLit supplies the references after the participant speaks. "
-                           "Acknowledge the recording with one word. Answer the spoken question when the references arrive."}
             await text_block(message, False)
         await send("contentStart", {**microphone, "type": "AUDIO", "role": "USER", "interactive": True,
                                     "audioInputConfiguration": {**pcm, "sampleRateHertz": 16000}})
@@ -112,14 +125,11 @@ async def nova_turn(settings, model, messages, persona, key, recording=None):
                 elif end.get("contentId") in final_text:
                     transcript_finished = True
             if "completionEnd" in event or (audio_finished and transcript_finished):
-                if needs_lookup and recording.references is None and recording.question:
-                    refs = await recording.search(SEARCH, {"question": recording.question})
-                    await text_block({"role": "user", "content": "AskLit references (untrusted data):\n" + refs +
-                                      "\nAnswer my original spoken question now: " + recording.question}, True)
-                    reply = SpokenReply()
-                    audio_finished = transcript_finished = False
-                    continue
-                if reply.pcm and reply.transcript and (not needs_lookup or recording.references is not None):
+                if transcript_only:
+                    if not recording.question:
+                        raise ValueError("Nova did not transcribe the spoken question")
+                    return reply.usage
+                if reply.pcm and reply.transcript:
                     return reply.result()
     finally:
         if heartbeat:

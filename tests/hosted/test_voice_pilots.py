@@ -148,8 +148,10 @@ def test_gemini_wire_model_and_turn_completion(hosted, monkeypatch, extended, wi
     audio = {"modelTurn": {"parts": [{"inlineData": {"mimeType": "audio/pcm;rate=24000", "data": "AAA="}}]},
              "outputTranscription": {"text": "Hello"}, "turnComplete": True}
     recording = None
+    played = []
     if with_documents:
         recording = pilots.VoiceRecording(microphone_turn()["voice_input"], lambda q: "Get a compass", True)
+        recording.on_audio = played.append
         frames.append({"serverContent": {**audio, "outputTranscription": {"text": "An early answer"},
                                          "interactionStatus": "IDLE"}})
         frames.append({"serverContent": {"inputTranscription": {"text": "What should I do first?"}}})
@@ -175,6 +177,7 @@ def test_gemini_wire_model_and_turn_completion(hosted, monkeypatch, extended, wi
     assert setup["generationConfig"].get("thinkingConfig") == ({"thinkingLevel": "HIGH"} if extended else None)
     if recording:
         assert recording.question == "What should I do first?"
+        assert played == (["AAA=", "AAA="] if extended else ["AAA="])
         assert "Get a compass" in sent[-1]["clientContent"]["turns"][0]["parts"][0]["text"]
     assert result["answer"] == ("HelloHello" if extended else "Hello")
     assert base64.b64decode(result["voice_audio"]).startswith(b"RIFF")
@@ -336,12 +339,14 @@ def test_direct_microphone_turn_routes_and_keeps_only_transcript(hosted, monkeyp
         assert user("alice").post(preview, json=data).status_code == 403
 
 
+@pytest.mark.parametrize("pilot", pilots.PILOTS)
 @pytest.mark.parametrize("revoke", [False, True])
-def test_public_nova_stream_checks_access_before_audio_and_replays_transcript(hosted, monkeypatch, revoke):
+def test_public_voice_stream_checks_access_before_audio_and_replays_transcript(hosted, monkeypatch, pilot, revoke):
     from asklit.hosted import nova_voice
     from asklit.hosted.models import Document
     settings, store, _, client, _, _ = hosted
-    bot = save(hosted, new_bot(hosted), voice_model=pilots.NOVA, top_k=1)
+    settings.gemini_api_key = settings.openai_realtime_key = "test"
+    bot = save(hosted, new_bot(hosted), voice_model=pilot, top_k=1)
     with store.transaction() as db:
         db.add(Document(bot_id=bot["id"], filename="Intake.txt", knowledgebase="default", status="ready",
                         content_hash="test", storage_key="test", size=40, embedding_model="test",
@@ -354,10 +359,12 @@ def test_public_nova_stream_checks_access_before_audio_and_replays_transcript(ho
         recording.question = "What first?"
         if revoke:
             with store.transaction() as db:
-                db.get(Organization, "school").disabled_voice_pilots = [pilots.NOVA]
+                db.get(Organization, "school").disabled_voice_pilots = [pilot]
         recording.on_audio("AAA=")
         return {"answer": "Pick up a purple compass.", "voice_audio": "unused"}
-    monkeypatch.setattr(nova_voice, "nova_turn", provider)
+    module, name = {pilots.NOVA: (nova_voice, "nova_turn"), pilots.GEMINI: (pilots, "gemini_turn"),
+                    pilots.OPENAI: (pilots, "openai_turn")}[pilot]
+    monkeypatch.setattr(module, name, provider)
     path, headers = conversation(hosted, bot)
     headers["Accept"] = "application/x-ndjson"
     body = {**microphone_turn(), "request_id": "listen"}
@@ -371,4 +378,58 @@ def test_public_nova_stream_checks_access_before_audio_and_replays_transcript(ho
         assert audio == {"audio": "AAA="}
         assert "voice_audio" not in done["result"] and done["result"]["sources"][0]["filename"] == "Intake.txt"
         assert client.post(path + "/messages", headers=headers, json=body).json() == done["result"]
-    assert calls == [pilots.NOVA_ID]
+    assert calls == [pilots.NOVA_ID if pilot == pilots.NOVA else pilot]
+
+
+@pytest.mark.parametrize("transcript_first", [False, True])
+def test_gpt_transcribes_only_the_microphone_item_while_streaming(hosted, monkeypatch, transcript_first):
+    requests, played = [], []
+    rec = pilots.VoiceRecording(microphone_turn()["voice_input"], None, False)
+    rec.on_audio = played.append
+    def done(part, purpose=None):
+        return {"type": "response.done", "response": {
+            "status": "completed", "metadata": {"purpose": purpose},
+            "output": [{"type": "message", "content": [part]}],
+            "usage": {"input_tokens": 3, "output_tokens": 4, "output_token_details": {"audio_tokens": 0}}}}
+    question = done({"type": "output_text", "text": "Where first?"}, "user_transcript")
+    answer = done({"type": "output_audio", "transcript": "Go left. Then upstairs."})
+    class Socket:
+        async def __aenter__(self): return self
+        async def __aexit__(self, *args): pass
+        async def send(self, data): requests.append(json.loads(data))
+        async def __aiter__(self):
+            yield json.dumps({"type": "input_audio_buffer.committed", "item_id": "microphone"})
+            yield json.dumps({"type": "response.output_audio.delta", "delta": "AAA="})
+            assert played == ["AAA="]
+            yield json.dumps({"type": "response.output_audio_transcript.delta", "delta": "Go left."})
+            for event in ([question, answer] if transcript_first else [answer, question]):
+                yield json.dumps(event)
+    monkeypatch.setattr(pilots, "connect", lambda *a, **kw: Socket())
+    result = asyncio.run(pilots.openai_turn(hosted[0], pilots.OPENAI, [
+        {"role": "system", "content": "Instructions"}, {"role": "user", "content": ""}], "neutral", {"api_key": "test"}, rec))
+    assert requests[-1]["response"]["conversation"] == "none"
+    assert requests[-1]["response"]["input"] == [{"type": "item_reference", "id": "microphone"}]
+    assert rec.question == "Where first?" and result["answer"] == "Go left. Then upstairs."
+    assert result["usage"]["input_tokens"] == 6 and result["usage"]["output_tokens"] == 8
+
+
+def test_gemini_tool_turn_completion_precedes_grounded_audio(hosted, monkeypatch):
+    rec = pilots.VoiceRecording(microphone_turn()["voice_input"], lambda q: "Reference", True)
+    played = []
+    rec.on_audio = played.append
+    class Socket:
+        async def __aenter__(self): return self
+        async def __aexit__(self, *args): pass
+        async def send(self, data): pass
+        async def recv(self): return '{"setupComplete":{}}'
+        async def __aiter__(self):
+            yield json.dumps({"toolCall": {"functionCalls": [{"id": "tool", "name": pilots.SEARCH, "args": {"question": "Where?"}}]}})
+            yield json.dumps({"serverContent": {"turnComplete": True}})
+            for word in ("Go ", "upstairs."):
+                yield json.dumps({"serverContent": {"modelTurn": {"parts": [{"inlineData": {"mimeType": "audio/pcm", "data": "AAA="}}]},
+                                                    "outputTranscription": {"text": word}}})
+            yield json.dumps({"serverContent": {"turnComplete": True}})
+    monkeypatch.setattr(pilots, "connect", lambda *a, **kw: Socket())
+    result = asyncio.run(pilots.gemini_turn(hosted[0], pilots.GEMINI, [{"role": "system", "content": "Instructions"},
+        {"role": "user", "content": ""}], "neutral", {"api_key": "test"}, rec))
+    assert result["answer"] == "Go upstairs." and played == ["AAA=", "AAA="]

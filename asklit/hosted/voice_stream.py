@@ -1,4 +1,4 @@
-"""Progressive Nova playback for clients that opt in to newline-delimited JSON."""
+"""Progressive voice playback for clients that opt in to newline-delimited JSON."""
 import asyncio
 import json
 import time
@@ -7,13 +7,11 @@ import anyio
 from fastapi import HTTPException
 from fastapi.responses import JSONResponse, StreamingResponse
 
-from .voice_pilots import NOVA_ID
-
 MEDIA_TYPE = "application/x-ndjson"
 
 
 def voice_response(request, selection, finish, check_access):
-    if not selection or selection[0] != NOVA_ID or MEDIA_TYPE not in request.headers.get("accept", ""):
+    if not selection or MEDIA_TYPE not in request.headers.get("accept", ""):
         return finish()
 
     async def frames():

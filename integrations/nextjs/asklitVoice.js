@@ -137,7 +137,7 @@
     let playbackContext = null, scheduledUntil = 0, lastSource = null;
     function streamPlayback() {
       const version = epoch;
-      if (!active || !playbackContext || config.voiceModel !== 'amazon-nova-2.5-sonic') return null;
+      if (!active || !playbackContext || config.mode !== 'voice-to-voice') return null;
       return bytes => {
         if (!active || epoch !== version || !playbackContext || !bytes.length) return;
         const ctx = playbackContext;
@@ -348,7 +348,7 @@
         if (finishing || version !== epoch || !active) return;
         finishing = true;
         const audio = wav(chunks, ctx.sampleRate);
-        if (heard && config.voiceModel === 'amazon-nova-2.5-sonic') {
+        if (heard && config.mode === 'voice-to-voice') {
           source.disconnect();
           node.disconnect();
           context = null;
@@ -389,7 +389,7 @@
           heard = voiced >= 0.25;
           silent = 0;
         } else silent += samples.length / ctx.sampleRate;
-        if ((heard && silent > (config.voiceModel === 'amazon-nova-2.5-sonic' ? 0.95 : 1.4)) || frames / ctx.sampleRate >= 30)
+        if ((heard && silent > (config.mode === 'voice-to-voice' ? 0.95 : 1.4)) || frames / ctx.sampleRate >= 30)
           void finish();
         else if (!heard && frames / ctx.sampleRate > 10)
           fail('No speech was detected. Try again.');

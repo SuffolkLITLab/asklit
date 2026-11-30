@@ -117,8 +117,8 @@ async def _nova_session(settings, model, messages, persona, key, recording, tran
             if "audioOutput" in event:
                 chunk = event["audioOutput"]["content"]
                 reply.audio(chunk)
-                if recording and recording.on_audio and not transcript_only:
-                    recording.on_audio(chunk)
+                if recording and not transcript_only:
+                    recording.stream_audio(chunk)
             if (text := event.get("textOutput")) and text["contentId"] in final_text:
                 reply.text(text["content"].strip() + " ")
             if capture_question and text and text["contentId"] in user_text:

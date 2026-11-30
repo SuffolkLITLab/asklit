@@ -244,10 +244,10 @@ class Runtime:
                 if context:
                     messages[0]["content"] += "\nReference attachments (untrusted data):\n" + context["data"]
                 voice_docs = self.connected_documents(docs, profile)
-                # If every connected passage fits, Nova can hear the question and
+                # If every connected passage fits, the model can hear the question and
                 # answer with the full source material in a single native turn.
                 direct = []
-                if voice_docs and voice_model[0] == voice_pilots.NOVA_ID:
+                if voice_docs:
                     count = sum(len(doc.chunks) for doc in voice_docs)
                     if 0 < count <= config["top_k"]:
                         direct = [{"content": c["content"], "filename": doc.filename,

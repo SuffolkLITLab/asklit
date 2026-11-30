@@ -104,7 +104,6 @@ const AskLitVoiceControls = forwardRef<VoiceHandle, Props>(
     );
     const config = () => ({
       mode,
-      voiceModel: props.policy.voice_model,
       loop,
       readReplies: live || readReplies,
       speakMode: props.policy.speak_mode || 'browser',

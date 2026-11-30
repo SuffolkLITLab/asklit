@@ -4,7 +4,7 @@ function mountVoicePanel(prefix, options) {
   let answer = "", answerSources = [], answerId = "", answerAudio = null, busy = false, unavailable = false, active = false, persona = "neutral";
   let policy = {};
   const live = () => !!policy.voice_model;
-  const config = () => ({ mode: live() ? "voice-to-voice" : "browser", voiceModel: policy.voice_model, listenMode: policy.listen_mode, speakMode: policy.speak_mode, loop: node("loop").checked,
+  const config = () => ({ mode: live() ? "voice-to-voice" : "browser", listenMode: policy.listen_mode, speakMode: policy.speak_mode, loop: node("loop").checked,
     readReplies: live() || node("read").checked, lang: node("lang").value || navigator.language, persona });
   const voice = AskLitVoice.createVoiceController({
     workletUrl: "/static/voice-worklet.js",

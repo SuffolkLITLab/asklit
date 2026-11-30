@@ -10,6 +10,11 @@ from asklit.hosted import voice_pilots as pilots
 from asklit.hosted.budget import committed_cost, month_start
 from asklit.hosted.models import Organization, UsageEvent, User
 from test_api import new_bot, publish
+from test_speech import recording as wav_recording
+
+
+def microphone_turn():
+    return {"voice": True, "voice_input": base64.b64encode(wav_recording()).decode()}
 
 
 def save(hosted, bot, **changes):
@@ -72,18 +77,18 @@ def test_external_voice_turn_bills_selected_account(hosted, monkeypatch, source)
     publish(hosted, bot)
     updated = save(hosted, bot, voice_extended_thinking=True)
     seen = []
-    async def provider(settings, model, messages, persona, key):
-        seen.append((model, key["api_key"], messages[-1]["content"]))
+    async def provider(settings, model, messages, persona, key, recording):
+        seen.append((model, key["api_key"], bool(recording.pcm)))
         return {"voice_audio": "synthetic", "answer": "The spoken answer"}
     monkeypatch.setattr(pilots, "gemini_turn", provider)
     preview = "/api/bots/" + bot["id"] + "/preview"
-    assert user("alice").post(preview, json={"voice": True, "message": "Preview?"}).status_code == 200
+    assert user("alice").post(preview, json=microphone_turn()).status_code == 200
     assert seen[-1][0] == pilots.EXTENDED
     path, headers = conversation(hosted, updated)
-    body = {"voice": True, "message": "Published?", "request_id": "one"}
+    body = {**microphone_turn(), "request_id": "one"}
     assert client.get(path + "/voice", headers=headers).json()["voice_model"] == pilots.GEMINI
     assert client.post(path + "/messages", headers=headers, json=body).json()["voice_audio"] == "synthetic"
-    assert seen[-1] == (pilots.GEMINI, "personal-key" if source == "creator" else "school-key", "Published?")
+    assert seen[-1] == (pilots.GEMINI, "personal-key" if source == "creator" else "school-key", True)
     assert calls == []
     replay = client.post(path + "/messages", headers=headers, json=body)
     assert replay.json()["answer"] == "The spoken answer" and "voice_audio" not in replay.json()
@@ -100,7 +105,7 @@ def test_external_voice_turn_bills_selected_account(hosted, monkeypatch, source)
     scope = "me" if source == "creator" else "school"
     user("alice" if source == "creator" else "owner").delete(f"/api/voice-keys/{scope}/google")
     assert client.post(path + "/messages", headers=headers, json={**body, "request_id": "three"}).status_code == 403
-    assert user("alice").post(preview, json={"voice": True, "message": "Preview?"}).status_code == 403
+    assert user("alice").post(preview, json=microphone_turn()).status_code == 403
     assert len(seen) == 2
 
 
@@ -122,13 +127,13 @@ def test_disabled_during_inference_preserves_conversation(hosted, monkeypatch):
     settings.openai_realtime_key = "fake"
     bot = save(hosted, new_bot(hosted), voice_model=pilots.OPENAI)
     publish(hosted, bot)
-    async def revoke(*args):
+    async def revoke(*args, **kwargs):
         with store.transaction() as db:
             db.get(Organization, "school").disabled_voice_pilots = [pilots.OPENAI]
         return {"answer": "Withheld", "voice_audio": "withheld"}
     monkeypatch.setattr(pilots, "openai_turn", revoke)
     path, headers = conversation(hosted, bot)
-    body = {"voice": True, "message": "A question", "request_id": "one"}
+    body = {**microphone_turn(), "request_id": "one"}
     result = hosted[3].post(path + "/messages", headers=headers, json=body)
     assert result.status_code == 403 and "withheld" not in result.text
     assert hosted[3].post(path + "/messages", headers=headers, json={
@@ -224,11 +229,11 @@ def test_provider_error_does_not_switch_to_hosted_or_retry(hosted, monkeypatch):
     user("alice").put("/api/voice-keys/me/openai", json={"api_key": "failing-key"})
     bot = save(hosted, new_bot(hosted), voice_model=pilots.OPENAI, voice_funding="creator")
     seen = []
-    async def reject(settings, model, messages, persona, key):
+    async def reject(settings, model, messages, persona, key, recording):
         seen.append(key["api_key"])
         raise ValueError("synthetic provider failure")
     monkeypatch.setattr(pilots, "openai_turn", reject)
-    result = user("alice").post("/api/bots/" + bot["id"] + "/preview", json={"voice": True, "message": "Hello"})
+    result = user("alice").post("/api/bots/" + bot["id"] + "/preview", json=microphone_turn())
     assert result.status_code == 502 and seen == ["failing-key"]
     with store.transaction() as db:
         event = db.scalar(select(UsageEvent))
@@ -243,3 +248,36 @@ def test_publishing_away_from_creator_billing_retires_consent(hosted):
     attempt = hosted[4]("owner").put("/api/bots/" + bot["id"], json={
         "version": draft["version"], "config": {**draft["config"], "voice_funding": "creator"}})
     assert attempt.status_code == 403
+
+
+def test_direct_microphone_turn_routes_and_keeps_only_transcript(hosted, monkeypatch):
+    from asklit.hosted.models import Conversation
+
+    settings, store, _, client, user, _ = hosted
+    settings.gemini_api_key = "test"
+    bot = save(hosted, new_bot(hosted), voice_mode="voice-to-voice", voice_model=pilots.GEMINI)
+    publish(hosted, bot)
+    path, headers = conversation(hosted, bot)
+    policy = client.get(path + "/voice", headers=headers).json()
+    assert policy["listen_mode"] == policy["speak_mode"] == "voice-to-voice"
+
+    async def provider(settings, model, messages, persona, key, recording):
+        assert recording.pcm
+        recording.question = "Which color?"
+        return {"answer": "Violet.", "voice_audio": "audio", "usage": None}
+
+    monkeypatch.setattr(pilots, "gemini_turn", provider)
+    data = microphone_turn()
+    preview = "/api/bots/" + bot["id"] + "/preview"
+    assert user("alice").post(preview, json=data).json()["voice_question"] == "Which color?"
+    assert user("alice").post(preview, json={**data, "voice_input": "not a WAV"}).status_code == 422
+    assert client.post(path + "/messages", json={"voice": True, "message": "dictated", "request_id": "t"}, headers=headers).status_code == 422
+    result = client.post(path + "/messages", json={**data, "request_id": "a"}, headers=headers)
+    assert result.json()["voice_question"] == "Which color?"
+    with store.transaction() as db:
+        conv = db.get(Conversation, path.split("/")[-1])
+        assert conv.messages == [{"role": "user", "content": "Which color?"}, {"role": "assistant", "content": "Violet."}]
+    for mode in ("browser", "stt-llm-tts"):
+        bot = save(hosted, bot, voice_mode=mode)
+        assert bot["config"]["voice_model"] is None
+        assert user("alice").post(preview, json=data).status_code == 403

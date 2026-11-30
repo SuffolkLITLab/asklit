@@ -5,12 +5,12 @@ import AskLitInstructorNotes from './AskLitInstructorNotes';
 import AskLitVoiceControls, { VoiceHandle } from './AskLitVoiceControls';
 
 type Source = { filename: string; page: number; content: string };
-type Answer = { answer: string; voice_audio?: string; sources: Source[] };
+type Answer = { answer: string; voice_audio?: string; voice_question?: string; sources: Source[] };
 type Metadata = {
   id?: string;
   organization?: { name: string; slug: string | null };
   title: string;
-  voice?: { browser: boolean; paid: boolean; voice_model?: string; voice_unavailable?: boolean; enabled?: boolean };
+  voice?: { browser: boolean; paid: boolean; voice_model?: string; listen_mode?: string; speak_mode?: string; persona?: string; voice_unavailable?: boolean; enabled?: boolean };
   locked?: boolean;
   access_mode?: string;
   url?: string;
@@ -66,7 +66,7 @@ export default function AskLitChat({
   const session = useRef<Session | null>(null);
   const generation = useRef(0);
   const submitting = useRef(false);
-  const retry = useRef<{ message: string; request_id: string } | null>(null);
+  const retry = useRef<{ message: string; request_id: string; voice_input?: string } | null>(null);
   const controller = useRef<AbortController | null>(null);
   const base = apiBase.replace(/\/$/, '');
 
@@ -248,15 +248,15 @@ export default function AskLitChat({
     return response.json();
   }
 
-  async function send(event: FormEvent, dictated?: string) {
+  async function send(event: FormEvent, dictated?: string, recording?: string) {
     event.preventDefault();
-    if (submitting.current || !(dictated ?? question).trim() || !metadata)
+    if (submitting.current || (!recording && !(dictated ?? question).trim()) || !metadata)
       return;
     submitting.current = true;
     setBusy(true);
     setError('');
     const version = generation.current;
-    const message = (dictated ?? question).trim();
+    const message = recording ? "" : (dictated ?? question).trim();
     voice.current?.wait();
     controller.current = new AbortController();
     const timeout = setTimeout(() => controller.current?.abort(), 120000);
@@ -290,9 +290,9 @@ export default function AskLitChat({
         setAttachments(files);
       }
       const request =
-        retry.current?.message === message
+        retry.current?.message === message && retry.current.voice_input === recording
           ? retry.current
-          : { message, request_id: crypto.randomUUID(), voice: !!voice.current?.isActive() && !!metadata.voice?.voice_model };
+          : { message, request_id: crypto.randomUUID(), voice: !!recording, voice_input: recording };
       retry.current = request;
       const result = await post<Answer>(
         `/api/public/conversations/${session.current.id}/messages`,
@@ -302,7 +302,7 @@ export default function AskLitChat({
       if (version !== generation.current) return;
       setMessages((old) => [
         ...old,
-        { role: 'user', content: message },
+        { role: 'user', content: result.voice_question || message },
         { role: 'assistant', content: result.answer, sources: result.sources },
       ]);
       lastVoiceAnswer.current = { text: result.answer, id: request.request_id, audio: result.voice_audio };
@@ -836,6 +836,7 @@ export default function AskLitChat({
             }
             synthesize={async () => (await speechRequest('speech')) as Blob}
             onError={setError}
+            onAudio={recording => send({ preventDefault() {} } as FormEvent, "", recording)}
             onTranscript={async (text, auto) => {
               if (submitting.current)
                 throw new Error(

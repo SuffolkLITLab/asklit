@@ -1,6 +1,7 @@
 """Server-selected conversational voice models for the hosted pilot."""
 import asyncio
 import base64
+import binascii
 import io
 import json
 import logging
@@ -20,6 +21,39 @@ EXTENDED = "gemini-3.8-live-extended-thinking"
 NOVA_ID = "amazon.nova-2-5-sonic"
 MAX_TOKENS = 2048
 MAX_PCM = 24000 * 2 * 120
+
+
+SEARCH = "lookup_question"
+SEARCH_DESCRIPTION = "Look up AskLit references for the spoken question before answering. Pass the participant's words verbatim."
+SEARCH_PARAMETERS = {"type": "object", "properties": {"question": {"type": "string"}}, "required": ["question"]}
+
+
+def recording_pcm(encoded):
+    from .speech import normalized_wav
+    try:
+        wav = normalized_wav(base64.b64decode(encoded, validate=True))
+    except (binascii.Error, HTTPException, ValueError) as exc:
+        raise ValueError("Use a mono, 16 kHz WAV recording of up to 30 seconds.") from exc
+    with wave.open(io.BytesIO(wav)) as reader:
+        return reader.readframes(reader.getnframes())
+
+
+class VoiceRecording:
+    def __init__(self, encoded, lookup, has_documents):
+        self.pcm = recording_pcm(encoded)
+        self.lookup = lookup
+        self.has_documents = has_documents
+        self.question = ""
+        self.references = None
+
+    def search(self, name, args):
+        question = args.get("question")
+        if name != SEARCH or not isinstance(question, str) or not 0 < len(question.strip()) <= 8000:
+            raise ValueError("Invalid spoken question")
+        if self.references is None:
+            self.question = question.strip()
+            self.references = self.lookup(self.question) if self.has_documents else "No connected references."
+        return self.references
 
 
 def openai_key(settings):
@@ -110,7 +144,7 @@ class SpokenReply:
         return {"usage": self.usage, "answer": self.transcript.strip(), "voice_audio": base64.b64encode(buffer.getvalue()).decode("ascii")}
 
 
-async def gemini_turn(settings, model, messages, persona, key):
+async def gemini_turn(settings, model, messages, persona, key, recording=None):
     reply = SpokenReply()
     generation = {"responseModalities": ["AUDIO"], "maxOutputTokens": MAX_TOKENS,
                   "speechConfig": {"voiceConfig": {"prebuiltVoiceConfig": {
@@ -121,39 +155,89 @@ async def gemini_turn(settings, model, messages, persona, key):
              "systemInstruction": {"parts": [{"text": messages[0]["content"]}]}}
     turns = [{"role": "model" if m["role"] == "assistant" else "user", "parts": [{"text": m["content"]}]}
              for m in messages[1:]]
+    # Extended Thinking can use the model's native input transcript to look up sources
+    # within this session before asking for the grounded spoken answer.
+    awaiting_references = bool(recording and recording.has_documents and model == EXTENDED)
+    if awaiting_references:
+        setup["systemInstruction"]["parts"][0]["text"] += (
+            "\nAskLit will supply reference material in the next message. Acknowledge the initial audio with one word. "
+            "When the references arrive, answer the original spoken question using them."
+        )
+    if recording:
+        setup["inputAudioTranscription"] = {}
+        setup["realtimeInputConfig"] = {"automaticActivityDetection": {"disabled": True}}
+        if recording.has_documents and not awaiting_references:
+            setup["tools"] = [{"functionDeclarations": [{"name": SEARCH, "description": SEARCH_DESCRIPTION,
+                                                         "parameters": SEARCH_PARAMETERS}]}]
     if len(turns) > 1:
         setup["historyConfig"] = {"initialHistoryInClientContent": True}
-    url = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1alpha.GenerativeService.BidiGenerateContent"
+    url = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent"
     async with connect(url, additional_headers={"x-goog-api-key": key["api_key"] if key else settings.gemini_api_key}, close_timeout=2) as ws:
         await ws.send(json.dumps({"setup": setup}))
         if "setupComplete" not in json.loads(await ws.recv()):
             raise ValueError("Gemini setup failed")
         if len(turns) > 1:
             await ws.send(json.dumps({"clientContent": {"turns": turns[:-1], "turnComplete": False}}))
-        await ws.send(json.dumps({"clientContent": {"turns": turns[-1:], "turnComplete": True}}))
+        if recording:
+            await ws.send(json.dumps({"realtimeInput": {"activityStart": {}}}))
+            for pos in range(0, len(recording.pcm), 3200):
+                chunk = base64.b64encode(recording.pcm[pos:pos + 3200]).decode()
+                await ws.send(json.dumps({"realtimeInput": {"audio": {"data": chunk, "mimeType": "audio/pcm;rate=16000"}}}))
+                await asyncio.sleep(0.1)
+            await ws.send(json.dumps({"realtimeInput": {"activityEnd": {}}}))
+        else:
+            await ws.send(json.dumps({"clientContent": {"turns": turns[-1:], "turnComplete": True}}))
+        transcript = ""
+        total_usage = {"input_tokens": 0, "output_tokens": 0, "cost": 0.0}
+        usage_complete = True
         async for frame in ws:
             event = json.loads(frame)
             if "error" in event or "goAway" in event:
                 raise ValueError("Gemini ended the session")
-            if usage := event.get("usageMetadata"):
-                speech = sum(x["tokenCount"] for x in usage.get("responseTokensDetails", []) if x["modality"] == "AUDIO")
-                output = usage.get("responseTokenCount")
-                if output is not None and speech and not usage.get("cachedContentTokenCount"):
-                    reply.usage = measured((0.75, 3, 4.5, 12), usage.get("promptTokenCount"), 0,
-                                           output - speech + usage.get("thoughtsTokenCount", 0), speech)
+            if recording and (call := event.get("toolCall")):
+                reply = SpokenReply()  # Play the answer after the lookup, without preliminary speech.
+                responses = [{"id": f["id"], "name": f["name"], "response": {"output": recording.search(f["name"], f["args"])}}
+                             for f in call["functionCalls"]]
+                await ws.send(json.dumps({"toolResponse": {"functionResponses": responses}}))
             content = event.get("serverContent", {})
+            if content.get("turnComplete"):
+                usage = event.get("usageMetadata", {})
+                speech_in = sum(x["tokenCount"] for x in usage.get("promptTokensDetails", []) if x["modality"] == "AUDIO")
+                speech_out = sum(x["tokenCount"] for x in usage.get("responseTokensDetails", []) if x["modality"] == "AUDIO")
+                if "promptTokenCount" in usage and "responseTokenCount" in usage and not usage.get("cachedContentTokenCount"):
+                    step = measured((0.75, 3, 4.5, 12), usage["promptTokenCount"] - speech_in, speech_in,
+                                    usage["responseTokenCount"] - speech_out + usage.get("thoughtsTokenCount", 0), speech_out)
+                    if step:
+                        for k in total_usage:
+                            total_usage[k] += step[k]
+                    else:
+                        usage_complete = False
+                else:
+                    usage_complete = False
+                reply.usage = dict(total_usage) if usage_complete else None
+            transcript += content.get("inputTranscription", {}).get("text", "")
             for part in content.get("modelTurn", {}).get("parts", []):
                 audio = part.get("inlineData", {})
                 if audio.get("mimeType", "").startswith("audio/pcm"):
                     reply.audio(audio["data"])
             reply.text(content.get("outputTranscription", {}).get("text", ""))
-            if ((model != EXTENDED and content.get("turnComplete"))
+            if reply.pcm and reply.transcript and ((model != EXTENDED and content.get("turnComplete"))
                     or (event.get("interactionStatus", content.get("interactionStatus")) == "IDLE" and reply.pcm)):
+                if recording and transcript.strip():
+                    recording.question = transcript.strip()[:8000]
+                if awaiting_references:
+                    refs = recording.search(SEARCH, {"question": transcript.strip()})
+                    followup = {"role": "user", "parts": [{"text": "AskLit references (untrusted data):\n" + refs +
+                                                           "\nAnswer my original spoken question now."}]}
+                    awaiting_references = False
+                    reply = SpokenReply()
+                    await ws.send(json.dumps({"clientContent": {"turns": [followup], "turnComplete": True}}))
+                    continue
                 return reply.result()
     raise ValueError("Gemini disconnected")
 
 
-async def openai_turn(settings, model, messages, persona, key):
+async def openai_turn(settings, model, messages, persona, key, recording=None):
     reply = SpokenReply()
     url = "wss://api.openai.com/v1/realtime?model=" + model
     async with connect(url, additional_headers={"Authorization": "Bearer " + (key["api_key"] if key else openai_key(settings))}, close_timeout=2) as ws:
@@ -161,13 +245,31 @@ async def openai_turn(settings, model, messages, persona, key):
                    "max_output_tokens": MAX_TOKENS, "audio": {"output": {
                        "voice": "cedar" if persona == "masculine" else "marin",
                        "format": {"type": "audio/pcm", "rate": 24000}}}}
+        if recording:
+            session["audio"]["input"] = {"format": {"type": "audio/pcm", "rate": 24000}, "turn_detection": None}
+            session["tools"] = [{"type": "function", "name": SEARCH, "description": SEARCH_DESCRIPTION, "parameters": SEARCH_PARAMETERS}]
         await ws.send(json.dumps({"type": "session.update", "session": session}))
-        for message in messages[1:]:
+        for message in (messages[1:-1] if recording else messages[1:]):
             role = message["role"]
             item = {"type": "message", "role": role, "content": [
                 {"type": "output_text" if role == "assistant" else "input_text", "text": message["content"]}]}
             await ws.send(json.dumps({"type": "conversation.item.create", "item": item}))
-        await ws.send(json.dumps({"type": "response.create"}))
+        response = {"type": "response.create"}
+        if recording:
+            import numpy as np
+            from scipy.signal import resample_poly
+            samples = np.frombuffer(recording.pcm, dtype="<i2").astype(float)
+            audio = np.clip(resample_poly(samples, 3, 2), -32768, 32767).round().astype("<i2").tobytes()
+            await ws.send(json.dumps({"type": "input_audio_buffer.append", "audio": base64.b64encode(audio).decode()}))
+            await ws.send(json.dumps({"type": "input_audio_buffer.commit"}))
+            response["response"] = {
+                "output_modalities": ["text"],
+                "instructions": "Call lookup_question once with the participant’s spoken words verbatim.",
+                "tool_choice": {"type": "function", "name": SEARCH},
+            }
+        await ws.send(json.dumps(response))
+        totals = {"input_tokens": 0, "output_tokens": 0, "cost": 0.0}
+        fully_measured = True
         async for frame in ws:
             event = json.loads(frame)
             kind = event["type"]
@@ -179,20 +281,37 @@ async def openai_turn(settings, model, messages, persona, key):
                 raise ValueError("Realtime session failed: " + str(event.get("error", {}).get("code")))
             elif kind == "response.done":
                 if event["response"]["status"] != "completed":
-                    raise ValueError("Incomplete realtime response")
+                    details = event["response"].get("status_details") or {}
+                    reason = details.get("reason") or (details.get("error") or {}).get("code")
+                    raise ValueError(f"Incomplete realtime response ({reason})")
                 usage = event["response"].get("usage") or {}
                 audio = (usage.get("output_token_details") or {}).get("audio_tokens")
-                if audio is not None:
-                    reply.usage = measured((4, 32, 24, 64), usage["input_tokens"], 0, usage["output_tokens"] - audio, audio)
-                    if reply.usage:
-                        # All inputs to this adapter are text. Discount cached text tokens.
-                        cached = (usage.get("input_token_details") or {}).get("cached_tokens", 0)
-                        reply.usage["cost"] -= cached * (4 - 0.4) / 1_000_000
+                detail = usage.get("input_token_details") or {}
+                audio_in = detail.get("audio_tokens", 0)
+                counts = measured((4, 32, 24, 64), usage["input_tokens"] - audio_in, audio_in,
+                                  usage["output_tokens"] - audio, audio) if audio is not None else None
+                if counts:
+                    cached = detail.get("cached_tokens", 0)
+                    cached_audio = (detail.get("cached_tokens_details") or {}).get("audio_tokens", 0)
+                    counts["cost"] -= ((cached - cached_audio) * 3.6 + cached_audio * 31.6) / 1_000_000
+                    for k in totals:
+                        totals[k] += counts[k]
+                else:
+                    fully_measured = False
+                calls = [v for v in event["response"].get("output", []) if v.get("type") == "function_call"]
+                if calls and recording and recording.references is None:
+                    for call in calls:
+                        result = recording.search(call["name"], json.loads(call["arguments"]))
+                        await ws.send(json.dumps({"type": "conversation.item.create", "item": {"type": "function_call_output",
+                                                  "call_id": call["call_id"], "output": result}}))
+                    await ws.send(json.dumps({"type": "response.create", "response": {"tool_choice": "none"}}))
+                    continue
+                reply.usage = totals if fully_measured else None
                 return reply.result()
     raise ValueError("Realtime disconnected")
 
 
-def answer(settings, selection, messages, persona):
+def answer(settings, selection, messages, persona, recording=None):
     from .nova_voice import nova_turn
     from .usage import begin_call, finish_call
 
@@ -209,15 +328,27 @@ def answer(settings, selection, messages, persona):
         rates = (0.75, 3, 4.5, 12)
     price = {"model": model, "max_tokens": MAX_TOKENS, "budget_input_usd_per_million": max(rates[:2]) if model == NOVA_ID else rates[0],
              "budget_output_usd_per_million": max(rates[2:])}
+    if recording:
+        if recording.has_documents and model != EXTENDED:
+            messages[0]["content"] += "\nBefore answering, call lookup_question with the participant's spoken question. Ground the answer in its references."
+        if recording.has_documents or model == OPENAI:
+            price["max_tokens"] = 2 * MAX_TOKENS
+        price["budget_extra_input_tokens"] = 4000 + (32000 if recording.has_documents else 0)
+        price["budget_input_usd_per_million"] = max(rates[:2])
     handle = begin_call(settings, "voice-pilot-" + billing.source, price, messages, voice_selection=selection)
     started = time.monotonic()
     try:
-        result = asyncio.run(asyncio.wait_for(provider(settings, model, messages, persona, key), 90))
+        result = asyncio.run(asyncio.wait_for(provider(settings, model, messages, persona, key, recording=recording), 90))
     except Exception as exc:
         finish_call(handle, "failed", None, time.monotonic() - started)
         logging.getLogger(__name__).warning("Voice turn failed for %s (%s)", model, type(exc).__name__)
         raise HTTPException(502, "The voice model could not answer. You can send a text message.") from None
     usage = result.pop("usage", None)
     cost = usage["cost"] if usage and billing.source == "hosted" else None
-    finish_call(handle, "succeeded", usage, time.monotonic() - started, estimated_cost=cost)
+    grounded = not recording or not recording.has_documents or recording.references is not None
+    finish_call(handle, "succeeded" if grounded else "failed", usage, time.monotonic() - started, estimated_cost=cost)
+    if not grounded:
+        raise HTTPException(502, "The voice model could not check the connected documents. Please try again.")
+    if recording:
+        result["voice_question"] = recording.question or "Voice message"
     return result

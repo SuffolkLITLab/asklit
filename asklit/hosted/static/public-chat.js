@@ -270,11 +270,11 @@ function setBusy(value) {
   $("chat-profile").disabled = value || !!session;
   renderFiles();
 }
-$("chat-send").onsubmit = async (event) => {
+async function sendMessage(event, audio) {
   event.preventDefault();
   if (busy) return;
-  const question = $("chat-question").value.trim();
-  if (!question) return;
+  const question = audio ? "" : $("chat-question").value.trim();
+  if (!question && !audio) return;
   chatVoice.wait();
   setBusy(true);
   $("chat-error").textContent = "";
@@ -291,9 +291,9 @@ $("chat-send").onsubmit = async (event) => {
       renderFiles();
     }
     retry =
-      retry?.message === question
+      retry?.message === question && retry.voice_input === audio
         ? retry
-        : { message: question, request_id: crypto.randomUUID(), voice: chatVoice.isActive() && !!metadata.voice?.voice_model };
+        : { message: question, request_id: crypto.randomUUID(), voice: !!audio, voice_input: audio };
     pending = append("assistant", "Thinking…");
     const result = await request(
       `/api/public/conversations/${session.id}/messages`,
@@ -303,9 +303,9 @@ $("chat-send").onsubmit = async (event) => {
     );
     pending.remove();
     pending = null;
-    append("user", question);
+    append("user", result.voice_question || question);
     append("assistant", result.answer, result.sources);
-    remember(question, result);
+    remember(result.voice_question || question, result);
     chatVoice.setAnswer(result.answer, retry.request_id, result.sources, result.voice_audio);
     retry = null;
     $("chat-question").value = "";
@@ -331,6 +331,7 @@ $("chat-send").onsubmit = async (event) => {
     setBusy(false);
   }
 };
+$("chat-send").onsubmit = e => sendMessage(e);
 $("chat-clear").onclick = async () => {
   if (busy) return;
   if (transcript.length && !saved &&
@@ -389,6 +390,7 @@ const chatVoice = mountVoicePanel("chat", {
     if (data.locked) throw new Error("Unlock this AskLit before using voice.");
     return data.voice || { browser: true, paid: false };
   },
+  onAudio: audio => sendMessage({ preventDefault() {} }, audio),
   onTranscript: async (text, auto) => {
     $("chat-question").value = [$("chat-question").value.trim(), text].filter(Boolean).join(" ");
     if (auto) await $("chat-send").onsubmit({ preventDefault() {} });

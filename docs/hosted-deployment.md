@@ -430,29 +430,19 @@ the voice controls; browser failures never automatically incur paid speech costs
 
 ### Instructor voice controls
 
-Each AskLit has a **Voice for participants** section (Studio → Assistant). Instructors
-can switch voice off, choose Browser or Paid service separately for transcription and
-read-aloud, and pick a voice persona (neutral, feminine, masculine). Participants
-never see these choices, are never required to use voice, and cannot override them:
-the paid endpoints reject any call the instructor did not choose, so calling the API
-directly does not bypass the setting. Settings are read from the published version.
+Under **Voice for participants**, the creator can turn voice on or off, select a voice persona, and choose a mode.
 
-Browser voice is free and needs no opt-in, so it is on by default. Paid voice applies
-only when the instructor chooses Paid service *and* the organization administrator
-has enabled paid voice. The persona picks a provider voice: OpenAI `nova`/`echo`
-(`ASKLIT_SPEECH_VOICE_FEMININE`/`_MASCULINE`) and Polly `Joanna`/`Matthew`
-(`ASKLIT_SPEECH_AWS_VOICE_FEMININE`/`_MASCULINE`); neutral keeps the operator default.
-Browsers expose no voice gender, so there the persona is matched by well-known voice
-names, best effort.
+- **Browser** uses the browser for dictation and read-aloud. The configured chat model answers the transcribed question.
+- **STT–LLM–TTS** uses a transcription provider, the configured chat model, and a speech synthesis provider. The organization must enable paid speech. Creators can select the default, OpenAI, or AWS provider for each speech step.
+- **Voice-to-voice** sends the microphone recording to the selected live model and plays its audio reply. Creators choose the model and billing source. Gemini also offers extended thinking.
 
-### Mixing providers (browser, AWS, OpenAI)
+The preview uses the draft settings. Publishing applies the choices to participants. Existing AskLits with mixed browser and service settings keep them until the creator selects a mode.
 
-Transcription and read-aloud are independent. On the page, **Transcribe my speech**
-and **Read replies aloud** each choose Browser or Paid service, so a user can
-dictate with the browser and hear an AI voice. On the server,
+### Speech pipeline providers
+
 `ASKLIT_SPEECH_STT_PROVIDER` and `ASKLIT_SPEECH_TTS_PROVIDER` (each `aws` or
 `compatible`) override `ASKLIT_SPEECH_PROVIDER` per direction. The voice policy
-reports `paid_stt` and `paid_tts` separately (`paid` means both).
+reports `paid_stt` and `paid_tts` separately.
 
 `compatible` speaks the OpenAI HTTP API (`/audio/transcriptions`, `/audio/speech`):
 set `ASKLIT_SPEECH_API_KEY`, `ASKLIT_SPEECH_BASE_URL` (default
@@ -641,9 +631,7 @@ For a short follow-up with no strong standalone match, retrieval keeps the best 
 In Studio, open **Voice for participants**, select the model for spoken questions, and publish.
 Gemini 3.8 Live offers an Extended Thinking checkbox. It defaults off. When enabled it selects
 `gemini-3.8-live-extended-thinking` with high reasoning. Nova uses the Bedrock model ID
-`amazon.nova-2-5-sonic`. GPT-Realtime uses `gpt-realtime-2.1`. The pilot sends a dictated
-turn through AskLit's existing retrieval pipeline. The voice model receives the transcript,
-prompt, history, and relevant references and returns its own spoken answer and transcript.
+`amazon.nova-2-5-sonic`. GPT-Realtime uses `gpt-realtime-2.1`. AskLit sends the recorded audio, conversation history, and profile instructions to the voice model. When documents are connected, AskLit looks up references for the spoken question. Gemini extended thinking uses the native input transcript to supply references in a follow-up step within the same session. Usage includes both steps.
 Audio plays when the reply is complete. Typed turns continue to use the selected chat model.
 
 All three pilots are allowed for new and existing schools. Service administrators can change

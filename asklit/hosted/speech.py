@@ -128,7 +128,8 @@ def finish_speech_event(store, event_id, status, cost, elapsed):
 def instructor_voice(config):
     """What the instructor chose for this AskLit. Voice is on by default with free browser modes; paid voice needs the instructor to choose Service."""
     config = config or {}
-    return {"funding": config.get("voice_funding", "default"), "model": config.get("voice_model"), "enabled": config.get("voice_enabled", True), "listen": config.get("voice_listen", "browser"),
+    return {"mode": config.get("voice_mode") or ("voice-to-voice" if config.get("voice_model") else None),
+            "funding": config.get("voice_funding", "default"), "model": config.get("voice_model"), "enabled": config.get("voice_enabled", True), "listen": config.get("voice_listen", "browser"),
             "speak": config.get("voice_speak", "browser"), "persona": config.get("voice_persona", "neutral"),
             "listen_provider": config.get("voice_listen_provider", "default"),
             "speak_provider": config.get("voice_speak_provider", "default")}
@@ -178,9 +179,15 @@ def voice_policy(org, settings, rules=None, owner=None, bot=None):
                 and (funding != "creator" or (bot and rules["model"] in bot.creator_voice_grants))):
             policy["voice_unavailable"] = True
     if rules is not None:  # participants: the instructor's choices are fixed
+        if rules.get("mode") == "stt-llm-tts" and not (stt and tts):
+            policy["voice_unavailable"] = True
+        if rules.get("mode"):
+            policy["mode"] = rules["mode"]
         policy.update(locked=True, enabled=bool(rules["enabled"]), persona=rules["persona"],
                       listen_mode="service" if rules["listen"] == "service" and stt else "browser",
                       speak_mode="service" if rules["speak"] == "service" and tts else "browser")
+        if rules.get("mode") == "voice-to-voice":
+            policy["listen_mode"] = policy["speak_mode"] = "voice-to-voice"
     return policy
 
 
@@ -348,7 +355,9 @@ def run_paid(store, settings, request, authorize, kind, value):
             rules = bot_voice_rules(db, bot, published=conv is not None)
             settings = with_providers(settings, rules)  # the author's provider choice, if any
             check_paid(org, settings, kind)
-            if conv is not None and (not rules["enabled"] or rules["listen" if kind == "transcribe" else "speak"] != "service"):
+            if rules.get("mode") == "voice-to-voice":
+                raise HTTPException(403, "This AskLit sends audio directly to its voice model.")
+            if (conv is not None or rules.get("mode")) and (not rules["enabled"] or rules["listen" if kind == "transcribe" else "speak"] != "service"):
                 raise HTTPException(403, "Your instructor has not enabled paid voice for this AskLit. Use browser voice.")
             settings = persona_settings(settings, rules["persona"]) if kind == "speak" else settings
             if conv:

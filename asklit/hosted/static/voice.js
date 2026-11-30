@@ -120,6 +120,12 @@
       return { ...value, listenMode: value.listenMode || base, speakMode: value.speakMode || base };
     }
     async function check(version, direction) {
+      if (config.mode === 'voice-to-voice') {
+        const policy = await options.getPolicy();
+        if (!policy.voice_model || policy.voice_unavailable || policy.enabled === false)
+          throw new Error('Voice-to-voice is unavailable. You can type your question.');
+        return version === epoch && active;
+      }
       const service = (direction === 'speak' ? config.speakMode : config.listenMode) === 'service';
       const policy = service ? await options.getPolicy() : {};
       if (version !== epoch || !active) return false;
@@ -273,9 +279,18 @@
         const audio = wav(chunks, ctx.sampleRate);
         releaseCapture();
         if (!heard) return fail('No speech was detected. Try again.');
-        state('Transcribing…');
+        state(config.mode === 'voice-to-voice' ? 'Thinking…' : 'Transcribing…');
         try {
           if (!(await check(version, 'listen'))) return;
+          if (config.mode === 'voice-to-voice') {
+            if (++turns > 12) return fail('Start a new conversation to continue using voice.');
+            const bytes = new Uint8Array(await audio.arrayBuffer());
+            let binary = '';
+            for (let pos = 0; pos < bytes.length; pos += 8192)
+              binary += String.fromCharCode(...bytes.subarray(pos, pos + 8192));
+            if (version === epoch && active) await options.onAudio(btoa(binary));
+            return;
+          }
           const text = await options.transcribe(audio);
           if (version === epoch) await received(text, version);
         } catch (e) {
@@ -312,7 +327,7 @@
       try {
         if (!(await check(version, 'listen'))) return;
         releasePlayback();
-        if (config.listenMode === 'service') await serviceListen(version);
+        if (config.mode === 'voice-to-voice' || config.listenMode === 'service') await serviceListen(version);
         else browserListen(version);
       } catch (e) {
         if (version === epoch) fail(e);
@@ -342,6 +357,7 @@
         if (config.loop) void listen(version);
         else stop();
       }
+      if (config.mode === 'voice-to-voice' && !recordedAudio) return stop();
       if (!config.readReplies) return complete();
       if (!text || text.length > 8000)
         return fail(

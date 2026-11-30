@@ -63,7 +63,7 @@ def reserve_budget(db, settings, model, messages):
     # Text-only requests: UTF-8 bytes conservatively bound text tokens. Allow
     # framing overhead, long-context/cache-write premiums and maximum output.
     # This is a conservative estimate, not a guarantee of the provider invoice.
-    input_bound = 2048 + sum(len(m['content'].encode('utf-8')) + 256 for m in messages)
+    input_bound = 2048 + model.get("budget_extra_input_tokens", 0) + sum(len(m['content'].encode('utf-8')) + 256 for m in messages)
     output_bound = min(int(model.get('max_tokens', 1500)), 4000)
     reservation = math.ceil((input_bound*rates[0]*2.5 + output_bound*rates[1]*1.5)*1.1) / 1_000_000
     return reserve_amount(db, settings, reservation)

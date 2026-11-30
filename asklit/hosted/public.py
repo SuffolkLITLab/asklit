@@ -283,7 +283,7 @@ def public_router(settings, store, runtime):
         with store.transaction() as db:
             conversation = authorized_conversation(db, conversation_id, request)
             attachments = attachments_for(db, conversation.id)
-            input_hash = digest(body.message + (json.dumps([a.id for a in attachments]) if attachments else ""))
+            input_hash = digest((body.voice_input or body.message) + (json.dumps([a.id for a in attachments]) if attachments else ""))
             if body.voice:
                 input_hash = digest("voice:" + input_hash)
             previous = db.get(Turn, (conversation.id, body.request_id))
@@ -352,6 +352,7 @@ def public_router(settings, store, runtime):
             extra = {"attachments": [{"filename": a.filename, "text": a.text} for a in attachments]} if attachments else {}
             if body.voice:
                 extra["voice_model"] = voice_model
+                extra["voice_input"] = body.voice_input
             with meter(store, bot, "public_chat"):
                 result = runtime.answer(config, docs, body.message, profile, history, **extra)
         except Exception as exc:
@@ -423,7 +424,7 @@ def public_router(settings, store, runtime):
                     conv.busy_until = 0
                     return turn_error(403, "voice_disabled", "Voice settings changed. Send a new message.")
             conv.messages = history + [
-                {"role": "user", "content": body.message},
+                {"role": "user", "content": result.get("voice_question") or body.message},
                 {"role": "assistant", "content": result["answer"]},
             ]
             conv.busy_until = 0

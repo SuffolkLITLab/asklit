@@ -154,7 +154,7 @@ def sharing_router(settings, store):
             choices = {source: voice_pilots.available(org, settings, source, owner) for source in ("default", "organization", "creator")}
             if session.user_id != bot.owner_id:
                 choices["creator"] = [m for m in choices["creator"] if m in bot.creator_voice_grants]
-            return {**voice_policy(org, with_providers(settings, rules)),
+            return {**voice_policy(org, settings, rules, owner, bot),
                     "pilot_choices": choices, "organization_voice_billing": org.organization_voice_billing,
                     "persona": rules["persona"], "providers": available_providers(settings)}
 

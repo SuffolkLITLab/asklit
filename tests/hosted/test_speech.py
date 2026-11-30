@@ -349,10 +349,10 @@ def test_voice_persona_selects_the_provider_voice(hosted, monkeypatch, persona, 
     assert seen == [(openai, polly)] if persona != "neutral" else seen == [("alloy", "Ivy")]
 
 
-def test_author_preview_ignores_the_published_lock_but_uses_the_draft_persona(hosted):
+def test_author_preview_uses_the_draft_voice_settings(hosted):
     bot, _, _ = setup(hosted, paid=True, voice=("browser", "browser", "masculine"))
     policy = hosted[3].get(f"/api/bots/{bot['id']}/voice").json()
-    assert policy["persona"] == "masculine" and "locked" not in policy
+    assert policy["persona"] == "masculine" and policy["locked"] and policy["listen_mode"] == "browser"
 
 
 def test_author_chooses_openai_or_polly_per_direction(hosted, monkeypatch):

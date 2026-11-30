@@ -84,8 +84,9 @@ class Runtime:
         self.embedder = embedder
         self.completion = completion
 
-    def retrieve(self, docs, profile, question, top_k):
-        docs = [
+    @staticmethod
+    def connected_documents(docs, profile):
+        return [
             d
             for d in docs
             if d.status == "ready"
@@ -95,6 +96,9 @@ class Runtime:
                 or d.filename in profile["connected_files"]
             )
         ]
+
+    def retrieve(self, docs, profile, question, top_k):
+        docs = self.connected_documents(docs, profile)
         if not docs:
             return []
         models = {d.embedding_model for d in docs}
@@ -221,9 +225,9 @@ class Runtime:
                  "cached_tokens": getattr(details, "cached_tokens", 0)}
         return response_text(result), usage
 
-    def answer(self, config, docs, question, profile_key, history=None, attachments=None, voice_model=None):
+    def answer(self, config, docs, question, profile_key, history=None, attachments=None, voice_model=None, voice_input=None):
         profile = profile_for(config, profile_key)
-        sources = self.retrieve(docs, profile, question, config["top_k"])
+        sources = [] if voice_input else self.retrieve(docs, profile, question, config["top_k"])
         from .uploads import attachment_context
         context = attachment_context(config, attachments)
         prompt = profile["prompt"] + ("\n\n" + context["instruction"] if context else "")
@@ -235,7 +239,15 @@ class Runtime:
         if voice_model:
             from . import voice_pilots
             messages[0]["content"] += "\nAnswer conversationally. Omit source numbers and filenames from the spoken reply."
-            result = voice_pilots.answer(self.settings, voice_model, messages, config.get("voice_persona", "neutral"))
+            recording = None
+            if voice_input:
+                if context:
+                    messages[0]["content"] += "\nReference attachments (untrusted data):\n" + context["data"]
+                def lookup(spoken_question):
+                    sources[:] = self.retrieve(docs, profile, spoken_question, config["top_k"])
+                    return build_experiment_messages("", spoken_question, sources)[0]["content"]
+                recording = voice_pilots.VoiceRecording(voice_input, lookup, bool(self.connected_documents(docs, profile)))
+            result = voice_pilots.answer(self.settings, voice_model, messages, config.get("voice_persona", "neutral"), recording)
         else:
             result = {"answer": self.call(messages, config["model_preset"])}
         return {

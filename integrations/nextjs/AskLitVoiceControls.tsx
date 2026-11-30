@@ -14,7 +14,7 @@ export type VoiceHandle = {
   stop: () => void;
   wait: () => void;
 };
-type Policy = { browser: boolean; paid: boolean; enabled?: boolean; voice_unavailable?: boolean };
+type Policy = { browser: boolean; paid: boolean; enabled?: boolean; voice_model?: string; listen_mode?: string; speak_mode?: string; persona?: string; voice_unavailable?: boolean };
 type Props = {
   policy: Policy;
   answer: string;
@@ -23,6 +23,7 @@ type Props = {
   getPolicy: () => Promise<Policy>;
   transcribe: (audio: Blob) => Promise<string>;
   synthesize: (text: string) => Promise<Blob>;
+  onAudio: (recording: string) => Promise<void>;
   onTranscript: (text: string, auto: boolean) => Promise<void>;
   onError: (message: string) => void;
 };
@@ -35,12 +36,11 @@ const AskLitVoiceControls = forwardRef<VoiceHandle, Props>(
       null
     );
     const [state, setState] = useState({ active: false, stage: '' });
-    const [mode, setMode] = useState('browser');
+    const live = !!props.policy.voice_model;
+    const mode = live ? 'voice-to-voice' : props.policy.listen_mode || 'browser';
     const [loop, setLoop] = useState(false);
     const [readReplies, setReadReplies] = useState(true);
     const [lang, setLang] = useState('');
-    const selectedMode = useRef(mode);
-    selectedMode.current = mode;
     useEffect(() => {
       let mounted = true;
       const voice = createVoiceController({
@@ -48,6 +48,7 @@ const AskLitVoiceControls = forwardRef<VoiceHandle, Props>(
         getPolicy: () => latest.current.getPolicy(),
         transcribe: (audio: Blob) => latest.current.transcribe(audio),
         synthesize: (text: string) => latest.current.synthesize(text),
+        onAudio: (recording: string) => latest.current.onAudio(recording),
         onTranscript: (text: string, auto: boolean) =>
           latest.current.onTranscript(text, auto),
         onError: (message: string) => {
@@ -59,14 +60,14 @@ const AskLitVoiceControls = forwardRef<VoiceHandle, Props>(
       });
       controller.current = voice;
       const timer = setInterval(async () => {
-        if (!voice.isActive() || selectedMode.current !== 'service') return;
+        if (!voice.isActive()) return;
         try {
-          if (!(await latest.current.getPolicy()).paid && mounted) {
+          const policy = await latest.current.getPolicy();
+          if (mounted && (policy.voice_unavailable || policy.enabled === false ||
+              policy.voice_model !== latest.current.policy.voice_model ||
+              policy.listen_mode !== latest.current.policy.listen_mode || policy.speak_mode !== latest.current.policy.speak_mode)) {
             voice.stop();
-            setMode('browser');
-            latest.current.onError(
-              'Paid voice was disabled. Browser voice remains available.'
-            );
+            latest.current.onError('Voice settings changed. Reload the chat to continue.');
           }
         } catch (e) {
           if (mounted) {
@@ -85,11 +86,8 @@ const AskLitVoiceControls = forwardRef<VoiceHandle, Props>(
       };
     }, []);
     useEffect(() => {
-      if (!props.policy.paid && mode === 'service') {
-        controller.current?.stop();
-        setMode('browser');
-      }
-    }, [props.policy.paid, mode]);
+      controller.current?.stop();
+    }, [mode, props.policy.speak_mode, props.policy.voice_model, props.policy.enabled, props.policy.voice_unavailable]);
     useImperativeHandle(
       ref,
       () => ({
@@ -105,7 +103,9 @@ const AskLitVoiceControls = forwardRef<VoiceHandle, Props>(
     const config = () => ({
       mode,
       loop,
-      readReplies,
+      readReplies: live || readReplies,
+      speakMode: props.policy.speak_mode || 'browser',
+      persona: props.policy.persona,
       lang: lang || navigator.language,
     });
     const change = (fn: () => void) => {
@@ -143,6 +143,7 @@ const AskLitVoiceControls = forwardRef<VoiceHandle, Props>(
           <button
             type="button"
             className="btn btn-link"
+            hidden={live && !props.answerAudio}
             disabled={props.busy || state.active || !props.answer}
             onClick={() =>
               void controller.current?.read(props.answer, config(), [], props.answerAudio)
@@ -151,7 +152,7 @@ const AskLitVoiceControls = forwardRef<VoiceHandle, Props>(
             Read reply
           </button>
           {state.active &&
-            mode === 'service' &&
+            (mode === 'service' || live) &&
             state.stage === 'Listening…' && (
               <button
                 type="button"
@@ -167,36 +168,23 @@ const AskLitVoiceControls = forwardRef<VoiceHandle, Props>(
         </div>
         <details className="mt-2">
           <summary>Voice options</summary>
-          <label className="form-label mt-2">
-            Speech
-            <select
-              className="form-select"
-              value={mode}
-              onChange={(e) => change(() => setMode(e.target.value))}
-            >
-              <option value="browser">Browser</option>
-              <option value="service" disabled={!props.policy.paid}>
-                Paid service
-              </option>
-            </select>
-          </label>
           <label className="d-block">
             <input
               type="checkbox"
               checked={loop}
               onChange={(e) => change(() => setLoop(e.target.checked))}
             />{' '}
-            Hands-free conversation — send when I finish speaking
+            {live ? 'Listen again after each reply' : 'Send automatically when I finish speaking'}
           </label>
-          <label className="d-block">
+          {!live && <label className="d-block">
             <input
               type="checkbox"
               checked={readReplies}
               onChange={(e) => change(() => setReadReplies(e.target.checked))}
             />{' '}
             Read replies aloud
-          </label>
-          <label className="form-label mt-2">
+          </label>}
+          {!live && mode !== 'service' && <label className="form-label mt-2">
             Language
             <select
               className="form-select"
@@ -211,7 +199,7 @@ const AskLitVoiceControls = forwardRef<VoiceHandle, Props>(
               <option value="zh-CN">中文</option>
               <option value="ar-SA">العربية</option>
             </select>
-          </label>
+          </label>}
         </details>
         <p className="small text-muted mt-2">
           Speech may be processed by your browser’s or organization’s provider.

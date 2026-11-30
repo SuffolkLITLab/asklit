@@ -169,16 +169,21 @@ $("profile-kb").addEventListener("input", () => {
   knowledgeHint();
 });
 $("connected-files").addEventListener("input", knowledgeHint);
+let preserveMixedVoice = false;
 function readConfig() {
   readProfile();
+  const mode = document.querySelector('[name="voice-mode"]:checked').value;
+  if (mode === "voice-to-voice" && !$("voice-model").value && $("voice-enabled").checked)
+    throw new Error("Select a voice model for voice-to-voice mode.");
   Object.assign(bot.config, {
+    voice_mode: preserveMixedVoice ? null : mode,
     show_citations: $("show-citations").checked,
     voice_funding: $("voice-funding").value,
-    voice_model: $("voice-model").value || null,
-    voice_extended_thinking: $("voice-thinking").checked,
+    voice_model: mode === "voice-to-voice" ? $("voice-model").value || null : null,
+    voice_extended_thinking: mode === "voice-to-voice" && $("voice-model").value === "gemini-3.8-live" && $("voice-thinking").checked,
     voice_enabled: $("voice-enabled").checked,
-    voice_listen: $("voice-listen").value,
-    voice_speak: $("voice-speak").value,
+    voice_listen: preserveMixedVoice ? bot.config.voice_listen : mode === "stt-llm-tts" ? "service" : "browser",
+    voice_speak: preserveMixedVoice ? bot.config.voice_speak : mode === "stt-llm-tts" ? "service" : "browser",
     voice_persona: $("voice-persona").value,
     voice_listen_provider: $("voice-listen-provider").value,
     voice_speak_provider: $("voice-speak-provider").value,
@@ -246,6 +251,7 @@ async function save() {
   dirty = false;
   $("bot-heading").textContent = bot.title;
   $("save-status").textContent = "Saved";
+  previewVoice.setPolicy(await api(`/bots/${bot.id}/voice`));
   renderEvaluationOptions();
   $("preview-attach").hidden = !bot.config.uploads_enabled;
   if (!bot.config.uploads_enabled) {
@@ -328,6 +334,18 @@ function availableModels() {
     .filter(key => key && (me.models.includes(key) || me.model_labels?.[key]));
 }
 // Grey out paid providers the host has not configured, so an author cannot pick one that cannot run.
+document.querySelectorAll('[name="voice-mode"]').forEach(radio => radio.addEventListener("click", () => {
+  preserveMixedVoice = false;
+  $("voice-legacy-mix").hidden = true;
+}));
+function voiceModeVisibility() {
+  const mode = document.querySelector('[name="voice-mode"]:checked').value;
+  $("voice-settings-body").hidden = !$("voice-enabled").checked;
+  $("voice-pipeline-options").hidden = mode !== "stt-llm-tts";
+  $("voice-live-options").hidden = mode !== "voice-to-voice";
+  thinkingVisibility();
+}
+document.querySelectorAll('[name="voice-mode"], #voice-enabled').forEach(el => el.addEventListener("change", voiceModeVisibility));
 function thinkingVisibility() {
   $("voice-thinking-label").hidden = $("voice-model").value !== "gemini-3.8-live";
 }
@@ -335,8 +353,9 @@ $("voice-model").addEventListener("change", thinkingVisibility);
 async function voiceProviders() {
   try {
     const id = bot.id;
-    const { providers, pilot_choices, organization_voice_billing } = await api(`/bots/${id}/voice`);
+    const { providers, pilot_choices, organization_voice_billing, paid } = await api(`/bots/${id}/voice`);
     if (bot?.id !== id) return;
+    $("voice-service-status").hidden = paid;
     const update = () => {
       const source = $("voice-funding").value;
       const allowed = pilot_choices[source];
@@ -345,7 +364,7 @@ async function voiceProviders() {
         source === "organization" || organization_voice_billing ? "the organization's account" : "AskLit hosting";
       $("voice-billing-status").textContent = $("voice-model").value && !allowed.includes($("voice-model").value)
         ? "This model is unavailable with this billing source. Check the provider key and organization settings."
-        : `Pilot replies are billed to ${payer}. Paid dictation and read-aloud use the existing speech allowance.`;
+        : `Voice calls are billed to ${payer}.`;
     };
     $("voice-funding").onchange = update;
     $("voice-model").onchange = update;
@@ -388,8 +407,13 @@ async function openBot(id) {
   $("voice-thinking").checked = !!bot.config.voice_extended_thinking;
   thinkingVisibility();
   $("voice-enabled").checked = bot.config.voice_enabled !== false;
-  $("voice-listen").value = bot.config.voice_listen || "browser";
-  $("voice-speak").value = bot.config.voice_speak || "browser";
+  preserveMixedVoice = !bot.config.voice_mode && !bot.config.voice_model &&
+    (bot.config.voice_listen || "browser") !== (bot.config.voice_speak || "browser");
+  $("voice-legacy-mix").hidden = !preserveMixedVoice;
+  const mode = bot.config.voice_mode || (bot.config.voice_model ? "voice-to-voice" :
+    [bot.config.voice_listen, bot.config.voice_speak].includes("service") ? "stt-llm-tts" : "browser");
+  document.querySelector(`[name="voice-mode"][value="${mode}"]`).checked = true;
+  voiceModeVisibility();
   $("voice-persona").value = bot.config.voice_persona || "neutral";
   $("voice-listen-provider").value = bot.config.voice_listen_provider || "default";
   $("voice-speak-provider").value = bot.config.voice_speak_provider || "default";
@@ -809,7 +833,7 @@ function appendMessage(role, text, sources = []) {
   box.scrollIntoView({ block: "nearest" });
   return box;
 }
-$("preview").onsubmit = async (e) => {
+async function submitPreview(e, audio) {
   e.preventDefault();
   if (previewUploadBusy) { previewVoice.stop(); return; }
   previewVoice.wait();
@@ -820,14 +844,14 @@ $("preview").onsubmit = async (e) => {
     if (history.length >= 24)
       throw new Error("Start a new preview after 12 questions.");
     await save();
-    const question = $("question").value;
-    const userMessage = appendMessage("user", question);
+    const question = audio ? "" : $("question").value;
+    const userMessage = appendMessage("user", audio ? "Voice message" : question);
     const pending = appendMessage("assistant", "Thinking…");
     let result;
     try {
       result = await api(`/bots/${bot.id}/preview`, "POST", {
         message: question,
-        voice: previewVoice.isActive() && !!bot.config.voice_model && bot.config.voice_enabled,
+        voice: !!audio, voice_input: audio,
         profile: bot.config.profiles[profileIndex].key,
         history,
         attachments: previewAttachments,
@@ -840,8 +864,9 @@ $("preview").onsubmit = async (e) => {
       pending.remove();
     }
     appendMessage("assistant", result.answer, result.sources);
+    if (audio) userMessage.textContent = result.voice_question;
     history.push(
-      { role: "user", content: question },
+      { role: "user", content: result.voice_question || question },
       { role: "assistant", content: result.answer },
     );
     $("question").value = "";
@@ -851,6 +876,7 @@ $("preview").onsubmit = async (e) => {
   });
   } finally { if (!answered) previewVoice.stop(); previewVoice.setBusy(false); }
 };
+$("preview").onsubmit = e => submitPreview(e);
 bind("clear-preview", async () => {
   history = [];
   previewGeneration++;
@@ -1717,8 +1743,10 @@ $("preview-file").onchange = async () => {
 const previewVoice = mountVoicePanel("preview", {
   getPolicy: async () => {
     if (!bot) throw new Error("Open an AskLit first.");
+    if (dirty) await save();
     return api(`/bots/${bot.id}/voice`);
   },
+  onAudio: audio => submitPreview({ preventDefault() {}, submitter: $("preview").querySelector(".send-arrow") }, audio),
   onTranscript: async (text, auto) => {
     $("question").value = [$("question").value.trim(), text].filter(Boolean).join(" ");
     if (auto) await $("preview").onsubmit({ preventDefault() {}, submitter: $("preview").querySelector(".send-arrow") });

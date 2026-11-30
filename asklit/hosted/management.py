@@ -656,6 +656,7 @@ def management_router(settings, store, runtime):
             if body.voice:
                 org = db.get(Organization, bot.org_id)
                 extra["voice_model"] = voice_pilots.selected(config, org, settings, db.get(User, bot.owner_id), bot)
+                extra["voice_input"] = body.voice_input
                 reserve_speech(db, org, "author:" + session.user_id, request, settings)
         try:
             with meter(store, bot, "preview"):

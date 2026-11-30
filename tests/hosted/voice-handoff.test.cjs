@@ -154,3 +154,53 @@ test('a browser greeting finishes before listening even when automatic follow-up
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(listens, 1);
 });
+
+test('a capped greeting switches to native speech for the opening and subsequent turns', async t => {
+  const tick = () => new Promise(resolve => setImmediate(resolve));
+  const warnings = [], spoken = [], transcripts = [], recognizers = [];
+  let paidRequests = 0;
+  const voice = createVoiceController({
+    env: {
+      navigator: { language: 'en-US' },
+      SpeechSynthesisUtterance: class { constructor(text) { this.text = text; } },
+      speechSynthesis: { cancel() {}, getVoices: () => [], speak(value) { spoken.push(value); } },
+      SpeechRecognition: class { start() { recognizers.push(this); } abort() {} },
+    },
+    getPolicy: async () => ({ voice_model: 'amazon-nova-2.5-sonic' }),
+    async getOpening() {
+      paidRequests++;
+      throw Object.assign(new Error('Daily limit reached.'), { code: 'speech_allowance_reached' });
+    },
+    onTranscript(text, auto) { transcripts.push([text, auto]); },
+    onError: message => warnings.push(message),
+  });
+  t.after(voice.stop);
+  await voice.start({ mode: 'voice-to-voice', loop: true, opening: 'Welcome.' });
+  await tick();
+  assert.equal(spoken[0].text, 'Welcome.');
+  spoken[0].onend();
+  await tick();
+  recognizers[0].onresult({ resultIndex: 0, results: [{ isFinal: true, 0: { transcript: 'Hello' } }] });
+  recognizers[0].onend();
+  assert.deepEqual(transcripts, [['Hello', true]]);
+  await voice.reply('How can I help?');
+  assert.equal(spoken[1].text, 'How can I help?');
+  spoken[1].onend();
+  await tick();
+  assert.equal(recognizers.length, 2);
+  assert.equal(paidRequests, 1);
+  assert.match(warnings.join(' '), /Switched to browser voice/);
+});
+
+test('the quota fallback explains when native recognition is unavailable', async t => {
+  const warnings = [];
+  const voice = createVoiceController({
+    env: {}, onError: message => warnings.push(message),
+    getPolicy: async () => ({ voice_model: 'amazon-nova-2.5-sonic' }),
+    async getOpening() { throw Object.assign(new Error('Daily limit reached.'), { code: 'speech_allowance_reached' }); },
+  });
+  t.after(voice.stop);
+  await voice.start({ mode: 'voice-to-voice', opening: 'Welcome.' });
+  assert.equal(voice.isActive(), false);
+  assert.match(warnings.join(' '), /Daily limit reached.*type your message/);
+});

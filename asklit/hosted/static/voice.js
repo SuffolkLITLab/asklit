@@ -132,7 +132,7 @@
       }
       if (!response.ok) {
         const detail = await response.json().catch(() => ({}));
-        throw new Error(detail.detail || 'The opening could not be loaded.');
+        throw Object.assign(new Error(detail.detail || 'The opening could not be loaded.'), { code: detail.code });
       }
       return response.blob();
     }
@@ -248,7 +248,7 @@
     }
     function state(next) {
       stage = next;
-      options.onState?.({ active, stage, canFinish: stage === 'Listening…' && !!finishRecording });
+      options.onState?.({ active, stage, browserFallback: active && !!config.browserFallback, canFinish: stage === 'Listening…' && !!finishRecording });
     }
     function releaseCapture() {
       clearTimeout(listenTimer);
@@ -303,6 +303,29 @@
     function fail(message) {
       stop();
       options.onError?.(message instanceof Error ? message.message : message);
+    }
+    function fallback(error, text = '', opening = false) {
+      if (!active || config.browserFallback || error?.code !== 'speech_allowance_reached') return false;
+      const needsMic = !text || opening || config.loop;
+      if (needsMic && !env.SpeechRecognition && !env.webkitSpeechRecognition) {
+        fail(error.message + ' Browser speech recognition is unavailable here. You can type your message.');
+        return true;
+      }
+      ++epoch;
+      liveTurn?.stop();
+      liveTurn = null;
+      releaseCapture();
+      releasePlayback();
+      config = { ...config, mode: 'browser', listenMode: 'browser', speakMode: 'browser',
+        liveMicrophone: false, browserFallback: true };
+      const canSpeak = !!(env.speechSynthesis && env.SpeechSynthesisUtterance);
+      config.readReplies &&= canSpeak;
+      const hint = !text ? ' Browser voice is listening. Please repeat your message.' : ' Switched to browser voice.';
+      options.onError?.(error.message + hint);
+      if (text && config.readReplies) void reply(text, [], null, opening);
+      else if (needsMic) void listen(epoch);
+      else stop();
+      return true;
     }
     /* Transcription (listen) and read-aloud (speak) choose Browser or Service independently. */
     function modes(value) {
@@ -570,7 +593,7 @@
           const text = await options.transcribe(audio);
           if (version === epoch) await received(text, version);
         } catch (e) {
-          if (version === epoch) fail(e);
+          if (version === epoch && !fallback(e)) fail(e);
         }
       }
       finishRecording = finish;
@@ -673,6 +696,7 @@
           openingRequest = null;
           releaseCapture();
           releasePlayback();
+          if (fallback(error, opening, true)) return;
           options.onError?.(error.message);
         }
       }
@@ -760,7 +784,7 @@
           next();
         }
       } catch (e) {
-        playbackFailed(e);
+        if (version === epoch && !fallback(e, text, opening)) playbackFailed(e);
       }
     }
     async function read(text, value, sources, recordedAudio) {
@@ -775,6 +799,7 @@
     env.document?.addEventListener('visibilitychange', hidden);
     return {
       start,
+      fallback,
       streamPlayback,
       stop,
       reply,

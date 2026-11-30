@@ -2,7 +2,7 @@
 function mountVoicePanel(prefix, options) {
   const node = suffix => document.getElementById(prefix + "-voice-" + suffix);
   let answer = "", answerSources = [], answerId = "", answerAudio = null, busy = false, unavailable = false, active = false, persona = "neutral";
-  let policy = {};
+  let policy = {}, browserFallback = false;
   const live = () => !!policy.voice_model;
   const config = () => ({ opening: options.opening(), mode: live() ? "voice-to-voice" : "browser", listenMode: policy.listen_mode, speakMode: policy.speak_mode, loop: node("loop").checked,
     readReplies: live() || node("read").checked, lang: node("lang").value || navigator.language, persona });
@@ -18,6 +18,10 @@ function mountVoicePanel(prefix, options) {
     onError: options.onError,
     onState: state => {
       active = state.active;
+      if (browserFallback !== state.browserFallback) {
+        browserFallback = state.browserFallback;
+        hint();
+      }
       node("label").textContent = active ? "Stop voice" : "Start voice";
       node("toggle").disabled = (busy || unavailable) && !active;
       if (node("status").textContent !== state.stage) {
@@ -38,7 +42,7 @@ function mountVoicePanel(prefix, options) {
   node("play").onclick = () => void voice.read(answer, config(), answerSources, answerAudio);
   node("finish").onclick = () => voice.finish();
   function hint() {
-    node("hint").textContent = unavailable ? "Voice is currently unavailable. You can type your question." :
+    node("hint").textContent = browserFallback ? "Using browser voice for this session." : unavailable ? "Voice is currently unavailable. You can type your question." :
       policy.voice_model === "amazon-nova-2.5-sonic" && options.onLive ? "Nova receives microphone audio as you speak. Stop voice ends the connection." :
       live() ? "Your microphone recording goes directly to the voice model when you finish speaking." :
       node("loop").checked ? "Messages send automatically. Use Stop voice to end." : "Review your dictated message before sending.";
@@ -66,6 +70,7 @@ function mountVoicePanel(prefix, options) {
   window.addEventListener("pagehide", () => { clearInterval(poll); voice.destroy(); });
   return {
     stop: () => voice.stop(),
+    fallback: error => voice.fallback(error),
     wait: () => voice.wait(),
     isActive: voice.isActive,
     reply: voice.reply,

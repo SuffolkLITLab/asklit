@@ -40,7 +40,7 @@ def voice_response(request, selection, finish, check_access):
                         result = {k: v for k, v in result.items() if k != "voice_audio"}
                     final = {"result": result}
             except HTTPException as exc:
-                final = {"status": exc.status_code, "detail": exc.detail}
+                final = {"status": exc.status_code, "detail": exc.detail, **({"code": exc.code} if hasattr(exc, "code") else {})}
             except Exception:
                 final = {"status": 502, "detail": "The voice reply was interrupted. Please try again."}
             await queue.put(final)

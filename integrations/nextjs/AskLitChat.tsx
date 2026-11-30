@@ -256,11 +256,11 @@ export default function AskLitChat({
           }
         }
       }
-      throw new Error(
+      throw Object.assign(new Error(
         typeof data.detail === 'string'
           ? data.detail
           : 'The assistant could not answer. Please try again.'
-      );
+      ), { code: data.code });
     }
     return response.json();
   }
@@ -332,6 +332,10 @@ export default function AskLitChat({
       await voice.current?.reply(result.answer, result.voice_audio);
     } catch (e) {
       if (live && e instanceof Error && e.name === 'AbortError') return;
+      if (version === generation.current && (live || recording) && voice.current?.fallback(e)) {
+        retry.current = null;
+        return;
+      }
       if (version === generation.current) voice.current?.stop();
       if (version === generation.current)
         setError(
@@ -479,11 +483,11 @@ export default function AskLitChat({
       );
       if (!response.ok) {
         const error = await response.json().catch(() => ({}));
-        throw new Error(
+        throw Object.assign(new Error(
           typeof error.detail === 'string'
             ? error.detail
             : 'Speech service failed. Try Browser voice.'
-        );
+        ), { code: error.code });
       }
       if (version !== generation.current)
         throw new Error('The AskLit changed.');

@@ -18,6 +18,7 @@ from fastapi import File, HTTPException, Request, UploadFile
 from fastapi.responses import Response
 from sqlalchemy import select
 
+from .budget import BillingError
 from .models import User, Bot, Conversation, Organization, RateBucket, Revision, Turn, UsageEvent
 from .schemas import SpeechRequest
 from .security import accessible_bot, login_session, token
@@ -231,13 +232,18 @@ def normalized_wav(data):
         raise HTTPException(422, "Use mono 16 kHz PCM WAV audio, no longer than 30 seconds.") from None
 
 
+class SpeechAllowanceReached(BillingError):
+    code = "speech_allowance_reached"
+
+
 def reserve_speech(db, org, subject, request, settings):
     day = datetime.now(timezone.utc).date().isoformat()
     ip = request.client.host if request.client else "unknown"
     ip_hash = hmac.new(settings.secret_key.encode(), ip.encode(), hashlib.sha256).hexdigest()[:32]
-    limits = [("global", settings.speech_daily_calls), ("org:" + org.id, org.paid_voice_daily_calls),
-              ("subject:" + subject, 24 if subject.startswith("chat:") else 60), ("ip:" + ip_hash, 30)]
-    for label, limit in limits:
+    subject_name = "conversation" if subject.startswith("chat:") else "opening" if subject.startswith("opening:") else "author"
+    limits = [("global", settings.speech_daily_calls, "service"), ("org:" + org.id, org.paid_voice_daily_calls, "organization"),
+              ("subject:" + subject, 24 if subject.startswith("chat:") else 60, subject_name), ("ip:" + ip_hash, 30, "IP address")]
+    for label, limit, scope in limits:
         key = f"speech:{label}:{day}"
         if db.bind.dialect.name == "postgresql":
             from sqlalchemy.dialects.postgresql import insert
@@ -246,7 +252,9 @@ def reserve_speech(db, org, subject, request, settings):
         db.execute(insert(RateBucket).values(key=key, count=0, expires=time.time() + 172800).on_conflict_do_nothing())
         row = db.scalar(select(RateBucket).where(RateBucket.key == key).with_for_update())
         if row.count >= limit:
-            raise HTTPException(429, "The paid-speech allowance has been reached. Use browser voice.")
+            unit = "request" if limit == 1 else "requests"
+            raise SpeechAllowanceReached(429, f"The daily paid-speech limit of {limit} {unit} for this {scope} "
+                                              "has been reached. It resets at midnight UTC.")
         row.count += 1
 
 

@@ -318,6 +318,7 @@ async function sendMessage(event, audio, live) {
   } catch (e) {
     if (live) retry = null;
     if (e.name === "AbortError") return;
+    if ((audio || live) && chatVoice.fallback(e)) { retry = null; return; }
     chatVoice.stop();
     if (e.status && !["turn_pending", "conversation_busy"].includes(e.code))
       retry = null;

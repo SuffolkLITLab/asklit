@@ -15,6 +15,7 @@ export type VoiceHandle = {
   reply: (text: string, audio?: string) => Promise<void>;
   streamPlayback: () => ((pcm: Uint8Array) => void) | null;
   isActive: () => boolean;
+  fallback: (error: unknown) => boolean;
   stop: () => void;
   wait: () => void;
 };
@@ -43,7 +44,7 @@ const AskLitVoiceControls = forwardRef<VoiceHandle, Props>(
     const controller = useRef<ReturnType<typeof createVoiceController> | null>(
       null
     );
-    const [state, setState] = useState({ active: false, canFinish: false });
+    const [state, setState] = useState({ active: false, canFinish: false, browserFallback: false });
     const live = !!props.policy.voice_model;
     const mode = live ? 'voice-to-voice' : props.policy.listen_mode || 'browser';
     const [loop, setLoop] = useState(false);
@@ -64,7 +65,7 @@ const AskLitVoiceControls = forwardRef<VoiceHandle, Props>(
         onError: (message: string) => {
           if (mounted) latest.current.onError(message);
         },
-        onState: (next: { active: boolean; stage: string; canFinish: boolean }) => {
+        onState: (next: { active: boolean; stage: string; canFinish: boolean; browserFallback: boolean }) => {
           if (mounted) {
             setState(next);
             latest.current.onStage(next.stage);
@@ -105,6 +106,7 @@ const AskLitVoiceControls = forwardRef<VoiceHandle, Props>(
       ref,
       () => ({
         streamPlayback: () => controller.current?.streamPlayback() ?? null,
+        fallback: error => controller.current?.fallback(error) ?? false,
         isActive: () => !!controller.current?.isActive(),
         reply: async (text, audio) => {
           await controller.current?.reply(text, [], audio);
@@ -217,7 +219,7 @@ const AskLitVoiceControls = forwardRef<VoiceHandle, Props>(
           </label>}
         </details>
         <p className="small text-muted mt-2">
-          {props.policy.voice_model === 'amazon-nova-2.5-sonic'
+          {state.browserFallback ? 'Using browser voice for this session.' : props.policy.voice_model === 'amazon-nova-2.5-sonic'
             ? 'Nova receives microphone audio as you speak. Stop voice ends the connection.'
             : 'Speech may be processed by your browser’s or organization’s provider.'}{' '}
           Replies use a computer-generated voice.

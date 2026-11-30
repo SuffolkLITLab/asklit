@@ -547,3 +547,20 @@ def test_live_microphone_rejects_unauthorized_and_changed_voice(hosted):
             assert ws.receive_json()["status"] == status
     with store.transaction() as db:
         assert db.scalars(select(UsageEvent)).first() is None
+
+
+def test_live_quota_handoff_leaves_conversation_available_for_text(hosted):
+    settings, store, _, client, _, _ = hosted
+    bot = save(hosted, new_bot(hosted), voice_model=pilots.NOVA)
+    publish(hosted, bot)
+    path, headers = conversation(hosted, bot)
+    settings.speech_daily_calls = 0
+    with client.websocket_connect(path + "/messages/live", headers={"origin": "http://testserver"}) as ws:
+        ws.send_json({"token": headers["Authorization"].split()[1], "body": {"request_id": "capped"}})
+        ws.send_bytes(bytes(1024))
+        result = ws.receive_json()
+        assert result["status"] == 429 and result["code"] == "speech_allowance_reached"
+    with store.transaction() as db:
+        assert db.scalars(select(UsageEvent)).first() is None
+    response = client.post(path + "/messages", headers=headers, json={"request_id": "browser", "message": "Hello"})
+    assert response.status_code == 200

@@ -79,7 +79,10 @@ def test_paid_quota_and_capabilities(hosted, monkeypatch):
     assert hosted[3].get(f"/api/public/conversations/{conv['id']}/transcribe", headers=headers).status_code == 405
     assert transcribe(hosted, conv, headers).json()["text"] == "When is the deadline?"
     assert calls == ["transcribe"]
-    assert transcribe(hosted, conv, headers).status_code == 429
+    exhausted = transcribe(hosted, conv, headers)
+    assert exhausted.status_code == 429
+    assert exhausted.json()["code"] == "speech_allowance_reached"
+    assert "1 request for this organization" in exhausted.json()["detail"]
     assert calls == ["transcribe"]
     # The speech cap never disables normal text or browser voice.
     assert hosted[3].post(f"/api/public/conversations/{conv['id']}/messages",

@@ -152,7 +152,7 @@ async def live_socket(socket, settings, schema, answer, target, *, preview=False
             await socket.send_json({"status": 422, "detail": "Invalid or expired live microphone turn."})
     except HTTPException as exc:
         with suppress(WebSocketDisconnect, RuntimeError, OSError):
-            await socket.send_json({"status": exc.status_code, "detail": exc.detail})
+            await socket.send_json({"status": exc.status_code, "detail": exc.detail, **({"code": exc.code} if hasattr(exc, "code") else {})})
     finally:
         mic.stop()
         if receiver:

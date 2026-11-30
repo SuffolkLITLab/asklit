@@ -70,15 +70,18 @@ async function api(path, method = "GET", data, asBlob = false, playback = null) 
           : JSON.stringify(data),
   });
   if (!r.ok) {
+    let code;
     let message = `Request failed (${r.status}).`;
     try {
       const body = await r.json();
+      code = body.code;
       message =
         typeof body.detail === "string"
           ? body.detail
           : JSON.stringify(body.detail);
     } catch {}
     const error = new Error(message);
+    error.code = code;
     error.status = r.status;
     throw error;
   }
@@ -841,7 +844,7 @@ async function submitPreview(e, audio, live) {
   if (previewUploadBusy) { previewVoice.stop(); return; }
   if (!live) previewVoice.wait();
   previewVoice.setBusy(true);
-  let answered = false;
+  let answered = false, usingBrowser = false;
   try {
   await perform(e.submitter, async () => {
     if (history.length >= 24)
@@ -862,8 +865,10 @@ async function submitPreview(e, audio, live) {
         await api(`/bots/${bot.id}/preview`, "POST", {...body, voice: !!audio, voice_input: audio},
           false, audio ? previewVoice.streamPlayback() : null);
     } catch (error) {
-      previewVoice.stop();
       userMessage.remove();
+      usingBrowser = !!(audio || live) && previewVoice.fallback(error);
+      if (usingBrowser) return;
+      previewVoice.stop();
       if (error.name === "AbortError") return;
       throw error;
     } finally {
@@ -880,7 +885,7 @@ async function submitPreview(e, audio, live) {
     previewVoice.setAnswer(result.answer, "", result.sources, result.voice_audio);
     await previewVoice.reply(result.answer, result.sources, result.voice_audio);
   });
-  } finally { if (!answered) previewVoice.stop(); previewVoice.setBusy(false); }
+  } finally { if (!answered && !usingBrowser) previewVoice.stop(); previewVoice.setBusy(false); }
 };
 $("preview").onsubmit = e => submitPreview(e);
 bind("clear-preview", async () => {

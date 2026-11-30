@@ -18,7 +18,7 @@ from fastapi import File, HTTPException, Request, UploadFile
 from fastapi.responses import Response
 from sqlalchemy import select
 
-from .budget import BillingError
+from .budget import SpeechAllowanceReached
 from .models import User, Bot, Conversation, Organization, RateBucket, Revision, Turn, UsageEvent
 from .schemas import SpeechRequest
 from .security import accessible_bot, login_session, token
@@ -101,7 +101,7 @@ def speech_event_names(settings, kind):
 def record_speech_event(db, settings, org_id, bot, kind, cost):
     """Reserve cost against the monthly budget and write the ledger row in the caller's transaction."""
     from .budget import reserve_amount
-    reserved = reserve_amount(db, settings, cost)
+    reserved = reserve_amount(db, settings, cost, hosted_voice=True)
     if reserved is None:
         reserved = cost  # No budget: still a known, bounded cost, not a $1 legacy unknown.
     preset, model = speech_event_names(settings, kind)
@@ -232,17 +232,17 @@ def normalized_wav(data):
         raise HTTPException(422, "Use mono 16 kHz PCM WAV audio, no longer than 30 seconds.") from None
 
 
-class SpeechAllowanceReached(BillingError):
-    code = "speech_allowance_reached"
-
-
 def reserve_speech(db, org, subject, request, settings):
     day = datetime.now(timezone.utc).date().isoformat()
-    ip = request.client.host if request.client else "unknown"
-    ip_hash = hmac.new(settings.secret_key.encode(), ip.encode(), hashlib.sha256).hexdigest()[:32]
-    subject_name = "conversation" if subject.startswith("chat:") else "opening" if subject.startswith("opening:") else "author"
-    limits = [("global", settings.speech_daily_calls, "service"), ("org:" + org.id, org.paid_voice_daily_calls, "organization"),
-              ("subject:" + subject, 24 if subject.startswith("chat:") else 60, subject_name), ("ip:" + ip_hash, 30, "IP address")]
+    org_limit = ("org:" + org.id, org.paid_voice_daily_calls, "organization")
+    limits = [org_limit]
+    if settings.daily_voice_budget_usd is None:
+        ip = request.client.host if request.client else "unknown"
+        ip_hash = hmac.new(settings.secret_key.encode(), ip.encode(), hashlib.sha256).hexdigest()[:32]
+        chat = subject.startswith("chat:")
+        scope = "conversation" if chat else "opening" if subject.startswith("opening:") else "author"
+        limits = [("global", settings.speech_daily_calls, "service"), org_limit,
+                  ("subject:" + subject, 24 if chat else 60, scope), ("ip:" + ip_hash, 30, "IP address")]
     for label, limit, scope in limits:
         key = f"speech:{label}:{day}"
         if db.bind.dialect.name == "postgresql":

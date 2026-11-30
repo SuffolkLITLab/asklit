@@ -225,6 +225,7 @@ Defaults:
 
 | Limit | Default |
 | --- | --- |
+| `ASKLIT_DAILY_VOICE_BUDGET_USD` | Fly pilot uses $5 per UTC day across organizations for hosted realtime voice, transcription and read-aloud. In-flight and unknown-cost requests retain a reservation. The organization speech request setting and general model-call limits also apply. BYOK voice and cached opening playback use no hosted voice budget. Leaving this variable unset restores the original per-IP, per-subject and host speech request limits. |
 | `ASKLIT_DAILY_CALLS` | 500 model calls per organization per UTC day |
 | `ASKLIT_GLOBAL_DAILY_CALLS` | 5,000 authoring calls across the host per UTC day |
 | `ASKLIT_PUBLIC_DAILY_CALLS` | Separate 5,000 public-chat calls per UTC day |
@@ -475,7 +476,7 @@ Rates are list prices; reconcile with the AWS invoice and update them if AWS
 changes pricing.
 
 Each transcription and synthesis counts separately, including provider failures.
-The host allowance defaults to 1,000 requests/day, each organization to 100, each
+Without a configured daily voice dollar budget, the host allowance defaults to 1,000 requests/day, each organization to 100, each
 conversation to 24, each preview author to 60, and each IP to 30. Counters use the
 shared database (PostgreSQL/Supabase or local SQLite); there are four concurrent
 speech requests per API process. These are request caps, not currency budgets.

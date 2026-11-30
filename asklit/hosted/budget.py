@@ -3,12 +3,16 @@ import math
 import time
 from datetime import datetime, timezone
 from fastapi import HTTPException
-from sqlalchemy import func, select, case
+from sqlalchemy import func, select, case, or_
 from .models import RateBucket, UsageEvent, DeletedOrganizationSpend
 
 
 class BillingError(HTTPException):
     code = "ai_billing_error"
+
+
+class SpeechAllowanceReached(BillingError):
+    code = "speech_allowance_reached"
 
 
 class ModelPricingMissing(BillingError):
@@ -47,34 +51,31 @@ def budget_report(db, settings):
         func.coalesce(func.sum(case((UsageEvent.estimated_cost_usd.is_(None), UsageEvent.budget_reserved_usd), else_=0)), 0),
         func.count().filter(UsageEvent.estimated_cost_usd.is_(None), UsageEvent.budget_reserved_usd.is_(None)),
     ).where(UsageEvent.created >= start.timestamp())).one()
-    return {'month': start.strftime('%Y-%m'), 'limit_usd': limit,
+    return {'daily_voice': daily_voice_report(db, settings, voice_day()), 'month': start.strftime('%Y-%m'), 'limit_usd': limit,
             'deleted_organization_spend_usd': retained.amount if retained else 0,
             'estimated_spend_usd': float(known), 'held_usd': float(held), 'legacy_unknown_calls': legacy,
             'committed_usd': used, 'remaining_usd': max(0, limit-used) if limit is not None else None,
             'note': 'Includes anonymous spending totals from deleted organizations. UTC calendar month. Includes conservative reservations for pending or unknown-cost calls; excludes hosting fees and calls outside AskLit.'}
 
 
-def reserve_budget(db, settings, model, messages):
-    if settings.monthly_ai_budget_usd is None:
+def reserve_budget(db, settings, model, messages, *, hosted_voice=False):
+    daily = hosted_voice and settings.daily_voice_budget_usd is not None
+    if settings.monthly_ai_budget_usd is None and not daily:
         return None
     rates = [model.get('budget_input_usd_per_million', model.get('input_usd_per_million')), model.get('budget_output_usd_per_million', model.get('output_usd_per_million'))]
     if messages is None or any(not isinstance(x, (int, float)) or not math.isfinite(x) or x <= 0 for x in rates):
         raise ModelPricingMissing()
-    # Text-only requests: UTF-8 bytes conservatively bound text tokens. Allow
+    # UTF-8 bytes conservatively bound text tokens. Allow
     # framing overhead, long-context/cache-write premiums and maximum output.
     # This is a conservative estimate, not a guarantee of the provider invoice.
     input_bound = 2048 + model.get("budget_extra_input_tokens", 0) + sum(len(m['content'].encode('utf-8')) + 256 for m in messages)
     output_bound = min(int(model.get('max_tokens', 1500)), 4000)
-    reservation = math.ceil((input_bound*rates[0]*2.5 + output_bound*rates[1]*1.5)*1.1) / 1_000_000
-    return reserve_amount(db, settings, reservation)
+    input_cost = input_bound * rates[0] + model.get("budget_audio_input_tokens", 0) * model.get("budget_audio_input_rate", 0)
+    reservation = math.ceil((input_cost * 2.5 + output_bound * rates[1] * 1.5) * 1.1) / 1_000_000
+    return reserve_amount(db, settings, reservation, hosted_voice=hosted_voice)
 
 
-def reserve_amount(db, settings, reservation):
-    """Hold `reservation` USD against the monthly budget; the caller must record a UsageEvent in the same transaction."""
-    if settings.monthly_ai_budget_usd is None:
-        return None
-    start = month_start()
-    key = 'monthly-ai-budget:' + start.strftime('%Y-%m')
+def lock_bucket(db, key):
     if db.bind.dialect.name == 'postgresql':
         from sqlalchemy.dialects.postgresql import insert
     else:
@@ -82,9 +83,52 @@ def reserve_amount(db, settings, reservation):
     db.execute(insert(RateBucket).values(key=key, count=0, expires=time.time()+70*86400).on_conflict_do_nothing())
     # The lock stays held until the UsageEvent reservation commits. A second
     # worker cannot inspect the balance and spend the same remainder concurrently.
-    db.scalar(select(RateBucket).where(RateBucket.key == key).with_for_update())
-    if committed_cost(db, start) + reservation > settings.monthly_ai_budget_usd:
-        raise MonthlyBudgetExceeded()
+    return db.scalar(select(RateBucket).where(RateBucket.key == key).with_for_update())
+
+
+def voice_day():
+    return datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+
+
+def voice_bucket_key(start):
+    return "daily-voice-usd:" + start.date().isoformat()
+
+
+def voice_cost(db, start, org_id=None):
+    query = select(func.coalesce(func.sum(func.coalesce(
+        UsageEvent.estimated_cost_usd, UsageEvent.budget_reserved_usd, 1.0)), 0)).where(
+        UsageEvent.created >= start.timestamp(), or_(UsageEvent.preset == "voice-pilot-hosted",
+        UsageEvent.purpose.in_(("speech-speak", "speech-transcribe"))))
+    if org_id is not None:
+        query = query.where(UsageEvent.org_id == org_id)
+    return float(db.scalar(query))
+
+
+def daily_voice_report(db, settings, start):
+    bucket = db.get(RateBucket, voice_bucket_key(start))
+    # Erased organizations retain only an anonymous count in millionths of a dollar.
+    committed = voice_cost(db, start) + (bucket.count / 1_000_000 if bucket else 0)
+    limit = settings.daily_voice_budget_usd
+    return {"day": start.date().isoformat(), "limit_usd": limit, "committed_usd": committed,
+            "remaining_usd": max(0, limit - committed) if limit is not None else None}
+
+
+def reserve_amount(db, settings, reservation, *, hosted_voice=False):
+    """Serialize USD checks and the caller's ledger insert in the same transaction."""
+    if settings.monthly_ai_budget_usd is not None:
+        start = month_start()
+        lock_bucket(db, 'monthly-ai-budget:' + start.strftime('%Y-%m'))
+        if committed_cost(db, start) + reservation > settings.monthly_ai_budget_usd:
+            raise MonthlyBudgetExceeded()
+    daily = hosted_voice and settings.daily_voice_budget_usd is not None
+    if daily:
+        start = voice_day()
+        lock_bucket(db, voice_bucket_key(start))
+        if reservation > daily_voice_report(db, settings, start)["remaining_usd"]:
+            raise SpeechAllowanceReached(429, f"The ${settings.daily_voice_budget_usd:.2f} daily hosted voice budget "
+                                         "has insufficient funds for this request. It resets at midnight UTC.")
+    if settings.monthly_ai_budget_usd is None and not daily:
+        return None
     return reservation
 
 

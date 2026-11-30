@@ -1848,6 +1848,10 @@ let accountPage = 1, approvalGeneration = 0, deleteApprovalId = null;
 function renderUsage(target, report) {
   target.replaceChildren();
   const t = report.totals;
+  const voiceBudget = report.budget?.daily_voice;
+  if (voiceBudget?.limit_usd != null) {
+    target.append(el("p", `$${voiceBudget.remaining_usd.toFixed(2)} of $${voiceBudget.limit_usd.toFixed(2)} available for hosted voice today. Resets at midnight UTC.`));
+  }
   if (report.budget?.limit_usd != null) {
     const b = report.budget;
     target.append(el("p", `$${b.committed_usd.toFixed(2)} of $${b.limit_usd.toFixed(2)} monthly AI allowance committed · $${b.remaining_usd.toFixed(2)} remaining`));

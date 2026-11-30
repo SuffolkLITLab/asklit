@@ -154,3 +154,23 @@ def test_bedrock_forwards_operator_thinking_configuration(hosted,monkeypatch):
     answer,usage=hosted[2].bedrock(MESSAGES,{'model':'test-haiku','additional_model_request_fields':{'thinking':{'type':'disabled'}}})
     assert observed['additionalModelRequestFields']=={'thinking':{'type':'disabled'}}
     assert answer=='Violet' and usage['output_tokens']==2
+
+
+def test_daily_speech_reservations_share_one_balance_without_monthly_cap(hosted):
+    from asklit.hosted.budget import SpeechAllowanceReached, daily_voice_report, voice_day
+    from asklit.hosted.speech import record_speech_event
+    settings, store, bot, _ = setup_budget(hosted, None)
+    settings.daily_voice_budget_usd = 5
+    def hold(_):
+        try:
+            with store.transaction() as db:
+                return record_speech_event(db, settings, bot.org_id, bot, "speak", 3)
+        except SpeechAllowanceReached:
+            return None
+    with ThreadPoolExecutor(max_workers=2) as workers:
+        handles = list(workers.map(hold, range(2)))
+    assert sum(h is not None for h in handles) == 1
+    with store.transaction() as db:
+        assert daily_voice_report(db, settings, voice_day())["remaining_usd"] == 2
+        db.get(UsageEvent, next(h for h in handles if h)).estimated_cost_usd = .05
+    assert hold(None)

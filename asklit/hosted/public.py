@@ -402,6 +402,8 @@ def public_router(settings, store, runtime):
                         turn.status = "failed"
                     if conv and conv.active_request == body.request_id:
                         conv.busy_until = 0
+                        if getattr(exc, "code", None) == "speech_allowance_reached":
+                            conv.turns -= 1  # The denied voice request can continue as browser text.
                 from .budget import BillingError
                 if isinstance(exc, BillingError) or (body.voice and isinstance(exc, HTTPException)):
                     raise exc

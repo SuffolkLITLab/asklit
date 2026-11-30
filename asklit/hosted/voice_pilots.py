@@ -379,15 +379,17 @@ def answer(settings, selection, messages, persona, recording=None):
     else:
         provider = gemini_turn
         rates = (0.75, 3, 4.5, 12)
-    price = {"model": model, "max_tokens": MAX_TOKENS, "budget_input_usd_per_million": max(rates[:2]) if model == NOVA_ID else rates[0],
+    price = {"model": model, "max_tokens": MAX_TOKENS, "budget_input_usd_per_million": rates[0],
              "budget_output_usd_per_million": max(rates[2:])}
     if recording:
         if recording.needs_lookup and model in (GEMINI, OPENAI):
             messages[0]["content"] += "\nBefore answering, call lookup_question with the participant's spoken question. Ground the answer in its references."
         if recording.needs_lookup or model == OPENAI:
             price["max_tokens"] = 2 * MAX_TOKENS
-        price["budget_extra_input_tokens"] = 4000 + (32000 if recording.needs_lookup else 0)
-        price["budget_input_usd_per_million"] = max(rates[:2])
+        # Microphone audio and retrieved text are billed at different rates.
+        price["budget_audio_input_tokens"] = 4000
+        price["budget_audio_input_rate"] = rates[1]
+        price["budget_extra_input_tokens"] = 32000 if recording.needs_lookup else 0
     handle = begin_call(settings, "voice-pilot-" + billing.source, price, messages, voice_selection=selection)
     started = time.monotonic()
     try:

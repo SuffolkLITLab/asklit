@@ -67,6 +67,7 @@ def test_voice_billing_permissions_and_secrets(hosted):
 def test_external_voice_turn_bills_selected_account(hosted, monkeypatch, source):
     settings, store, _, client, user, calls = hosted
     settings.monthly_ai_budget_usd = 0.000001
+    settings.daily_voice_budget_usd = 0.000001
     settings.gemini_api_key = "hosted-key"
     user("owner").put("/api/voice-keys/school/google", json={"api_key": "school-key"})
     user("alice").put("/api/voice-keys/me/google", json={"api_key": "personal-key"})
@@ -549,12 +550,19 @@ def test_live_microphone_rejects_unauthorized_and_changed_voice(hosted):
         assert db.scalars(select(UsageEvent)).first() is None
 
 
-def test_live_quota_handoff_leaves_conversation_available_for_text(hosted):
+@pytest.mark.parametrize("dollar_budget", [False, True])
+def test_live_quota_handoff_leaves_conversation_available_for_text(hosted, dollar_budget):
     settings, store, _, client, _, _ = hosted
     bot = save(hosted, new_bot(hosted), voice_model=pilots.NOVA)
     publish(hosted, bot)
     path, headers = conversation(hosted, bot)
-    settings.speech_daily_calls = 0
+    from asklit.hosted.models import Conversation
+    if dollar_budget:
+        settings.daily_voice_budget_usd = 0.000001
+    else:
+        settings.speech_daily_calls = 0
+    with store.transaction() as db:
+        db.get(Conversation, path.split("/")[-1]).turns = 11
     with client.websocket_connect(path + "/messages/live", headers={"origin": "http://testserver"}) as ws:
         ws.send_json({"token": headers["Authorization"].split()[1], "body": {"request_id": "capped"}})
         ws.send_bytes(bytes(1024))

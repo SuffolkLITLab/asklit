@@ -392,3 +392,30 @@ def test_preview_policy_lists_the_providers_an_author_can_pick(hosted):
     assert providers == {"listen": ["aws"], "speak": ["aws"]}  # no OpenAI key configured
     hosted[0].speech_api_key, hosted[0].speech_tts_model, hosted[0].speech_stt_model = "k", "m", "m"
     assert hosted[3].get(f"/api/bots/{bot['id']}/voice").json()["providers"] == {"listen": ["openai", "aws"], "speak": ["openai", "aws"]}
+
+
+def test_daily_voice_dollars_across_requests_and_midnight(hosted, monkeypatch):
+    from asklit.hosted.models import UsageEvent
+    from asklit.hosted.budget import daily_voice_report, voice_day
+    settings, store = hosted[:2]
+    bot, conv, headers = setup(hosted, paid=True, limit=1000)
+    settings.daily_voice_budget_usd = 5
+    settings.speech_daily_calls = 1  # Replaced by the USD ceiling.
+    monkeypatch.setattr("asklit.hosted.speech.provider_request", lambda *a: {"text": "Hello"})
+    with store.transaction() as db:
+        org = db.get(Organization, "school")
+        # Include an earlier hosted voice model call from this UTC day.
+        event = UsageEvent(org_id=org.id, bot_id=bot["id"], owner_id="alice", purpose="public_chat",
+                           preset="voice-pilot-hosted", model="test", estimated_cost_usd=4.995)
+        db.add(event)
+        db.flush()
+        first_id = event.id
+    for _ in range(31):
+        assert transcribe(hosted, conv, headers).status_code == 200
+    with store.transaction() as db:
+        assert daily_voice_report(db, settings, voice_day())["remaining_usd"] == pytest.approx(0.0019)
+        db.get(UsageEvent, first_id).estimated_cost_usd = 5
+    assert transcribe(hosted, conv, headers).json()["code"] == "speech_allowance_reached"
+    with store.transaction() as db:
+        db.get(UsageEvent, first_id).created = voice_day().timestamp()-1
+    assert transcribe(hosted, conv, headers).status_code == 200

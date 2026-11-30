@@ -132,7 +132,8 @@ def meter(store, bot, purpose):
 def begin_call(settings, preset, model, messages=None, *, voice_selection=None):
     context=_usage_context.get()
     if context is None:
-        if settings.approval_required or settings.monthly_ai_budget_usd is not None:raise RuntimeError('Model call requires a usage context.')
+        if settings.approval_required or settings.monthly_ai_budget_usd is not None or (voice_selection and settings.daily_voice_budget_usd is not None):
+            raise RuntimeError('Model call requires a usage context.')
         return None
     store,org_id,bot_id,purpose=context
     with store.transaction() as db:
@@ -152,7 +153,7 @@ def begin_call(settings, preset, model, messages=None, *, voice_selection=None):
             if bot.archived or voice_pilots.selected(config, org, settings, owner, bot) != voice_selection:
                 raise HTTPException(403, "Voice settings changed. Try again.")
             external = voice_selection[1].source != "hosted"
-        reservation = 0.0 if external else reserve_budget(db, settings, model, messages)
+        reservation = 0.0 if external else reserve_budget(db, settings, model, messages, hosted_voice=voice_selection is not None)
         event=UsageEvent(budget_reserved_usd=reservation,estimated_cost_usd=0.0 if external else None,org_id=org_id,bot_id=bot_id,owner_id=bot.owner_id,purpose=purpose,preset=preset,model=model['model'],
                          input_rate=model.get('input_usd_per_million'),output_rate=model.get('output_usd_per_million'))
         db.add(event);db.flush();event_id=event.id

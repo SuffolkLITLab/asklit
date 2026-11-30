@@ -69,6 +69,7 @@ async def nova_turn(settings, model, messages, persona, key):
         heartbeat = asyncio.create_task(keep_audio_open())
         _, output = await stream.await_output()
         final_text = set()
+        audio_finished = transcript_finished = False
         while True:
             part = await output.receive()
             if not isinstance(part, InvokeModelWithBidirectionalStreamOutputChunk):
@@ -86,7 +87,14 @@ async def nova_turn(settings, model, messages, persona, key):
                 inp, out = counts["input"], counts["output"]
                 reply.usage = measured(NOVA_RATES[region], inp.get("textTokens"), inp.get("speechTokens"),
                                        out.get("textTokens"), out.get("speechTokens"))
-            if "completionEnd" in event and reply.pcm and reply.transcript:
+            # A live session can stay open for another user turn after both outputs end.
+            end = event.get("contentEnd", {})
+            if end.get("stopReason") == "END_TURN":
+                if end.get("type") == "AUDIO":
+                    audio_finished = True
+                elif end.get("contentId") in final_text:
+                    transcript_finished = True
+            if ("completionEnd" in event or (audio_finished and transcript_finished)) and reply.pcm and reply.transcript:
                 return reply.result()
     finally:
         if heartbeat:

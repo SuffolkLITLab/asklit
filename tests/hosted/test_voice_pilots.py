@@ -165,7 +165,12 @@ def test_gemini_wire_model_and_turn_completion(hosted, monkeypatch, extended):
     assert base64.b64decode(result["voice_audio"]).startswith(b"RIFF")
 
 
-def test_nova_byok_protocol_sends_history_and_uses_final_transcript(hosted, monkeypatch):
+@pytest.mark.parametrize("ending", [
+    [{"completionEnd": {"stopReason": "END_TURN"}}],
+    [{"contentEnd": {"contentId": "audio", "type": "AUDIO", "stopReason": "END_TURN"}},
+     {"contentEnd": {"contentId": "said", "type": "TEXT", "stopReason": "END_TURN"}}],
+])
+def test_nova_byok_protocol_sends_history_and_uses_final_transcript(hosted, monkeypatch, ending):
     from aws_sdk_bedrock_runtime import client
     from aws_sdk_bedrock_runtime.models import BidirectionalOutputPayloadPart, InvokeModelWithBidirectionalStreamOutputChunk
     from asklit.hosted.nova_voice import nova_turn
@@ -181,7 +186,7 @@ def test_nova_byok_protocol_sends_history_and_uses_final_transcript(hosted, monk
         {"textOutput": {"contentId": "said", "content": "Hello"}},
         {"usageEvent": {"details": {"total": {"input": {"speechTokens": 2, "textTokens": 8},
                                              "output": {"speechTokens": 3, "textTokens": 1}}}}},
-        {"completionEnd": {"stopReason": "END_TURN"}},
+        *ending,
     ])
 
     class Stream:

@@ -849,7 +849,7 @@ async function submitPreview(e, audio, live) {
     if (!live || dirty) await save();
     const question = audio || live ? "" : $("question").value;
     const userMessage = appendMessage("user", audio || live ? "Voice message" : question);
-    const pending = appendMessage("assistant", "Thinking…");
+    const pending = previewVoice.isActive() ? null : appendMessage("assistant", "Thinking…");
     let result;
     try {
       const body = {
@@ -867,7 +867,7 @@ async function submitPreview(e, audio, live) {
       if (error.name === "AbortError") return;
       throw error;
     } finally {
-      pending.remove();
+      pending?.remove();
     }
     appendMessage("assistant", result.answer, result.sources);
     if (audio || live) userMessage.textContent = result.voice_question;

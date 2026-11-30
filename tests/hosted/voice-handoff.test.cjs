@@ -4,6 +4,7 @@ const { createVoiceController } = require('../../asklit/hosted/static/voice.js')
 
 function microphone(t) {
   let port, clock = 0, captures = 0, releases = 0, turns = 0, checks = 0, authorize;
+  const states = [];
   const track = { stop: () => releases++ };
   const graphNode = () => ({ connect() {}, disconnect() {} });
   const policy = { voice_model: 'amazon-nova-2.5-sonic' };
@@ -22,7 +23,7 @@ function microphone(t) {
         createMediaStreamSource = graphNode;
         createBufferSource = () => ({ ...graphNode(), start() {} });
         createBuffer(_, size, rate) {
-          return { duration: size / rate, getChannelData: () => new Float32Array(size) };
+          return { sampleRate: rate, duration: size / rate, getChannelData: () => new Float32Array(size) };
         }
       },
       AudioWorkletNode: class {
@@ -34,11 +35,12 @@ function microphone(t) {
       return new Promise(resolve => { authorize = () => resolve(policy); });
     },
     onLive() { turns++; },
+    onState({ stage }) { states.push(stage); },
     onError: message => assert.fail(message),
   });
   t.after(voice.stop);
   return {
-    voice,
+    voice, states,
     start: () => voice.start({ mode: 'voice-to-voice', loop: true }),
     frame(level = 0) {
       const samples = new Float32Array(2048).fill(level);
@@ -51,7 +53,9 @@ function microphone(t) {
       pcm.fill(10000, 0, 1920);
       voice.streamPlayback()(new Uint8Array(pcm.buffer));
     },
+    async policyPending() { await new Promise(resolve => setTimeout(resolve, 5)); },
     async rearm() {
+      if (!authorize) await this.policyPending();
       authorize();
       await new Promise(resolve => setImmediate(resolve));
     },
@@ -71,6 +75,7 @@ test('Nova retains a short follow-up through trailing silence, a late transcript
   for (let i = 0; i < 12; i++) mic.frame();
   await mic.voice.reply('First answer');
   assert.deepEqual(mic.counts(), [1, 0, 1]);
+  assert.deepEqual(mic.states.slice(-3), ['Listening…', 'Thinking…', 'Responding…']);
   await mic.rearm();
   assert.deepEqual(mic.counts(), [1, 0, 2]);
   mic.voice.stop();
@@ -102,6 +107,7 @@ test('Stop discards buffered speech while the next policy check is pending', asy
   mic.play();
   for (let i = 0; i < 5; i++) mic.frame(0.2);
   await mic.voice.reply('Done');
+  await mic.policyPending();
   mic.voice.stop();
   await mic.rearm();
   assert.deepEqual(mic.counts(), [1, 1, 1]);

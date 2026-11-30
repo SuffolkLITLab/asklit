@@ -31,6 +31,7 @@ type Props = {
   onLive: (turn: MicrophoneTurn) => Promise<void>;
   onTranscript: (text: string, auto: boolean) => Promise<void>;
   onError: (message: string) => void;
+  onStage: (stage: string) => void;
 };
 
 const AskLitVoiceControls = forwardRef<VoiceHandle, Props>(
@@ -40,7 +41,7 @@ const AskLitVoiceControls = forwardRef<VoiceHandle, Props>(
     const controller = useRef<ReturnType<typeof createVoiceController> | null>(
       null
     );
-    const [state, setState] = useState({ active: false, stage: '' });
+    const [state, setState] = useState({ active: false, canFinish: false });
     const live = !!props.policy.voice_model;
     const mode = live ? 'voice-to-voice' : props.policy.listen_mode || 'browser';
     const [loop, setLoop] = useState(false);
@@ -60,8 +61,11 @@ const AskLitVoiceControls = forwardRef<VoiceHandle, Props>(
         onError: (message: string) => {
           if (mounted) latest.current.onError(message);
         },
-        onState: (next: { active: boolean; stage: string }) => {
-          if (mounted) setState(next);
+        onState: (next: { active: boolean; stage: string; canFinish: boolean }) => {
+          if (mounted) {
+            setState(next);
+            latest.current.onStage(next.stage);
+          }
         },
       });
       controller.current = voice;
@@ -160,7 +164,7 @@ const AskLitVoiceControls = forwardRef<VoiceHandle, Props>(
           </button>
           {state.active &&
             (mode === 'service' || live) &&
-            state.stage === 'Listening…' && (
+            state.canFinish && (
               <button
                 type="button"
                 className="btn btn-link"
@@ -169,9 +173,9 @@ const AskLitVoiceControls = forwardRef<VoiceHandle, Props>(
                 Finish recording
               </button>
             )}
-          <span role="status" className="small text-muted">
-            {props.policy.voice_unavailable ? "Voice unavailable. You can type your question." : state.stage}
-          </span>
+          {props.policy.voice_unavailable && <span role="status" className="small text-muted">
+            Voice unavailable. You can type your question.
+          </span>}
         </div>
         <details className="mt-2">
           <summary>Voice options</summary>

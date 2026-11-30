@@ -19,8 +19,11 @@ function mountVoicePanel(prefix, options) {
       active = state.active;
       node("label").textContent = active ? "Stop voice" : "Start voice";
       node("toggle").disabled = (busy || unavailable) && !active;
-      node("status").textContent = state.stage;
-      node("finish").hidden = !(active && (live() || policy.listen_mode === "service") && state.stage === "Listening…");
+      if (node("status").textContent !== state.stage) {
+        node("activity").dataset.phase = state.stage.replace("…", "").toLowerCase();
+        node("status").textContent = state.stage;
+      }
+      node("finish").hidden = !(active && (live() || policy.listen_mode === "service") && state.canFinish);
       node("play").disabled = busy || active || !answer;
     },
   });

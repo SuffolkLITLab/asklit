@@ -2,10 +2,15 @@
 import asyncio
 import base64
 import json
-from uuid import uuid4
 from contextlib import suppress
+from uuid import uuid4
+
+from fastapi import HTTPException
 
 from .voice_pilots import MAX_TOKENS, NOVA_RATES, SEARCH, SpokenReply, measured
+
+
+FIRST_AUDIO_TIMEOUT = 15
 
 
 async def nova_turn(settings, model, messages, persona, key, recording=None):
@@ -65,14 +70,23 @@ async def _nova_session(settings, model, messages, persona, key, recording, tran
         await send("textInput", {**block, "content": message["content"]})
         await send("contentEnd", block)
 
-    async def keep_audio_open():
+    silence = base64.b64encode(bytes(1024)).decode("ascii")  # 32 ms at 16 kHz
+
+    async def keep_audio_open(first_reply):
         # Cross-modal interactive text requires a continuously clocked audio stream.
         if recording and recording.microphone is not None and not recording.pcm:
+            # An immediate follow-up can start with a voiced sample. Give the
+            # new recognizer a quiet lead-in without delaying the microphone.
+            for _ in range(8):
+                await send("audioInput", {**microphone, "content": silence})
             async for data in recording.microphone.blocks():
                 recording.pcm.extend(data)
                 await send("audioInput", {**microphone, "content": base64.b64encode(data).decode()})
+            if not reply.pcm:
+                first_reply.reschedule(asyncio.get_running_loop().time() + FIRST_AUDIO_TIMEOUT)
             # An explicit Finish can arrive without trailing silence for turn detection.
-            await send("audioInput", {**microphone, "content": base64.b64encode(bytes(32000)).decode()})
+            for _ in range(63):
+                await send("audioInput", {**microphone, "content": silence})
         elif recording:
             for pos in range(0, len(recording.pcm), 1024):
                 chunk = base64.b64encode(recording.pcm[pos:pos + 1024]).decode()
@@ -80,29 +94,16 @@ async def _nova_session(settings, model, messages, persona, key, recording, tran
                 # The browser has already captured these samples. Send the backlog
                 # immediately; only the ongoing silence needs a real-time clock.
                 await asyncio.sleep(0)
-        silence = base64.b64encode(bytes(1024)).decode("ascii")
+            if recording.microphone is not None and not reply.pcm:
+                first_reply.reschedule(asyncio.get_running_loop().time() + FIRST_AUDIO_TIMEOUT)
         while True:
             await send("audioInput", {**microphone, "content": silence})
             await asyncio.sleep(0.032)
 
     reply = SpokenReply()
     heartbeat = None
-    try:
-        session = {"inferenceConfiguration": {"maxTokens": 64 if transcript_only else MAX_TOKENS, "temperature": 0.7, "topP": 0.9}}
-        if recording and recording.microphone is not None:
-            session["turnDetectionConfiguration"] = {"endpointingSensitivity": "HIGH"}
-        await send("sessionStart", session)
-        prompt_config = {**prompt, "textOutputConfiguration": {"mediaType": "text/plain"},
-                   "audioOutputConfiguration": {**pcm, "sampleRateHertz": 24000,
-                                                "voiceId": "tiffany" if persona == "feminine" else "matthew"}}
-        await send("promptStart", prompt_config)
-        for message in messages[:-1]:
-            await text_block(message, False)
-        await send("contentStart", {**microphone, "type": "AUDIO", "role": "USER", "interactive": True,
-                                    "audioInputConfiguration": {**pcm, "sampleRateHertz": 16000}})
-        if not recording:
-            await text_block(messages[-1], True)
-        heartbeat = asyncio.create_task(keep_audio_open())
+
+    async def receive_reply(first_reply):
         _, output = await stream.await_output()
         final_text = set()
         user_text = set()
@@ -125,6 +126,8 @@ async def _nova_session(settings, model, messages, persona, key, recording, tran
                     final_text.add(start["contentId"])
             if "audioOutput" in event:
                 chunk = event["audioOutput"]["content"]
+                if not reply.pcm:
+                    first_reply.reschedule(None)
                 reply.audio(chunk)
                 if recording and not transcript_only:
                     recording.stream_audio(chunk)
@@ -139,6 +142,9 @@ async def _nova_session(settings, model, messages, persona, key, recording, tran
             # A live session can stay open for another user turn after both outputs end.
             end = event.get("contentEnd", {})
             if end.get("stopReason") == "END_TURN" and end.get("type") == "AUDIO":
+                if (not audio_finished and reply.pcm and not transcript_only and recording
+                        and getattr(recording.microphone, "audio_end_events", False)):
+                    recording.stream_audio(None)
                 audio_finished = True
             if end.get("contentId") in final_text:
                 completed_transcripts.add(end["contentId"])
@@ -152,6 +158,31 @@ async def _nova_session(settings, model, messages, persona, key, recording, tran
                     return reply.usage
                 if reply.pcm and reply.transcript:
                     return reply.result()
+
+    try:
+        session = {"inferenceConfiguration": {"maxTokens": 64 if transcript_only else MAX_TOKENS, "temperature": 0.7, "topP": 0.9}}
+        if recording and recording.microphone is not None:
+            session["turnDetectionConfiguration"] = {"endpointingSensitivity": "HIGH"}
+        await send("sessionStart", session)
+        prompt_config = {**prompt, "textOutputConfiguration": {"mediaType": "text/plain"},
+                   "audioOutputConfiguration": {**pcm, "sampleRateHertz": 24000,
+                                                "voiceId": "tiffany" if persona == "feminine" else "matthew"}}
+        await send("promptStart", prompt_config)
+        for message in messages[:-1]:
+            await text_block(message, False)
+        await send("contentStart", {**microphone, "type": "AUDIO", "role": "USER", "interactive": True,
+                                    "audioInputConfiguration": {**pcm, "sampleRateHertz": 16000}})
+        if not recording:
+            await text_block(messages[-1], True)
+        first_reply = asyncio.timeout(None)
+        try:
+            async with first_reply:
+                heartbeat = asyncio.create_task(keep_audio_open(first_reply))
+                return await receive_reply(first_reply)
+        except TimeoutError:
+            if not first_reply.expired():
+                raise
+            raise HTTPException(504, "Nova did not start a reply in time. Start voice again to repeat your last message.") from None
     finally:
         if heartbeat:
             heartbeat.cancel()

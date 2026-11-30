@@ -298,7 +298,7 @@ async function sendMessage(event, audio, live) {
       retry?.message === question && retry.voice_input === audio
         ? retry
         : { message: question, request_id: crypto.randomUUID(), voice: !!audio, voice_input: audio };
-    pending = append("assistant", "Thinking…");
+    if (!chatVoice.isActive()) pending = append("assistant", "Thinking…");
     const path = `/api/public/conversations/${session.id}/messages`;
     const result = live ? await live.request(path, retry, {token: session.token}) : await request(
       path,
@@ -306,7 +306,7 @@ async function sendMessage(event, audio, live) {
       retry,
       session.token, false, false, audio ? chatVoice.streamPlayback() : null,
     );
-    pending.remove();
+    pending?.remove();
     pending = null;
     append("user", result.voice_question || question);
     append("assistant", result.answer, result.sources);

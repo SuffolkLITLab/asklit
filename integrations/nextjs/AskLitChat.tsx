@@ -3,6 +3,7 @@
 import { FormEvent, useEffect, useRef, useState } from 'react';
 import { readVoiceStream } from './asklitVoice';
 import AskLitInstructorNotes from './AskLitInstructorNotes';
+import './voice-status.css';
 import AskLitVoiceControls, { type VoiceHandle, type MicrophoneTurn } from './AskLitVoiceControls';
 
 type Source = { filename: string; page: number; content: string };
@@ -59,6 +60,7 @@ export default function AskLitChat({
   const [question, setQuestion] = useState('');
   const voice = useRef<VoiceHandle | null>(null);
   const lastVoiceAnswer = useRef<{ text: string; id: string; audio?: string }>({ text: '', id: '' });
+  const [voiceStage, setVoiceStage] = useState('');
   const [voiceAnswer, setVoiceAnswer] = useState('');
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const fileInput = useRef<HTMLInputElement | null>(null);
@@ -87,6 +89,7 @@ export default function AskLitChat({
     setMessages([]);
     setAttachments([]);
     setMetadata(null);
+    setVoiceStage('');
     setError('');
     if (!base || !/^[a-f0-9]{32}$/.test(botId)) {
       setError('This assistant is not configured.');
@@ -689,6 +692,10 @@ export default function AskLitChat({
               </div>
             ))}
           </div>
+          <div className="voice-activity" data-phase={voiceStage.replace('…', '').toLowerCase()} role="status" aria-atomic="true">
+            <span className="voice-signal" aria-hidden="true"><i /><i /><i /></span>
+            <span>{voiceStage}</span>
+          </div>
           {!messages.length && (
             <div className="d-flex gap-2 flex-wrap mb-3">
               {metadata.profiles
@@ -834,7 +841,7 @@ export default function AskLitChat({
                 Clear conversation
               </button>
             </div>
-            {busy && (
+            {busy && !voiceStage && (
               <p role="status" className="mt-2">
                 Working…
               </p>
@@ -853,6 +860,7 @@ export default function AskLitChat({
                 .text
             }
             synthesize={async () => (await speechRequest('speech')) as Blob}
+            onStage={setVoiceStage}
             onError={setError}
             onLive={turn => send({ preventDefault() {} } as FormEvent, "", undefined, turn)}
             onAudio={recording => send({ preventDefault() {} } as FormEvent, "", recording)}

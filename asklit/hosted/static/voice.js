@@ -75,7 +75,7 @@
     return buffer;
   }
 
-  async function readVoiceStream(response, play) {
+  async function readVoiceStream(response, play, onAudioEnd) {
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
     let pending = '', size = 0;
@@ -91,6 +91,10 @@
           pending = pending.slice(end + 1);
           if (event.detail) {
             throw Object.assign(new Error(event.detail), { status: event.status, code: event.code });
+          }
+          if (event.audio_end) {
+            onAudioEnd?.();
+            continue;
           }
           if (event.result) {
             if (size) {
@@ -120,7 +124,7 @@
 
   // One socket per spoken turn. Buffer only the microphone frames captured
   // while the authenticated chat request and socket handshake are opening.
-  function liveMicrophone(play) {
+  function liveMicrophone(play, onAudioEnd) {
     let socket, ended = false, stopped = false;
     const pending = [];
     function send(frame) {
@@ -146,7 +150,7 @@
             const encoder = new TextEncoder();
             socket.onopen = () => {
               if (stopped) return socket.close();
-              socket.send(JSON.stringify({ body, ...credentials }));
+              socket.send(JSON.stringify({ body, ...credentials, audio_end_events: true }));
               for (const frame of pending) socket.send(frame);
               pending.length = 0;
             };
@@ -156,7 +160,7 @@
           cancel() { socket.onmessage = socket.onclose = null; socket.close(); },
         });
         try {
-          return await readVoiceStream(new Response(input), play);
+          return await readVoiceStream(new Response(input), play, onAudioEnd);
         } catch (error) {
           if (stopped) throw new DOMException('Voice stopped.', 'AbortError');
           throw error;
@@ -191,9 +195,18 @@
       return bytes => {
         if (!active || epoch !== version || !playbackContext || !bytes.length) return;
         const ctx = playbackContext;
-        const buffer = ctx.createBuffer(1, bytes.length / 2, 24000);
-        const samples = buffer.getChannelData(0), view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-        for (let i = 0; i < samples.length; i++) samples[i] = view.getInt16(i * 2, true) / 32768;
+        const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+        let offset = 0;
+        if (!lastSource) {
+          // Skip digital silence at the head of a reply. Keep a short lead-in
+          // for the onset of the first word, including quiet consonants.
+          while (offset < bytes.length && Math.abs(view.getInt16(offset, true)) < 16) offset += 2;
+          if (offset === bytes.length) return;
+          offset = Math.max(0, offset - 480);
+        }
+        const buffer = ctx.createBuffer(1, (bytes.length - offset) / 2, 24000);
+        const samples = buffer.getChannelData(0);
+        for (let i = 0; i < samples.length; i++) samples[i] = view.getInt16(offset + i * 2, true) / 32768;
         const source = ctx.createBufferSource();
         source.buffer = buffer;
         source.connect(ctx.destination);
@@ -204,19 +217,20 @@
           let i = samples.length - 1;
           while (i >= 0 && Math.abs(samples[i]) < 0.003) i--;
           if (i >= 0) {
+            handoff.ended = false;
             handoff.after = start + (i + 1) / buffer.sampleRate;
             handoff.frames.length = 0;
           }
         }
         source.start(start);
         scheduledUntil = start + buffer.duration;
-        if (!lastSource) state('Speaking…');
+        if (!lastSource) state('Responding…');
         lastSource = source;
       };
     }
     function state(next) {
       stage = next;
-      options.onState?.({ active, stage });
+      options.onState?.({ active, stage, canFinish: stage === 'Listening…' && !!finishRecording });
     }
     function releaseCapture() {
       clearTimeout(listenTimer);
@@ -248,7 +262,7 @@
       scheduledUntil = 0;
       env.speechSynthesis?.cancel();
       if (player) {
-        player.onended = player.onerror = null;
+        player.onplaying = player.onended = player.onerror = null;
         player.pause();
         player.src = '';
         player = null;
@@ -429,6 +443,7 @@
       const { ctx } = recorder;
       const samples = samplesAfter(event, ctx, handoff.after);
       if (!samples.length) return;
+      if (handoff.ended && stage === 'Responding…') state('Listening…');
       handoff.frames.push(samples);
       // The browser holds at most one recording locally during the handoff.
       if (handoff.frames.length > Math.ceil(30 * ctx.sampleRate / 2048)) handoff.frames.shift();
@@ -472,6 +487,16 @@
           if (version !== epoch || !active) return;
           if (!finishing) void finish();
           streamPlayback()?.(bytes);
+        }, () => {
+          if (version === epoch && handoff && turn === liveTurn) {
+            handoff.ended = true;
+            // Overlap the next permission check with the tail of playback and
+            // the final transcript. A rejection is handled before sending audio.
+            handoff.policy = check(version, 'listen').catch(error => {
+              if (version === epoch) fail(error);
+              return false;
+            });
+          }
         });
         for (const frame of preroll) writePcm(frame);
         preroll.length = 0;
@@ -552,7 +577,7 @@
     async function listen(version) {
       if (version !== epoch || !active) return;
       try {
-        if (!(await check(version, 'listen'))) return;
+        if (!(await (handoff?.policy || check(version, 'listen'))) || version !== epoch || !active) return;
         releasePlayback();
         if (config.mode === 'voice-to-voice' || config.listenMode === 'service') await serviceListen(version);
         else browserListen(version);
@@ -587,7 +612,11 @@
         else stop();
       }
       if (lastSource && playbackContext) {
-        if (playbackContext.currentTime >= scheduledUntil) complete();
+        if (handoff && Number.isFinite(handoff.after)) {
+          // The authenticated result has arrived. Re-arm at the last audible
+          // sample, including when the final PCM block ends in silence.
+          playbackTimer = setTimeout(complete, Math.max(0, handoff.after - playbackContext.currentTime) * 1000);
+        } else if (playbackContext.currentTime >= scheduledUntil) complete();
         else lastSource.onended = complete;
         return;
       }
@@ -597,7 +626,7 @@
         return fail(
           'This reply is too long to read aloud. Read it in the conversation.'
         );
-      state('Speaking…');
+      state('Thinking…');
       try {
         if (!recordedAudio && !(await check(version, 'speak'))) return;
         playbackTimer = setTimeout(
@@ -614,6 +643,7 @@
           audioUrl = env.URL.createObjectURL(blob);
           const audio = new env.Audio(audioUrl);
           player = audio;
+          audio.onplaying = () => { if (version === epoch) state('Responding…'); };
           audio.onended = complete;
           audio.onerror = () => {
             if (version === epoch)
@@ -637,6 +667,7 @@
               utterance.lang,
               config.persona
             );
+            utterance.onstart = () => { if (version === epoch) state('Responding…'); };
             utterance.onend = next;
             utterance.onerror = () => {
               if (version === epoch) fail('Read-aloud stopped. Try again.');

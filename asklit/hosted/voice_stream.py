@@ -21,6 +21,9 @@ def voice_response(request, selection, finish, check_access):
 
         def audio(data):
             nonlocal last_check
+            if data is None:
+                loop.call_soon_threadsafe(queue.put_nowait, {"audio_end": True})
+                return
             now = time.monotonic()
             if last_check is None or now - last_check >= 0.5:
                 check_access()
@@ -47,7 +50,7 @@ def voice_response(request, selection, finish, check_access):
             while True:
                 event = await queue.get()
                 yield json.dumps(event, separators=(",", ":")) + "\n"
-                if "audio" not in event:
+                if "result" in event or "status" in event:
                     break
 
     return StreamingResponse(frames(), media_type=MEDIA_TYPE, headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})

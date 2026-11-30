@@ -279,6 +279,46 @@ def test_nova_byok_protocol_sends_history_and_uses_final_transcript(hosted, monk
     assert list(sent[-1]) == ["sessionEnd"]
 
 
+def test_nova_times_out_after_finished_microphone_without_first_audio(hosted, monkeypatch):
+    from aws_sdk_bedrock_runtime import client
+    from fastapi import HTTPException
+    from asklit.hosted import nova_voice
+
+    class Microphone:
+        async def blocks(self):
+            # An active speaker can take longer than the initial-reply deadline.
+            await asyncio.sleep(0.04)
+            yield bytes([1, 2]) * 1024
+
+    sent = []
+    class Stream:
+        @property
+        def input_stream(self): return self
+        async def send(self, chunk): sent.append(json.loads(chunk.value.bytes_)["event"])
+        async def await_output(self): return None, self
+        async def receive(self): await asyncio.Event().wait()
+        async def close(self): pass
+
+    class Client:
+        def __init__(self, config): pass
+        async def invoke_model_with_bidirectional_stream(self, body): return Stream()
+
+    monkeypatch.setattr(client, "BedrockRuntimeClient", Client)
+    monkeypatch.setattr(nova_voice, "FIRST_AUDIO_TIMEOUT", 0.02)
+    recording = pilots.VoiceRecording(Microphone(), None, False)
+    keys = {"access_key_id": "test", "secret_access_key": "test", "region": "us-east-1"}
+    messages = [{"role": "system", "content": "Listen"}, {"role": "user", "content": ""}]
+    with pytest.raises(HTTPException) as error:
+        asyncio.run(nova_voice.nova_turn(hosted[0], pilots.NOVA_ID, messages, "neutral", keys, recording))
+    assert error.value.status_code == 504
+    assert recording.pcm == bytes([1, 2]) * 1024
+    frames = [base64.b64decode(e["audioInput"]["content"]) for e in sent if "audioInput" in e]
+    first_speech = frames.index(recording.pcm)
+    assert first_speech > 0 and all(not any(frame) for frame in frames[:first_speech])
+    assert sum(map(len, frames[first_speech + 1:])) >= 64000
+    assert list(sent[-1]) == ["sessionEnd"]
+
+
 def test_provider_error_does_not_switch_to_hosted_or_retry(hosted, monkeypatch):
     settings, store, _, _, user, _ = hosted
     settings.openai_realtime_key = "operator"
@@ -435,8 +475,8 @@ def test_gemini_tool_turn_completion_precedes_grounded_audio(hosted, monkeypatch
     assert result["answer"] == "Go upstairs." and played == ["AAA=", "AAA="]
 
 
-@pytest.mark.parametrize("stop", [False, True])
-def test_nova_live_microphone_streams_before_end_and_releases_turn_on_stop(hosted, monkeypatch, stop):
+@pytest.mark.parametrize("stop,audio_end_events", [(False, False), (False, True), (True, False)])
+def test_nova_live_microphone_streams_before_end_and_releases_turn_on_stop(hosted, monkeypatch, stop, audio_end_events):
     from threading import Event
     from asklit.hosted import nova_voice
     from asklit.hosted.models import Conversation, Turn
@@ -455,13 +495,16 @@ def test_nova_live_microphone_streams_before_end_and_releases_turn_on_stop(hoste
             assert data == bytes(2048)
             recording.question = "First step?"
             recording.stream_audio("AAA=")
+            if recording.microphone.audio_end_events:
+                recording.stream_audio(None)
             return {"answer": "Go upstairs.", "voice_audio": "unused", "usage": {
                 "input_tokens": 9, "output_tokens": 7, "cost": 0.001}}
         finally:
             closed.set()
     monkeypatch.setattr(nova_voice, "nova_turn", provider)
     with client.websocket_connect(path + "/messages/live", headers={"origin": "http://testserver"}) as ws:
-        ws.send_json({"token": headers["Authorization"].split()[1], "body": {"request_id": "live"}})
+        ws.send_json({"token": headers["Authorization"].split()[1], "body": {"request_id": "live"},
+                      "audio_end_events": audio_end_events})
         ws.send_bytes(bytes(1024))
         assert received.wait(4)
         if stop:
@@ -470,6 +513,8 @@ def test_nova_live_microphone_streams_before_end_and_releases_turn_on_stop(hoste
             ws.send_bytes(bytes(1024))
             ws.send_text("end")
             assert ws.receive_json() == {"audio": "AAA="}
+            if audio_end_events:
+                assert ws.receive_json() == {"audio_end": True}
             assert ws.receive_json()["result"]["answer"] == "Go upstairs."
     assert closed.wait(4)
     with store.transaction() as db:

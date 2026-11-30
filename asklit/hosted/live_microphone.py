@@ -18,6 +18,7 @@ class LiveMicrophone:
         self.queue = asyncio.Queue()
         self.stopped = concurrent.futures.Future()
         self.check_access = None
+        self.audio_end_events = False
         self.size = 0
         self.ended = False
 
@@ -119,6 +120,7 @@ async def live_socket(socket, settings, schema, answer, target, *, preview=False
                 raise ValueError("Send microphone samples as binary frames")
             headers = [(k, v) for k, v in socket.scope["headers"]
                        if k not in (b"authorization", b"x-csrf-token", b"accept")]
+            mic.audio_end_events = start.get("audio_end_events") is True
             credential = start.get("csrf" if preview else "token", "")
             if not isinstance(credential, str) or len(credential) > 1024:
                 raise ValueError("Invalid credentials")

@@ -8,6 +8,9 @@ import {
 } from 'react';
 import { createVoiceController } from './asklitVoice';
 
+export type MicrophoneTurn = {
+  request: (path: string, body: {request_id: string}, credentials: {token: string}) => Promise<{answer: string; voice_question?: string; voice_audio?: string; sources: {filename: string; page: number; content: string}[]}>;
+};
 export type VoiceHandle = {
   reply: (text: string, audio?: string) => Promise<void>;
   streamPlayback: () => ((pcm: Uint8Array) => void) | null;
@@ -25,6 +28,7 @@ type Props = {
   transcribe: (audio: Blob) => Promise<string>;
   synthesize: (text: string) => Promise<Blob>;
   onAudio: (recording: string) => Promise<void>;
+  onLive: (turn: MicrophoneTurn) => Promise<void>;
   onTranscript: (text: string, auto: boolean) => Promise<void>;
   onError: (message: string) => void;
 };
@@ -49,6 +53,7 @@ const AskLitVoiceControls = forwardRef<VoiceHandle, Props>(
         getPolicy: () => latest.current.getPolicy(),
         transcribe: (audio: Blob) => latest.current.transcribe(audio),
         synthesize: (text: string) => latest.current.synthesize(text),
+        onLive: (turn: MicrophoneTurn) => latest.current.onLive(turn),
         onAudio: (recording: string) => latest.current.onAudio(recording),
         onTranscript: (text: string, auto: boolean) =>
           latest.current.onTranscript(text, auto),
@@ -204,7 +209,9 @@ const AskLitVoiceControls = forwardRef<VoiceHandle, Props>(
           </label>}
         </details>
         <p className="small text-muted mt-2">
-          Speech may be processed by your browser’s or organization’s provider.
+          {props.policy.voice_model === 'amazon-nova-2.5-sonic'
+            ? 'Nova receives microphone audio as you speak. Stop voice ends the connection.'
+            : 'Speech may be processed by your browser’s or organization’s provider.'}{' '}
           Replies use a computer-generated voice.
         </p>
       </section>

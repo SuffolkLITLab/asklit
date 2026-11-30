@@ -67,7 +67,13 @@ async def _nova_session(settings, model, messages, persona, key, recording, tran
 
     async def keep_audio_open():
         # Cross-modal interactive text requires a continuously clocked audio stream.
-        if recording:
+        if recording and recording.microphone is not None and not recording.pcm:
+            async for data in recording.microphone.blocks():
+                recording.pcm.extend(data)
+                await send("audioInput", {**microphone, "content": base64.b64encode(data).decode()})
+            # An explicit Finish can arrive without trailing silence for turn detection.
+            await send("audioInput", {**microphone, "content": base64.b64encode(bytes(32000)).decode()})
+        elif recording:
             for pos in range(0, len(recording.pcm), 1024):
                 chunk = base64.b64encode(recording.pcm[pos:pos + 1024]).decode()
                 await send("audioInput", {**microphone, "content": chunk})
@@ -82,7 +88,10 @@ async def _nova_session(settings, model, messages, persona, key, recording, tran
     reply = SpokenReply()
     heartbeat = None
     try:
-        await send("sessionStart", {"inferenceConfiguration": {"maxTokens": 64 if transcript_only else MAX_TOKENS, "temperature": 0.7, "topP": 0.9}})
+        session = {"inferenceConfiguration": {"maxTokens": 64 if transcript_only else MAX_TOKENS, "temperature": 0.7, "topP": 0.9}}
+        if recording and recording.microphone is not None:
+            session["turnDetectionConfiguration"] = {"endpointingSensitivity": "HIGH"}
+        await send("sessionStart", session)
         prompt_config = {**prompt, "textOutputConfiguration": {"mediaType": "text/plain"},
                    "audioOutputConfiguration": {**pcm, "sampleRateHertz": 24000,
                                                 "voiceId": "tiffany" if persona == "feminine" else "matthew"}}

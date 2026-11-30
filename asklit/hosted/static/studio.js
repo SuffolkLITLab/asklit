@@ -836,38 +836,41 @@ function appendMessage(role, text, sources = []) {
   box.scrollIntoView({ block: "nearest" });
   return box;
 }
-async function submitPreview(e, audio) {
+async function submitPreview(e, audio, live) {
   e.preventDefault();
   if (previewUploadBusy) { previewVoice.stop(); return; }
-  previewVoice.wait();
+  if (!live) previewVoice.wait();
   previewVoice.setBusy(true);
   let answered = false;
   try {
   await perform(e.submitter, async () => {
     if (history.length >= 24)
       throw new Error("Start a new preview after 12 questions.");
-    await save();
-    const question = audio ? "" : $("question").value;
-    const userMessage = appendMessage("user", audio ? "Voice message" : question);
+    if (!live || dirty) await save();
+    const question = audio || live ? "" : $("question").value;
+    const userMessage = appendMessage("user", audio || live ? "Voice message" : question);
     const pending = appendMessage("assistant", "Thinking…");
     let result;
     try {
-      result = await api(`/bots/${bot.id}/preview`, "POST", {
+      const body = {
         message: question,
-        voice: !!audio, voice_input: audio,
         profile: bot.config.profiles[profileIndex].key,
         history,
         attachments: previewAttachments,
-      }, false, audio ? previewVoice.streamPlayback() : null);
+      };
+      result = live ? await live.request(`/api/bots/${bot.id}/preview`, body, {csrf: me.csrf}) :
+        await api(`/bots/${bot.id}/preview`, "POST", {...body, voice: !!audio, voice_input: audio},
+          false, audio ? previewVoice.streamPlayback() : null);
     } catch (error) {
       previewVoice.stop();
       userMessage.remove();
+      if (error.name === "AbortError") return;
       throw error;
     } finally {
       pending.remove();
     }
     appendMessage("assistant", result.answer, result.sources);
-    if (audio) userMessage.textContent = result.voice_question;
+    if (audio || live) userMessage.textContent = result.voice_question;
     history.push(
       { role: "user", content: result.voice_question || question },
       { role: "assistant", content: result.answer },
@@ -1749,6 +1752,7 @@ const previewVoice = mountVoicePanel("preview", {
     if (dirty) await save();
     return api(`/bots/${bot.id}/voice`);
   },
+  onLive: turn => submitPreview({ preventDefault() {}, submitter: $("preview").querySelector(".send-arrow") }, null, turn),
   onAudio: audio => submitPreview({ preventDefault() {}, submitter: $("preview").querySelector(".send-arrow") }, audio),
   onTranscript: async (text, auto) => {
     $("question").value = [$("question").value.trim(), text].filter(Boolean).join(" ");

@@ -118,6 +118,55 @@
     }
   }
 
+  // One socket per spoken turn. Buffer only the microphone frames captured
+  // while the authenticated chat request and socket handshake are opening.
+  function liveMicrophone(play) {
+    let socket, ended = false, stopped = false;
+    const pending = [];
+    function send(frame) {
+      if (stopped) return;
+      if (socket?.readyState === WebSocket.OPEN) socket.send(frame);
+      else pending.push(frame);
+    }
+    return {
+      write: send,
+      end() { if (!ended) { ended = true; send('end'); } },
+      stop() {
+        stopped = true;
+        pending.length = 0;
+        socket?.close();
+      },
+      async request(path, body, credentials) {
+        if (stopped) throw new DOMException('Voice stopped.', 'AbortError');
+        const url = new URL(path + '/live', window.location.href);
+        url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+        socket = new WebSocket(url);
+        const input = new ReadableStream({
+          start(controller) {
+            const encoder = new TextEncoder();
+            socket.onopen = () => {
+              if (stopped) return socket.close();
+              socket.send(JSON.stringify({ body, ...credentials }));
+              for (const frame of pending) socket.send(frame);
+              pending.length = 0;
+            };
+            socket.onmessage = event => controller.enqueue(encoder.encode(event.data.trimEnd() + '\n'));
+            socket.onclose = () => controller.close();
+          },
+          cancel() { socket.onmessage = socket.onclose = null; socket.close(); },
+        });
+        try {
+          return await readVoiceStream(new Response(input), play);
+        } catch (error) {
+          if (stopped) throw new DOMException('Voice stopped.', 'AbortError');
+          throw error;
+        } finally {
+          socket.close();
+        }
+      },
+    };
+  }
+
   function createVoiceController(options) {
     const env = options.env || window;
     let epoch = 0,
@@ -133,7 +182,7 @@
       playbackTimer = null,
       sessionTimer = null,
       turns = 0;
-    let finishRecording = null;
+    let finishRecording = null, liveTurn = null;
     let playbackContext = null, scheduledUntil = 0, lastSource = null;
     function streamPlayback() {
       const version = epoch;
@@ -190,6 +239,8 @@
       audioUrl = null;
     }
     function stop() {
+      liveTurn?.stop();
+      liveTurn = null;
       ++epoch;
       active = false;
       clearTimeout(sessionTimer);
@@ -211,6 +262,7 @@
         const policy = await options.getPolicy();
         if (!policy.voice_model || policy.voice_unavailable || policy.enabled === false)
           throw new Error('Voice-to-voice is unavailable. You can type your question.');
+        config.liveMicrophone = policy.voice_model === 'amazon-nova-2.5-sonic' && !!options.onLive;
         return version === epoch && active;
       }
       const service = (direction === 'speak' ? config.speakMode : config.listenMode) === 'service';
@@ -338,6 +390,34 @@
       await ctx.resume();
       const source = ctx.createMediaStreamSource(media);
       const node = new env.AudioWorkletNode(ctx, 'asklit-recorder');
+      let turn, resampleAt = 0;
+      const preroll = [];
+      function streamSamples(samples) {
+        const step = ctx.sampleRate / 16000;
+        const count = Math.ceil((samples.length - resampleAt) / step);
+        const pcm = new DataView(new ArrayBuffer(count * 2));
+        for (let i = 0; i < count; i++, resampleAt += step) {
+          const value = Math.max(-1, Math.min(1, samples[Math.floor(resampleAt)]));
+          pcm.setInt16(i * 2, value * (value < 0 ? 32768 : 32767), true);
+        }
+        resampleAt -= samples.length;
+        if (pcm.byteLength < 256) return;
+        if (turn) return turn.write(pcm.buffer);
+        preroll.push(pcm.buffer);
+        if (preroll.length > Math.ceil(0.45 * ctx.sampleRate / samples.length)) preroll.shift();
+        if (!heard) return;
+        if (++turns > 12) return fail('Start a new conversation to continue using voice.');
+        turn = liveTurn = liveMicrophone(bytes => {
+          if (version !== epoch || !active) return;
+          if (!finishing) void finish();
+          streamPlayback()?.(bytes);
+        });
+        for (const frame of preroll) turn.write(frame);
+        preroll.length = 0;
+        void Promise.resolve(options.onLive(turn)).catch(error => {
+          if (version === epoch) fail(error);
+        });
+      }
       const chunks = [];
       let frames = 0,
         silent = 0,
@@ -347,7 +427,7 @@
       async function finish() {
         if (finishing || version !== epoch || !active) return;
         finishing = true;
-        const audio = wav(chunks, ctx.sampleRate);
+        const audio = turn ? null : wav(chunks, ctx.sampleRate);
         if (heard && config.mode === 'voice-to-voice') {
           source.disconnect();
           node.disconnect();
@@ -357,6 +437,7 @@
         releaseCapture();
         if (!heard) return fail('No speech was detected. Try again.');
         state(config.mode === 'voice-to-voice' ? 'Thinking…' : 'Transcribing…');
+        if (turn) { turn.end(); return; }
         try {
           if (config.mode !== 'voice-to-voice' && !(await check(version, 'listen'))) return;
           if (config.mode === 'voice-to-voice') {
@@ -378,7 +459,7 @@
       node.port.onmessage = (event) => {
         if (version !== epoch || !active || finishing) return;
         const samples = event.data;
-        chunks.push(samples);
+        if (!config.liveMicrophone) chunks.push(samples);
         frames += samples.length;
         const loud =
           Math.sqrt(
@@ -386,9 +467,13 @@
           ) > 0.012;
         if (loud) {
           voiced += samples.length / ctx.sampleRate;
-          heard = voiced >= 0.25;
+          heard = voiced >= (config.liveMicrophone ? 0.12 : 0.25);
           silent = 0;
         } else silent += samples.length / ctx.sampleRate;
+        if (config.liveMicrophone) {
+          const remaining = Math.round(30 * ctx.sampleRate) - (frames - samples.length);
+          streamSamples(samples.subarray(0, Math.min(samples.length, remaining)));
+        }
         if ((heard && silent > (config.mode === 'voice-to-voice' ? 0.95 : 1.4)) || frames / ctx.sampleRate >= 30)
           void finish();
         else if (!heard && frames / ctx.sampleRate > 10)
@@ -430,6 +515,7 @@
       releaseCapture();
       function complete() {
         if (version !== epoch || !active) return;
+        liveTurn = null;
         releasePlayback();
         if (config.loop) void listen(version);
         else stop();

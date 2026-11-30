@@ -274,12 +274,12 @@ function setBusy(value) {
   $("chat-profile").disabled = value || !!session;
   renderFiles();
 }
-async function sendMessage(event, audio) {
+async function sendMessage(event, audio, live) {
   event.preventDefault();
   if (busy) return;
-  const question = audio ? "" : $("chat-question").value.trim();
-  if (!question && !audio) return;
-  chatVoice.wait();
+  const question = audio || live ? "" : $("chat-question").value.trim();
+  if (!question && !audio && !live) return;
+  if (!live) chatVoice.wait();
   setBusy(true);
   $("chat-error").textContent = "";
   let pending;
@@ -294,13 +294,14 @@ async function sendMessage(event, audio) {
       attachments = await request(`/api/public/conversations/${session.id}/attachments`, "GET", undefined, session.token);
       renderFiles();
     }
-    retry =
+    retry = live ? { request_id: crypto.randomUUID() } :
       retry?.message === question && retry.voice_input === audio
         ? retry
         : { message: question, request_id: crypto.randomUUID(), voice: !!audio, voice_input: audio };
     pending = append("assistant", "Thinking…");
-    const result = await request(
-      `/api/public/conversations/${session.id}/messages`,
+    const path = `/api/public/conversations/${session.id}/messages`;
+    const result = live ? await live.request(path, retry, {token: session.token}) : await request(
+      path,
       "POST",
       retry,
       session.token, false, false, audio ? chatVoice.streamPlayback() : null,
@@ -315,6 +316,8 @@ async function sendMessage(event, audio) {
     $("chat-question").value = "";
     await chatVoice.reply(result.answer, result.sources, result.voice_audio);
   } catch (e) {
+    if (live) retry = null;
+    if (e.name === "AbortError") return;
     chatVoice.stop();
     if (e.status && !["turn_pending", "conversation_busy"].includes(e.code))
       retry = null;
@@ -394,6 +397,7 @@ const chatVoice = mountVoicePanel("chat", {
     if (data.locked) throw new Error("Unlock this AskLit before using voice.");
     return data.voice || { browser: true, paid: false };
   },
+  onLive: turn => sendMessage({ preventDefault() {} }, null, turn),
   onAudio: audio => sendMessage({ preventDefault() {} }, audio),
   onTranscript: async (text, auto) => {
     $("chat-question").value = [$("chat-question").value.trim(), text].filter(Boolean).join(" ");

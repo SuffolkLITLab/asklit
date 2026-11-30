@@ -6,7 +6,7 @@ import hmac
 import secrets
 import time
 
-from fastapi import APIRouter, HTTPException, Request, UploadFile, File
+from fastapi import APIRouter, WebSocket, HTTPException, Request, UploadFile, File
 from fastapi.responses import JSONResponse
 from sqlalchemy import select
 
@@ -23,6 +23,7 @@ from .access import (
 from .security import digest, reserve_calls, token
 from . import voice_pilots
 from .voice_stream import voice_response
+from .live_microphone import live_socket, require_live_model
 from .speech import reserve_speech, voice_policy, instructor_voice, add_public_speech_routes
 from .usage import meter
 from .uploads import (MAX_BYTES, MAX_CHARS, MAX_FILES, convert_upload, filename_for, reserve_upload, upload_metadata)
@@ -281,10 +282,18 @@ def public_router(settings, store, runtime):
 
     @router.post("/conversations/{conversation_id}/messages")
     def message(conversation_id: str, body: Message, request: Request):
+        return answer_message(conversation_id, body, request)
+
+    @router.websocket("/conversations/{conversation_id}/messages/live")
+    async def live_message(conversation_id: str, socket: WebSocket):
+        await live_socket(socket, settings, Message, answer_message, conversation_id)
+
+    def answer_message(conversation_id, body, request, microphone=None):
         with store.transaction() as db:
             conversation = authorized_conversation(db, conversation_id, request)
             attachments = attachments_for(db, conversation.id)
-            input_hash = digest((body.voice_input or body.message) + (json.dumps([a.id for a in attachments]) if attachments else ""))
+            turn_input = "live:" + body.request_id if microphone else body.voice_input or body.message
+            input_hash = digest(turn_input + (json.dumps([a.id for a in attachments]) if attachments else ""))
             if body.voice:
                 input_hash = digest("voice:" + input_hash)
             previous = db.get(Turn, (conversation.id, body.request_id))
@@ -333,6 +342,7 @@ def public_router(settings, store, runtime):
                     voice_model = voice_pilots.selected(current_config, org, settings, db.get(User, bot.owner_id), bot)
                 except HTTPException as exc:
                     return turn_error(exc.status_code, "voice_unavailable", exc.detail)
+                require_live_model(microphone, voice_model)
                 config["voice_persona"] = current_config.get("voice_persona", "neutral")
             reserve_calls(db, bot.org_id, settings, audience="public")
             if body.voice:
@@ -366,7 +376,7 @@ def public_router(settings, store, runtime):
                 extra = {"attachments": [{"filename": a.filename, "text": a.text} for a in attachments]} if attachments else {}
                 if body.voice:
                     extra["voice_model"] = voice_model
-                    extra["voice_input"] = body.voice_input
+                    extra["voice_input"] = microphone or body.voice_input
                     if on_audio:
                         extra["on_audio"] = on_audio
                 with meter(store, bot, "public_chat"):
@@ -447,6 +457,8 @@ def public_router(settings, store, runtime):
                 turn.status, turn.result = "succeeded", {k: v for k, v in result.items() if k != "voice_audio"}
                 return visible_result(db, conv.bot_id, result)
 
+        if microphone is not None:
+            microphone.check_access = check_audio_access
         return voice_response(request, voice_model, finish, check_audio_access)
 
     add_public_speech_routes(router, settings, store, authorized_conversation)

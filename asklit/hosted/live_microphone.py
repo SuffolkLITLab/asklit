@@ -1,0 +1,160 @@
+"""One authenticated Nova turn over a browser WebSocket."""
+import asyncio
+import concurrent.futures
+import json
+import time
+from contextlib import suppress
+
+import anyio
+from fastapi import HTTPException, Request, WebSocketDisconnect
+from fastapi.responses import JSONResponse, StreamingResponse
+
+from .voice_pilots import NOVA_ID
+
+
+class LiveMicrophone:
+    def __init__(self):
+        self.loop = asyncio.get_running_loop()
+        self.queue = asyncio.Queue()
+        self.stopped = concurrent.futures.Future()
+        self.check_access = None
+        self.size = 0
+        self.ended = False
+
+    def feed(self, data):
+        self.size += len(data)
+        if self.ended or not 256 <= len(data) <= 16384 or len(data) % 2 or self.size > 960000:
+            raise ValueError("Invalid microphone audio")
+        self.queue.put_nowait(data)
+
+    def end(self):
+        if self.ended:
+            raise ValueError("Microphone already finished")
+        self.ended = True
+        self.queue.put_nowait(None)
+
+    async def blocks(self):
+        # The provider runs on the turn worker's event loop.
+        next_check = time.monotonic() + 1
+        while True:
+            read = asyncio.run_coroutine_threadsafe(self.queue.get(), self.loop)
+            chunk = await asyncio.wrap_future(read)
+            if chunk is None:
+                break
+            if self.check_access and time.monotonic() >= next_check:
+                try:
+                    self.check_access()
+                except Exception:
+                    self.loop.call_soon_threadsafe(self.stop)
+                    raise
+                next_check = time.monotonic() + 1
+            yield chunk
+
+    def stop(self):
+        if not self.stopped.done():
+            self.stopped.set_result(None)
+
+    async def run(self, operation):
+        if self.stopped.done():
+            operation.close()
+            raise HTTPException(409, "Voice stopped.")
+        task = asyncio.create_task(operation)
+        stop = asyncio.wrap_future(self.stopped)
+        try:
+            await asyncio.wait((task, stop), return_when=asyncio.FIRST_COMPLETED)
+            if stop.done():
+                raise HTTPException(409, "Voice stopped.")
+            return task.result()
+        finally:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+
+
+def require_live_model(microphone, selection):
+    if microphone is not None and selection[0] != NOVA_ID:
+        raise HTTPException(403, "Select Nova to use live microphone streaming.")
+
+
+async def live_socket(socket, settings, schema, answer, target, *, preview=False):
+    origin = socket.headers.get("origin", "")
+    scheme = "https" if socket.url.scheme == "wss" else "http"
+    allowed = {settings.base_url.rstrip("/"), f"{scheme}://{socket.url.netloc}"}
+    if not preview:
+        allowed.update(settings.origins)
+    if origin not in allowed:
+        await socket.close(code=1008)
+        return
+    await socket.accept()
+    mic = LiveMicrophone()
+
+    async def receive_audio():
+        # Keep watching for Stop/disconnect after the microphone is released.
+        deadline = asyncio.get_running_loop().time() + 32
+        try:
+            while True:
+                async with asyncio.timeout_at(None if mic.ended else deadline):
+                    frame = await socket.receive()
+                if frame["type"] == "websocket.disconnect":
+                    break
+                if frame.get("bytes") is not None:
+                    mic.feed(frame["bytes"])
+                elif frame.get("text") == "end":
+                    mic.end()
+                else:
+                    raise ValueError("Invalid microphone frame")
+        finally:
+            mic.stop()
+
+    receiver = None
+    try:
+        async with asyncio.timeout(12):
+            header = await socket.receive_text()
+            if len(header.encode()) > 512000:
+                raise ValueError("Turn header is too large")
+            start = json.loads(header)
+            if not isinstance(start, dict) or not isinstance(start.get("body"), dict):
+                raise ValueError("Invalid turn header")
+            body = schema.model_validate({**start["body"], "voice": True}, context={"microphone": True})
+            if body.voice_input is not None or body.message:
+                raise ValueError("Send microphone samples as binary frames")
+            headers = [(k, v) for k, v in socket.scope["headers"]
+                       if k not in (b"authorization", b"x-csrf-token", b"accept")]
+            credential = start.get("csrf" if preview else "token", "")
+            if not isinstance(credential, str) or len(credential) > 1024:
+                raise ValueError("Invalid credentials")
+            headers.append((b"x-csrf-token", credential.encode()) if preview else
+                           (b"authorization", b"Bearer " + credential.encode()))
+            headers.append((b"accept", b"application/x-ndjson"))
+            request = Request({**socket.scope, "type": "http", "scheme": scheme, "method": "POST", "headers": headers})
+            first = await socket.receive()
+            if first["type"] == "websocket.disconnect":
+                return
+            mic.feed(first.get("bytes") or b"")
+        receiver = asyncio.create_task(receive_audio())
+        response = await anyio.to_thread.run_sync(answer, target, body, request, mic)
+        if isinstance(response, StreamingResponse):
+            async for line in response.body_iterator:
+                if not mic.stopped.done():
+                    try:
+                        await socket.send_text(line)
+                    except (WebSocketDisconnect, OSError):
+                        mic.stop()
+        elif isinstance(response, JSONResponse):
+            await socket.send_json({"status": response.status_code, **json.loads(response.body)})
+        else:
+            await socket.send_json({"result": response})
+    except (WebSocketDisconnect, OSError):
+        pass
+    except (ValueError, KeyError, TimeoutError):
+        with suppress(WebSocketDisconnect, RuntimeError, OSError):
+            await socket.send_json({"status": 422, "detail": "Invalid or expired live microphone turn."})
+    except HTTPException as exc:
+        with suppress(WebSocketDisconnect, RuntimeError, OSError):
+            await socket.send_json({"status": exc.status_code, "detail": exc.detail})
+    finally:
+        mic.stop()
+        if receiver:
+            receiver.cancel()
+            await asyncio.gather(receiver, return_exceptions=True)
+        with suppress(WebSocketDisconnect, RuntimeError, OSError):
+            await socket.close()

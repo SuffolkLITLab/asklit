@@ -1,7 +1,7 @@
 """Strict, data-only bot definitions and request contracts."""
 
 from typing import Literal
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import ValidationInfo, BaseModel, ConfigDict, Field, model_validator
 
 from .voice_pilots import Pilot
 
@@ -175,14 +175,15 @@ class TurnInput(Strict):
     voice_input: str | None = Field(default=None, min_length=1, max_length=1_400_000, repr=False)
 
     @model_validator(mode="after")
-    def validate_input(self):
+    def validate_input(self, info: ValidationInfo):
         if self.voice_input is not None:
             if self.message or not self.voice:
                 raise ValueError("Send either a recording or a text message.")
             from .voice_pilots import recording_pcm
             recording_pcm(self.voice_input)
         elif self.voice:
-            raise ValueError("Voice-to-voice requires microphone audio.")
+            if not (info.context or {}).get("microphone"):
+                raise ValueError("Voice-to-voice requires microphone audio.")
         elif not self.message:
             raise ValueError("A message or recording is required.")
         return self

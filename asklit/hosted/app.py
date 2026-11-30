@@ -35,7 +35,7 @@ class FlyClientAddress:
         self.app = app
 
     async def __call__(self, scope, receive, send):
-        if scope["type"] == "http":
+        if scope["type"] in {"http", "websocket"}:
             raw = dict(scope.get("headers", [])).get(b"fly-client-ip", b"")
             try:
                 address = str(ip_address(raw.decode("ascii")))

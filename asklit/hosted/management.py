@@ -5,12 +5,13 @@ import hashlib
 import time
 from pathlib import Path
 
-from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
+from fastapi import APIRouter, WebSocket, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import Response
 from .usage import meter
 from .storage import object_store
 from . import voice_pilots
 from .voice_stream import voice_response
+from .live_microphone import live_socket, require_live_model
 from .speech import add_preview_speech_routes, reserve_speech
 from .contributors import DEFAULT_ID, leave_unused_default
 from .access import ensure_links, public_path
@@ -636,6 +637,13 @@ def management_router(settings, store, runtime):
 
     @router.post("/bots/{bot_id}/preview")
     def preview(bot_id: str, body: Preview, request: Request):
+        return answer_preview(bot_id, body, request)
+
+    @router.websocket("/bots/{bot_id}/preview/live")
+    async def live_preview(bot_id: str, socket: WebSocket):
+        await live_socket(socket, settings, Preview, answer_preview, bot_id, preview=True)
+
+    def answer_preview(bot_id, body, request, microphone=None):
         if any(
             set(m) != {"role", "content"}
             or m["role"] not in {"user", "assistant"}
@@ -657,7 +665,8 @@ def management_router(settings, store, runtime):
             if body.voice:
                 org = db.get(Organization, bot.org_id)
                 extra["voice_model"] = voice_pilots.selected(config, org, settings, db.get(User, bot.owner_id), bot)
-                extra["voice_input"] = body.voice_input
+                require_live_model(microphone, extra["voice_model"])
+                extra["voice_input"] = microphone or body.voice_input
                 reserve_speech(db, org, "author:" + session.user_id, request, settings)
 
         def check_audio_access():
@@ -690,6 +699,8 @@ def management_router(settings, store, runtime):
                     "The model could not answer. Check the operator's model configuration.",
                 ) from None
 
+        if microphone is not None:
+            microphone.check_access = check_audio_access
         return voice_response(request, extra.get("voice_model"), finish, check_audio_access)
 
     @router.get("/bots/{bot_id}/evaluation-plan")

@@ -40,7 +40,8 @@ def recording_pcm(encoded):
 
 class VoiceRecording:
     def __init__(self, encoded, lookup, has_documents):
-        self.pcm = recording_pcm(encoded)
+        self.microphone = None if isinstance(encoded, str) else encoded
+        self.pcm = recording_pcm(encoded) if self.microphone is None else bytearray()
         self.lookup = lookup
         self.has_documents = has_documents
         self.question = ""
@@ -392,7 +393,10 @@ def answer(settings, selection, messages, persona, recording=None):
     try:
         # Sonic final transcript blocks can follow the original playback clock.
         timeout = 150 if model == NOVA_ID else 90
-        result = asyncio.run(asyncio.wait_for(provider(settings, model, messages, persona, key, recording=recording), timeout))
+        operation = provider(settings, model, messages, persona, key, recording=recording)
+        if recording and recording.microphone is not None:
+            operation = recording.microphone.run(operation)
+        result = asyncio.run(asyncio.wait_for(operation, timeout))
     except Exception as exc:
         finish_call(handle, "failed", None, time.monotonic() - started)
         if isinstance(exc, HTTPException):

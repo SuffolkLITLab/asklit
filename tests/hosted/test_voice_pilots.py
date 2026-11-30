@@ -433,3 +433,72 @@ def test_gemini_tool_turn_completion_precedes_grounded_audio(hosted, monkeypatch
     result = asyncio.run(pilots.gemini_turn(hosted[0], pilots.GEMINI, [{"role": "system", "content": "Instructions"},
         {"role": "user", "content": ""}], "neutral", {"api_key": "test"}, rec))
     assert result["answer"] == "Go upstairs." and played == ["AAA=", "AAA="]
+
+
+@pytest.mark.parametrize("stop", [False, True])
+def test_nova_live_microphone_streams_before_end_and_releases_turn_on_stop(hosted, monkeypatch, stop):
+    from threading import Event
+    from asklit.hosted import nova_voice
+    from asklit.hosted.models import Conversation, Turn
+
+    _, store, _, client, _, _ = hosted
+    bot = save(hosted, new_bot(hosted), voice_model=pilots.NOVA)
+    publish(hosted, bot)
+    path, headers = conversation(hosted, bot)
+    received, closed = Event(), Event()
+    async def provider(settings, model, messages, persona, key, recording):
+        data = bytearray()
+        try:
+            async for block in recording.microphone.blocks():
+                data.extend(block)
+                received.set()
+            assert data == bytes(2048)
+            recording.question = "First step?"
+            recording.stream_audio("AAA=")
+            return {"answer": "Go upstairs.", "voice_audio": "unused", "usage": {
+                "input_tokens": 9, "output_tokens": 7, "cost": 0.001}}
+        finally:
+            closed.set()
+    monkeypatch.setattr(nova_voice, "nova_turn", provider)
+    with client.websocket_connect(path + "/messages/live", headers={"origin": "http://testserver"}) as ws:
+        ws.send_json({"token": headers["Authorization"].split()[1], "body": {"request_id": "live"}})
+        ws.send_bytes(bytes(1024))
+        assert received.wait(4)
+        if stop:
+            ws.close()
+        else:
+            ws.send_bytes(bytes(1024))
+            ws.send_text("end")
+            assert ws.receive_json() == {"audio": "AAA="}
+            assert ws.receive_json()["result"]["answer"] == "Go upstairs."
+    assert closed.wait(4)
+    with store.transaction() as db:
+        conv = db.get(Conversation, path.split("/")[-1])
+        turn = db.get(Turn, (conv.id, "live"))
+        event = db.scalars(select(UsageEvent)).one()
+        assert not conv.busy_until
+        assert turn.status == event.status == ("failed" if stop else "succeeded")
+        if stop:
+            assert conv.messages == []
+        else:
+            assert event.estimated_cost_usd == 0.001 and event.input_tokens == 9
+            assert conv.messages[0]["content"] == "First step?"
+
+
+def test_live_microphone_rejects_unauthorized_and_changed_voice(hosted):
+    from starlette.websockets import WebSocketDisconnect
+    settings, store, _, client, _, _ = hosted
+    settings.gemini_api_key = "test"
+    bot = save(hosted, new_bot(hosted), voice_model=pilots.GEMINI)
+    publish(hosted, bot)
+    path, headers = conversation(hosted, bot)
+    url = path + "/messages/live"
+    with pytest.raises(WebSocketDisconnect), client.websocket_connect(url, headers={"origin": "https://example.invalid"}):
+        pass
+    for token, status in [("invalid", 404), (headers["Authorization"].split()[1], 403)]:
+        with client.websocket_connect(url, headers={"origin": "http://testserver"}) as ws:
+            ws.send_json({"token": token, "body": {"request_id": "test"}})
+            ws.send_bytes(bytes(1024))
+            assert ws.receive_json()["status"] == status
+    with store.transaction() as db:
+        assert db.scalars(select(UsageEvent)).first() is None

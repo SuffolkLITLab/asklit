@@ -13,6 +13,7 @@ function mountVoicePanel(prefix, options) {
     synthesize: text => options.synthesize(text, answerId),
     onTranscript: options.onTranscript,
     onAudio: options.onAudio,
+    onLive: options.onLive,
     onError: options.onError,
     onState: state => {
       active = state.active;
@@ -34,6 +35,7 @@ function mountVoicePanel(prefix, options) {
   node("finish").onclick = () => voice.finish();
   function hint() {
     node("hint").textContent = unavailable ? "Voice is currently unavailable. You can type your question." :
+      policy.voice_model === "amazon-nova-2.5-sonic" && options.onLive ? "Nova receives microphone audio as you speak. Stop voice ends the connection." :
       live() ? "Your microphone recording goes directly to the voice model when you finish speaking." :
       node("loop").checked ? "Messages send automatically. Use Stop voice to end." : "Review your dictated message before sending.";
   }

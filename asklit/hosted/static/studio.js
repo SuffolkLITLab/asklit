@@ -53,8 +53,9 @@ async function perform(button, fn) {
     }
   }
 }
-async function api(path, method = "GET", data, asBlob = false) {
+async function api(path, method = "GET", data, asBlob = false, playback = null) {
   const headers = {};
+  if (playback) headers.Accept = "application/x-ndjson";
   if (me) headers["X-CSRF-Token"] = me.csrf;
   if (data !== undefined && !(data instanceof FormData))
     headers["Content-Type"] = "application/json";
@@ -81,6 +82,8 @@ async function api(path, method = "GET", data, asBlob = false) {
     error.status = r.status;
     throw error;
   }
+  if (playback && r.headers.get("content-type")?.includes("application/x-ndjson"))
+    return AskLitVoice.readVoiceStream(r, playback);
   if (asBlob) return r.blob();
   return r.headers.get("content-type")?.includes("application/json")
     ? r.json()
@@ -855,7 +858,7 @@ async function submitPreview(e, audio) {
         profile: bot.config.profiles[profileIndex].key,
         history,
         attachments: previewAttachments,
-      });
+      }, false, audio ? previewVoice.streamPlayback() : null);
     } catch (error) {
       previewVoice.stop();
       userMessage.remove();

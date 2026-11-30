@@ -9,7 +9,7 @@ from .voice_pilots import MAX_TOKENS, NOVA_RATES, SEARCH, SpokenReply, measured
 
 
 async def nova_turn(settings, model, messages, persona, key, recording=None):
-    if not recording or not recording.has_documents:
+    if not recording or not recording.has_documents or recording.references is not None:
         return await _nova_session(settings, model, messages, persona, key, recording)
 
     # Separate the transcript pass from the grounded answer. Bedrock can send late
@@ -71,7 +71,9 @@ async def _nova_session(settings, model, messages, persona, key, recording, tran
             for pos in range(0, len(recording.pcm), 1024):
                 chunk = base64.b64encode(recording.pcm[pos:pos + 1024]).decode()
                 await send("audioInput", {**microphone, "content": chunk})
-                await asyncio.sleep(0.032)
+                # The browser has already captured these samples. Send the backlog
+                # immediately; only the ongoing silence needs a real-time clock.
+                await asyncio.sleep(0)
         silence = base64.b64encode(bytes(1024)).decode("ascii")
         while True:
             await send("audioInput", {**microphone, "content": silence})
@@ -95,23 +97,31 @@ async def _nova_session(settings, model, messages, persona, key, recording, tran
         _, output = await stream.await_output()
         final_text = set()
         user_text = set()
-        audio_finished = transcript_finished = False
+        audio_blocks = set()
+        completed_transcripts = set()
+        audio_finished = False
+        capture_question = recording and (transcript_only or not recording.question)
         while True:
             part = await output.receive()
             if not isinstance(part, InvokeModelWithBidirectionalStreamOutputChunk):
                 raise ValueError("Bedrock stream ended: " + type(part).__name__)
             event = json.loads(part.value.bytes_)["event"]
             if start := event.get("contentStart"):
+                if start["role"] == "ASSISTANT" and start["type"] == "AUDIO":
+                    audio_blocks.add(start["contentId"])
                 stage = json.loads(start.get("additionalModelFields") or "{}").get("generationStage")
                 if start["role"] == "USER" and start["type"] == "TEXT":
                     user_text.add(start["contentId"])
                 if start["role"] == "ASSISTANT" and start["type"] == "TEXT" and stage == "FINAL":
                     final_text.add(start["contentId"])
             if "audioOutput" in event:
-                reply.audio(event["audioOutput"]["content"])
+                chunk = event["audioOutput"]["content"]
+                reply.audio(chunk)
+                if recording and recording.on_audio and not transcript_only:
+                    recording.on_audio(chunk)
             if (text := event.get("textOutput")) and text["contentId"] in final_text:
-                reply.text(text["content"] + " ")
-            if recording and recording.references is None and text and text["contentId"] in user_text:
+                reply.text(text["content"].strip() + " ")
+            if capture_question and text and text["contentId"] in user_text:
                 recording.question = (recording.question + " " + text["content"]).strip()[:8000]
             if counts := event.get("usageEvent", {}).get("details", {}).get("total"):
                 inp, out = counts["input"], counts["output"]
@@ -119,12 +129,14 @@ async def _nova_session(settings, model, messages, persona, key, recording, tran
                                        out.get("textTokens"), out.get("speechTokens"))
             # A live session can stay open for another user turn after both outputs end.
             end = event.get("contentEnd", {})
-            if end.get("stopReason") == "END_TURN":
-                if end.get("type") == "AUDIO":
-                    audio_finished = True
-                elif end.get("contentId") in final_text:
-                    transcript_finished = True
-            if "completionEnd" in event or (audio_finished and transcript_finished):
+            if end.get("stopReason") == "END_TURN" and end.get("type") == "AUDIO":
+                audio_finished = True
+            if end.get("contentId") in final_text:
+                completed_transcripts.add(end["contentId"])
+            # Nova finalizes one transcript block per spoken audio block. Each
+            # can say END_TURN, even while later sentences are still pending.
+            transcribed = completed_transcripts and len(completed_transcripts) >= len(audio_blocks)
+            if "completionEnd" in event or (audio_finished and transcribed):
                 if transcript_only:
                     if not recording.question:
                         raise ValueError("Nova did not transcribe the spoken question")

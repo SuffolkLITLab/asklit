@@ -1,6 +1,7 @@
 'use client';
 
 import { FormEvent, useEffect, useRef, useState } from 'react';
+import { readVoiceStream } from './asklitVoice';
 import AskLitInstructorNotes from './AskLitInstructorNotes';
 import AskLitVoiceControls, { VoiceHandle } from './AskLitVoiceControls';
 
@@ -187,7 +188,8 @@ export default function AskLitChat({
     path: string,
     body: unknown,
     token?: string,
-    method = 'POST'
+    method = 'POST',
+    playback?: ((pcm: Uint8Array) => void) | null
   ): Promise<T> {
     const version = generation.current;
     const response = await fetch(`${base}${path}`, {
@@ -199,6 +201,7 @@ export default function AskLitChat({
           ? { 'Content-Type': 'application/json' }
           : {}),
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...(playback ? { Accept: 'application/x-ndjson' } : {}),
       },
       body:
         body instanceof FormData
@@ -207,8 +210,19 @@ export default function AskLitChat({
             ? undefined
             : JSON.stringify(body),
     });
-    if (!response.ok) {
-      const data = await response.json().catch(() => ({}));
+    let status = response.status;
+    let failure;
+    if (playback && response.ok && response.headers.get('content-type')?.includes('application/x-ndjson')) {
+      try {
+        return await readVoiceStream(response, playback);
+      } catch (error) {
+        if (!(error instanceof Error) || !('status' in error)) throw error;
+        status = Number(error.status);
+        failure = { detail: error.message, code: 'code' in error ? error.code : undefined };
+      }
+    }
+    if (failure || !response.ok) {
+      const data = failure || await response.json().catch(() => ({}));
       // Definitive failures can be retried as new turns. Network failures reuse
       // the same request ID so a lost response cannot duplicate a billed call.
       if (
@@ -217,7 +231,7 @@ export default function AskLitChat({
       )
         retry.current = null;
       if (
-        [403, 404].includes(response.status) &&
+        [403, 404].includes(status) &&
         version === generation.current
       ) {
         session.current = null;
@@ -225,7 +239,7 @@ export default function AskLitChat({
         lastVoiceAnswer.current = { text: '', id: '' };
         setVoiceAnswer('');
         setAttachments([]);
-        if (response.status === 403 || data.code === 'turn_failed') {
+        if (status === 403 || data.code === 'turn_failed') {
           accessToken.current = '';
           const current = await fetch(`${base}/api/public/bots/${botId}`, {
             credentials: 'omit',
@@ -297,7 +311,9 @@ export default function AskLitChat({
       const result = await post<Answer>(
         `/api/public/conversations/${session.current.id}/messages`,
         request,
-        session.current.token
+        session.current.token,
+        'POST',
+        recording ? voice.current?.streamPlayback() : null
       );
       if (version !== generation.current) return;
       setMessages((old) => [

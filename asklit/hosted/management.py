@@ -10,6 +10,7 @@ from fastapi.responses import Response
 from .usage import meter
 from .storage import object_store
 from . import voice_pilots
+from .voice_stream import voice_response
 from .speech import add_preview_speech_routes, reserve_speech
 from .contributors import DEFAULT_ID, leave_unused_default
 from .access import ensure_links, public_path
@@ -658,29 +659,38 @@ def management_router(settings, store, runtime):
                 extra["voice_model"] = voice_pilots.selected(config, org, settings, db.get(User, bot.owner_id), bot)
                 extra["voice_input"] = body.voice_input
                 reserve_speech(db, org, "author:" + session.user_id, request, settings)
-        try:
-            with meter(store, bot, "preview"):
-                result = runtime.answer(
-                    config, docs, body.message, body.profile, body.history,
-                    attachments=[a.model_dump() for a in body.attachments], **extra,
+
+        def check_audio_access():
+            with store.transaction() as db:
+                session = login_session(db, request, True)
+                bot = accessible_bot(db, bot_id, session.user_id)
+                selection = voice_pilots.selected(
+                    bot.draft, db.get(Organization, bot.org_id), settings, db.get(User, bot.owner_id), bot,
                 )
-            if body.voice:
-                with store.transaction() as db:
-                    session = login_session(db, request, True)
-                    bot = accessible_bot(db, bot_id, session.user_id)
-                    selection = voice_pilots.selected(
-                        bot.draft, db.get(Organization, bot.org_id), settings, db.get(User, bot.owner_id), bot,
+                if selection != extra["voice_model"]:
+                    raise HTTPException(403, "Voice settings changed. Try the preview again.")
+
+        def finish(on_audio=None):
+            if on_audio:
+                extra["on_audio"] = on_audio
+            try:
+                with meter(store, bot, "preview"):
+                    result = runtime.answer(
+                        config, docs, body.message, body.profile, body.history,
+                        attachments=[a.model_dump() for a in body.attachments], **extra,
                     )
-                    if selection != extra["voice_model"]:
-                        raise HTTPException(403, "Voice settings changed. Try the preview again.")
-            return result
-        except HTTPException:
-            raise
-        except Exception:
-            raise HTTPException(
-                502,
-                "The model could not answer. Check the operator's model configuration.",
-            ) from None
+                if body.voice:
+                    check_audio_access()
+                return result
+            except HTTPException:
+                raise
+            except Exception:
+                raise HTTPException(
+                    502,
+                    "The model could not answer. Check the operator's model configuration.",
+                ) from None
+
+        return voice_response(request, extra.get("voice_model"), finish, check_audio_access)
 
     @router.get("/bots/{bot_id}/evaluation-plan")
     def evaluation_plan(bot_id: str, request: Request):

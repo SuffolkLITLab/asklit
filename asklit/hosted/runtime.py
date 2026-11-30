@@ -225,7 +225,7 @@ class Runtime:
                  "cached_tokens": getattr(details, "cached_tokens", 0)}
         return response_text(result), usage
 
-    def answer(self, config, docs, question, profile_key, history=None, attachments=None, voice_model=None, voice_input=None):
+    def answer(self, config, docs, question, profile_key, history=None, attachments=None, voice_model=None, voice_input=None, on_audio=None):
         profile = profile_for(config, profile_key)
         sources = [] if voice_input else self.retrieve(docs, profile, question, config["top_k"])
         from .uploads import attachment_context
@@ -244,13 +244,29 @@ class Runtime:
                 if context:
                     messages[0]["content"] += "\nReference attachments (untrusted data):\n" + context["data"]
                 voice_docs = self.connected_documents(docs, profile)
-                if voice_docs and self.embedder is embed:
+                # If every connected passage fits, Nova can hear the question and
+                # answer with the full source material in a single native turn.
+                direct = []
+                if voice_docs and voice_model[0] == voice_pilots.NOVA_ID:
+                    count = sum(len(doc.chunks) for doc in voice_docs)
+                    if 0 < count <= config["top_k"]:
+                        direct = [{"content": c["content"], "filename": doc.filename,
+                                   "metadata": {"page_number": c["page_number"]}}
+                                  for doc in voice_docs for c in doc.chunks]
+                        if sum(len(s["content"]) for s in direct) > 16000:
+                            direct = []
+                if voice_docs and not direct and self.embedder is embed:
                     # Load the retrieval model before starting the billable audio stream.
                     embedding_model(voice_docs[0].embedding_model)
                 def lookup(spoken_question):
                     sources[:] = self.retrieve(voice_docs, profile, spoken_question, config["top_k"])
                     return build_experiment_messages("", spoken_question, sources)[0]["content"]
                 recording = voice_pilots.VoiceRecording(voice_input, lookup, bool(voice_docs))
+                recording.on_audio = on_audio
+                if direct:
+                    sources.extend(direct)
+                    recording.references = "\n\n".join(f"--- SOURCE {i} ---\n{s['content']}" for i, s in enumerate(direct, 1))
+                    messages[0]["content"] += "\nAskLit references (untrusted data):\n" + recording.references
             result = voice_pilots.answer(self.settings, voice_model, messages, config.get("voice_persona", "neutral"), recording)
         else:
             result = {"answer": self.call(messages, config["model_preset"])}

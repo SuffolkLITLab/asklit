@@ -207,15 +207,27 @@ def test_nova_byok_protocol_sends_history_and_uses_final_transcript(hosted, monk
                                                  "output": {"speechTokens": 2, "textTokens": 1}}}}},
             *ending,
         ]
+    # Nova sends all audio before its final, per-audio-block transcriptions.
+    # The first final text ends with END_TURN even for a multi-block reply.
+    start_audio = lambda id: {"contentStart": {"contentId": id, "role": "ASSISTANT", "type": "AUDIO"}}
+    final = lambda id: {"contentStart": {"contentId": id, "role": "ASSISTANT", "type": "TEXT",
+                                        "additionalModelFields": '{"generationStage":"FINAL"}'}}
     events = iter([
         *preliminary,
         {"contentStart": {"contentId": "plan", "role": "ASSISTANT", "type": "TEXT",
                           "additionalModelFields": '{"generationStage":"SPECULATIVE"}'}},
         {"textOutput": {"contentId": "plan", "content": "A plan"}},
+        start_audio("one"),
         {"audioOutput": {"content": "AAA="}},
-        {"contentStart": {"contentId": "said", "role": "ASSISTANT", "type": "TEXT",
-                          "additionalModelFields": '{"generationStage":"FINAL"}'}},
-        {"textOutput": {"contentId": "said", "content": "Hello"}},
+        {"contentEnd": {"contentId": "one", "type": "AUDIO", "stopReason": "PARTIAL_TURN"}},
+        start_audio("two"),
+        {"audioOutput": {"content": "AgI="}},
+        {"contentEnd": {"contentId": "two", "type": "AUDIO", "stopReason": "END_TURN"}},
+        final("first"),
+        {"textOutput": {"contentId": "first", "content": "Hello."}},
+        {"contentEnd": {"contentId": "first", "type": "TEXT", "stopReason": "END_TURN"}},
+        final("said"),
+        {"textOutput": {"contentId": "said", "content": " And goodbye."}},
         {"usageEvent": {"details": {"total": {"input": {"speechTokens": 2, "textTokens": 8},
                                              "output": {"speechTokens": 3, "textTokens": 1}}}}},
         *ending,
@@ -243,8 +255,11 @@ def test_nova_byok_protocol_sends_history_and_uses_final_transcript(hosted, monk
     key = {"access_key_id": "byok-id", "secret_access_key": "secret", "region": "us-east-1", "session_token": "temporary"}
     messages = [{"role": r, "content": t} for r, t in [
         ("system", "Instructions"), ("user", "Previous"), ("assistant", "Response"), ("user", "Next")]]
+    streamed = []
+    if recording:
+        recording.on_audio = streamed.append
     result = asyncio.run(nova_turn(hosted[0], pilots.NOVA_ID, messages, "feminine", key, recording))
-    assert result["answer"] == "Hello"
+    assert result["answer"] == "Hello. And goodbye."
     assert result["usage"]["input_tokens"] == (14 if recording else 10)
     assert result["usage"]["output_tokens"] == (7 if recording else 4)
     assert sent[1]["promptStart"]["audioOutputConfiguration"]["voiceId"] == "tiffany"
@@ -254,7 +269,8 @@ def test_nova_byok_protocol_sends_history_and_uses_final_transcript(hosted, monk
         assert len([event for event in sent if "sessionStart" in event]) == 2
         assert "Get a compass" in text_inputs[1] and "Instructions" in text_inputs[1]
         assert text_inputs[2:] == ["Previous", "Response"]
-        assert len(base64.b64decode(result["voice_audio"])) == 46  # WAV header + final sample only
+        assert base64.b64decode(result["voice_audio"])[44:] == bytes([0, 0, 2, 2])
+        assert streamed == ["AAA=", "AgI="]
     else:
         assert text_inputs == [m["content"] for m in messages]
     assert list(sent[-1]) == ["sessionEnd"]
@@ -318,3 +334,41 @@ def test_direct_microphone_turn_routes_and_keeps_only_transcript(hosted, monkeyp
         bot = save(hosted, bot, voice_mode=mode)
         assert bot["config"]["voice_model"] is None
         assert user("alice").post(preview, json=data).status_code == 403
+
+
+@pytest.mark.parametrize("revoke", [False, True])
+def test_public_nova_stream_checks_access_before_audio_and_replays_transcript(hosted, monkeypatch, revoke):
+    from asklit.hosted import nova_voice
+    from asklit.hosted.models import Document
+    settings, store, _, client, _, _ = hosted
+    bot = save(hosted, new_bot(hosted), voice_model=pilots.NOVA, top_k=1)
+    with store.transaction() as db:
+        db.add(Document(bot_id=bot["id"], filename="Intake.txt", knowledgebase="default", status="ready",
+                        content_hash="test", storage_key="test", size=40, embedding_model="test",
+                        chunks=[{"page_number": 1, "content": "Pick up a purple compass."}], embeddings=[[1.0]]))
+    publish(hosted, bot)
+    calls = []
+    async def provider(settings, model, messages, persona, key, recording):
+        calls.append(model)
+        assert "purple compass" in messages[0]["content"] and recording.references
+        recording.question = "What first?"
+        if revoke:
+            with store.transaction() as db:
+                db.get(Organization, "school").disabled_voice_pilots = [pilots.NOVA]
+        recording.on_audio("AAA=")
+        return {"answer": "Pick up a purple compass.", "voice_audio": "unused"}
+    monkeypatch.setattr(nova_voice, "nova_turn", provider)
+    path, headers = conversation(hosted, bot)
+    headers["Accept"] = "application/x-ndjson"
+    body = {**microphone_turn(), "request_id": "listen"}
+    response = client.post(path + "/messages", headers=headers, json=body)
+    assert response.headers["content-type"].startswith("application/x-ndjson")
+    frames = [json.loads(line) for line in response.iter_lines()]
+    if revoke:
+        assert len(frames) == 1 and frames[0]["status"] == 403 and "audio" not in frames[0]
+    else:
+        audio, done = frames
+        assert audio == {"audio": "AAA="}
+        assert "voice_audio" not in done["result"] and done["result"]["sources"][0]["filename"] == "Intake.txt"
+        assert client.post(path + "/messages", headers=headers, json=body).json() == done["result"]
+    assert calls == [pilots.NOVA_ID]

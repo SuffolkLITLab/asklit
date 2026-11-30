@@ -10,6 +10,7 @@ import { createVoiceController } from './asklitVoice';
 
 export type VoiceHandle = {
   reply: (text: string, audio?: string) => Promise<void>;
+  streamPlayback: () => ((pcm: Uint8Array) => void) | null;
   isActive: () => boolean;
   stop: () => void;
   wait: () => void;
@@ -91,6 +92,7 @@ const AskLitVoiceControls = forwardRef<VoiceHandle, Props>(
     useImperativeHandle(
       ref,
       () => ({
+        streamPlayback: () => controller.current?.streamPlayback() ?? null,
         isActive: () => !!controller.current?.isActive(),
         reply: async (text, audio) => {
           await controller.current?.reply(text, [], audio);
@@ -102,6 +104,7 @@ const AskLitVoiceControls = forwardRef<VoiceHandle, Props>(
     );
     const config = () => ({
       mode,
+      voiceModel: props.policy.voice_model,
       loop,
       readReplies: live || readReplies,
       speakMode: props.policy.speak_mode || 'browser',

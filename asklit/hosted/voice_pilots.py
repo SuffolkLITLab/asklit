@@ -45,6 +45,7 @@ class VoiceRecording:
         self.has_documents = has_documents
         self.question = ""
         self.references = None
+        self.on_audio = None
 
     async def search(self, name, args):
         question = args.get("question")
@@ -337,16 +338,21 @@ def answer(settings, selection, messages, persona, recording=None):
     if recording:
         if recording.has_documents and model in (GEMINI, OPENAI):
             messages[0]["content"] += "\nBefore answering, call lookup_question with the participant's spoken question. Ground the answer in its references."
-        if recording.has_documents or model == OPENAI:
+        needs_lookup = recording.has_documents and recording.references is None
+        if needs_lookup or model == OPENAI:
             price["max_tokens"] = 2 * MAX_TOKENS
-        price["budget_extra_input_tokens"] = 4000 + (32000 if recording.has_documents else 0)
+        price["budget_extra_input_tokens"] = 4000 + (32000 if needs_lookup else 0)
         price["budget_input_usd_per_million"] = max(rates[:2])
     handle = begin_call(settings, "voice-pilot-" + billing.source, price, messages, voice_selection=selection)
     started = time.monotonic()
     try:
-        result = asyncio.run(asyncio.wait_for(provider(settings, model, messages, persona, key, recording=recording), 90))
+        # Sonic final transcript blocks can follow the original playback clock.
+        timeout = 150 if model == NOVA_ID else 90
+        result = asyncio.run(asyncio.wait_for(provider(settings, model, messages, persona, key, recording=recording), timeout))
     except Exception as exc:
         finish_call(handle, "failed", None, time.monotonic() - started)
+        if isinstance(exc, HTTPException):
+            raise
         logging.getLogger(__name__).warning("Voice turn failed for %s (%s)", model, type(exc).__name__)
         raise HTTPException(502, "The voice model could not answer. You can send a text message.") from None
     usage = result.pop("usage", None)

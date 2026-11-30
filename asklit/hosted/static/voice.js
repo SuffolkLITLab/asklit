@@ -54,6 +54,70 @@
       null
     );
   }
+  function wavHeader(frames, rate) {
+    const buffer = new ArrayBuffer(44),
+      view = new DataView(buffer);
+    const write = (offset, text) =>
+      [...text].forEach((c, i) => view.setUint8(offset + i, c.charCodeAt(0)));
+    write(0, 'RIFF');
+    view.setUint32(4, 36 + frames * 2, true);
+    write(8, 'WAVE');
+    write(12, 'fmt ');
+    view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true);
+    view.setUint16(22, 1, true);
+    view.setUint32(24, rate, true);
+    view.setUint32(28, rate * 2, true);
+    view.setUint16(32, 2, true);
+    view.setUint16(34, 16, true);
+    write(36, 'data');
+    view.setUint32(40, frames * 2, true);
+    return buffer;
+  }
+
+  async function readVoiceStream(response, play) {
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let pending = '', size = 0;
+    const chunks = [];
+    try {
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) throw new Error('The voice response was interrupted.');
+        pending += decoder.decode(value, { stream: true });
+        let end;
+        while ((end = pending.indexOf('\n')) !== -1) {
+          const event = JSON.parse(pending.slice(0, end));
+          pending = pending.slice(end + 1);
+          if (event.detail) {
+            throw Object.assign(new Error(event.detail), { status: event.status, code: event.code });
+          }
+          if (event.result) {
+            if (size) {
+              // Keep the complete WAV for the existing Read reply control.
+              const wav = new Blob([wavHeader(size / 2, 24000), ...chunks], { type: 'audio/wav' });
+              event.result.voice_audio = await new Promise((resolve, reject) => {
+                const file = new FileReader();
+                file.onload = () => resolve(file.result.split(',')[1]);
+                file.onerror = () => reject(file.error);
+                file.readAsDataURL(wav);
+              });
+            }
+            return event.result;
+          }
+          const pcm = Uint8Array.from(atob(event.audio), c => c.charCodeAt(0));
+          size += pcm.byteLength;
+          if (pcm.byteLength % 2 || size > 24000 * 2 * 120) throw new Error('Invalid voice audio.');
+          chunks.push(pcm);
+          play(pcm);
+        }
+      }
+    } finally {
+      await reader.cancel();
+      reader.releaseLock();
+    }
+  }
+
   function createVoiceController(options) {
     const env = options.env || window;
     let epoch = 0,
@@ -70,6 +134,26 @@
       sessionTimer = null,
       turns = 0;
     let finishRecording = null;
+    let playbackContext = null, scheduledUntil = 0, lastSource = null;
+    function streamPlayback() {
+      const version = epoch;
+      if (!active || !playbackContext || config.voiceModel !== 'amazon-nova-2.5-sonic') return null;
+      return bytes => {
+        if (!active || epoch !== version || !playbackContext || !bytes.length) return;
+        const ctx = playbackContext;
+        const buffer = ctx.createBuffer(1, bytes.length / 2, 24000);
+        const samples = buffer.getChannelData(0), view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+        for (let i = 0; i < samples.length; i++) samples[i] = view.getInt16(i * 2, true) / 32768;
+        const source = ctx.createBufferSource();
+        source.buffer = buffer;
+        source.connect(ctx.destination);
+        const start = Math.max(ctx.currentTime + (lastSource ? 0 : 0.08), scheduledUntil);
+        source.start(start);
+        scheduledUntil = start + buffer.duration;
+        if (!lastSource) state('Speaking…');
+        lastSource = source;
+      };
+    }
     function state(next) {
       stage = next;
       options.onState?.({ active, stage });
@@ -92,6 +176,9 @@
     }
     function releasePlayback() {
       clearTimeout(playbackTimer);
+      if (playbackContext) void playbackContext.close().catch(() => {});
+      playbackContext = lastSource = null;
+      scheduledUntil = 0;
       env.speechSynthesis?.cancel();
       if (player) {
         player.onended = player.onerror = null;
@@ -212,31 +299,15 @@
         at += chunk.length;
       }
       const frames = Math.min(480000, Math.floor((length * 16000) / rate));
-      const buffer = new ArrayBuffer(44 + frames * 2),
-        view = new DataView(buffer);
-      const write = (offset, text) =>
-        [...text].forEach((c, i) => view.setUint8(offset + i, c.charCodeAt(0)));
-      write(0, 'RIFF');
-      view.setUint32(4, 36 + frames * 2, true);
-      write(8, 'WAVE');
-      write(12, 'fmt ');
-      view.setUint32(16, 16, true);
-      view.setUint16(20, 1, true);
-      view.setUint16(22, 1, true);
-      view.setUint32(24, 16000, true);
-      view.setUint32(28, 32000, true);
-      view.setUint16(32, 2, true);
-      view.setUint16(34, 16, true);
-      write(36, 'data');
-      view.setUint32(40, frames * 2, true);
+      const buffer = new ArrayBuffer(frames * 2), view = new DataView(buffer);
       for (let i = 0; i < frames; i++) {
         const sample = Math.max(
           -1,
           Math.min(1, samples[Math.floor((i * rate) / 16000)] || 0)
         );
-        view.setInt16(44 + i * 2, sample * (sample < 0 ? 32768 : 32767), true);
+        view.setInt16(i * 2, sample * (sample < 0 ? 32768 : 32767), true);
       }
-      return new Blob([buffer], { type: 'audio/wav' });
+      return new Blob([wavHeader(frames, 16000), buffer], { type: 'audio/wav' });
     }
     async function serviceListen(version) {
       const AudioContext = env.AudioContext || env.webkitAudioContext;
@@ -277,11 +348,17 @@
         if (finishing || version !== epoch || !active) return;
         finishing = true;
         const audio = wav(chunks, ctx.sampleRate);
+        if (heard && config.voiceModel === 'amazon-nova-2.5-sonic') {
+          source.disconnect();
+          node.disconnect();
+          context = null;
+          playbackContext = ctx;
+        }
         releaseCapture();
         if (!heard) return fail('No speech was detected. Try again.');
         state(config.mode === 'voice-to-voice' ? 'Thinking…' : 'Transcribing…');
         try {
-          if (!(await check(version, 'listen'))) return;
+          if (config.mode !== 'voice-to-voice' && !(await check(version, 'listen'))) return;
           if (config.mode === 'voice-to-voice') {
             if (++turns > 12) return fail('Start a new conversation to continue using voice.');
             const bytes = new Uint8Array(await audio.arrayBuffer());
@@ -312,7 +389,7 @@
           heard = voiced >= 0.25;
           silent = 0;
         } else silent += samples.length / ctx.sampleRate;
-        if ((heard && silent > 1.4) || frames / ctx.sampleRate >= 30)
+        if ((heard && silent > (config.voiceModel === 'amazon-nova-2.5-sonic' ? 0.95 : 1.4)) || frames / ctx.sampleRate >= 30)
           void finish();
         else if (!heard && frames / ctx.sampleRate > 10)
           fail('No speech was detected. Try again.');
@@ -356,6 +433,11 @@
         releasePlayback();
         if (config.loop) void listen(version);
         else stop();
+      }
+      if (lastSource && playbackContext) {
+        if (playbackContext.currentTime >= scheduledUntil) complete();
+        else lastSource.onended = complete;
+        return;
       }
       if (config.mode === 'voice-to-voice' && !recordedAudio) return stop();
       if (!config.readReplies) return complete();
@@ -427,6 +509,7 @@
     env.document?.addEventListener('visibilitychange', hidden);
     return {
       start,
+      streamPlayback,
       stop,
       reply,
       read,
@@ -445,5 +528,5 @@
       },
     };
   }
-  return { createVoiceController, speakable, pickVoice };
+  return { createVoiceController, speakable, pickVoice, readVoiceStream };
 });

@@ -120,17 +120,21 @@ async function request(
   token = "",
   authenticated = false,
   asBlob = false,
+  playback = null,
 ) {
   const response = await fetch(path, {
     method,
     credentials: authenticated ? "same-origin" : "omit",
     headers: {
       ...(body && !(body instanceof FormData) ? { "Content-Type": "application/json" } : {}),
+      ...(playback ? { Accept: "application/x-ndjson" } : {}),
       ...(token ? { Authorization: "Bearer " + token } : {}),
       ...(authenticated && csrf ? { "X-CSRF-Token": csrf } : {}),
     },
     body: body instanceof FormData ? body : body ? JSON.stringify(body) : undefined,
   });
+  if (playback && response.ok && response.headers.get("content-type")?.includes("application/x-ndjson"))
+    return AskLitVoice.readVoiceStream(response, playback);
   const value = response.ok && asBlob ? null : await response.json().catch(() => ({}));
   if (!response.ok) {
     const error = new Error(
@@ -299,7 +303,7 @@ async function sendMessage(event, audio) {
       `/api/public/conversations/${session.id}/messages`,
       "POST",
       retry,
-      session.token,
+      session.token, false, false, audio ? chatVoice.streamPlayback() : null,
     );
     pending.remove();
     pending = null;

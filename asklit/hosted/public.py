@@ -22,6 +22,7 @@ from .access import (
 )
 from .security import digest, reserve_calls, token
 from . import voice_pilots
+from .voice_stream import voice_response
 from .speech import reserve_speech, voice_policy, instructor_voice, add_public_speech_routes
 from .usage import meter
 from .uploads import (MAX_BYTES, MAX_CHARS, MAX_FILES, convert_upload, filename_for, reserve_upload, upload_metadata)
@@ -348,14 +349,47 @@ def public_router(settings, store, runtime):
             )
             history = conversation.messages
             profile = conversation.profile
-        try:
-            extra = {"attachments": [{"filename": a.filename, "text": a.text} for a in attachments]} if attachments else {}
-            if body.voice:
-                extra["voice_model"] = voice_model
-                extra["voice_input"] = body.voice_input
-            with meter(store, bot, "public_chat"):
-                result = runtime.answer(config, docs, body.message, profile, history, **extra)
-        except Exception as exc:
+
+        def check_audio_access():
+            with store.transaction() as db:
+                conv = authorized_conversation(db, conversation_id, request)
+                if conv.active_request != body.request_id or conv.busy_until <= time.time():
+                    raise HTTPException(410, "This voice turn has expired.")
+                current = public_bot(db, conv.bot_id)
+                latest = db.get(Revision, current.published_id).config
+                if voice_pilots.selected(latest, db.get(Organization, current.org_id), settings,
+                                         db.get(User, current.owner_id), current) != voice_model:
+                    raise HTTPException(403, "Voice settings changed. Send a new message.")
+
+        def finish(on_audio=None):
+            try:
+                extra = {"attachments": [{"filename": a.filename, "text": a.text} for a in attachments]} if attachments else {}
+                if body.voice:
+                    extra["voice_model"] = voice_model
+                    extra["voice_input"] = body.voice_input
+                    if on_audio:
+                        extra["on_audio"] = on_audio
+                with meter(store, bot, "public_chat"):
+                    result = runtime.answer(config, docs, body.message, profile, history, **extra)
+            except Exception as exc:
+                with store.transaction() as db:
+                    conv = db.scalar(
+                        select(Conversation)
+                        .where(Conversation.id == conversation_id)
+                        .with_for_update()
+                    )
+                    turn = db.get(Turn, (conversation_id, body.request_id))
+                    if turn:
+                        turn.status = "failed"
+                    if conv and conv.active_request == body.request_id:
+                        conv.busy_until = 0
+                from .budget import BillingError
+                if isinstance(exc, BillingError) or (body.voice and isinstance(exc, HTTPException)):
+                    raise exc
+                raise HTTPException(
+                    502,
+                    "The assistant could not answer. Please try again with a new request.",
+                ) from None
             with store.transaction() as db:
                 conv = db.scalar(
                     select(Conversation)
@@ -363,73 +397,57 @@ def public_router(settings, store, runtime):
                     .with_for_update()
                 )
                 turn = db.get(Turn, (conversation_id, body.request_id))
-                if turn:
-                    turn.status = "failed"
-                if conv and conv.active_request == body.request_id:
-                    conv.busy_until = 0
-            from .budget import BillingError
-            if isinstance(exc, BillingError) or (body.voice and isinstance(exc, HTTPException)):
-                raise exc
-            raise HTTPException(
-                502,
-                "The assistant could not answer. Please try again with a new request.",
-            ) from None
-        with store.transaction() as db:
-            conv = db.scalar(
-                select(Conversation)
-                .where(Conversation.id == conversation_id)
-                .with_for_update()
-            )
-            turn = db.get(Turn, (conversation_id, body.request_id))
-            if not conv or not turn:
-                return turn_error(
-                    410, "turn_failed", "This conversation has been cleared."
+                if not conv or not turn:
+                    return turn_error(
+                        410, "turn_failed", "This conversation has been cleared."
+                    )
+                current_bot = db.get(Bot, conv.bot_id)
+                active = (
+                    current_bot
+                    and not current_bot.archived
+                    and not db.get(Organization, current_bot.org_id).archived
+                    and current_bot.published_id
+                    and conversation_allowed(db, current_bot, conv, settings)
                 )
-            current_bot = db.get(Bot, conv.bot_id)
-            active = (
-                current_bot
-                and not current_bot.archived
-                and not db.get(Organization, current_bot.org_id).archived
-                and current_bot.published_id
-                and conversation_allowed(db, current_bot, conv, settings)
-            )
-            owns_lease = conv.active_request == body.request_id
-            if (
-                not active
-                or conv.expires <= time.time()
-                or conv.busy_until <= time.time()
-                or not owns_lease
-            ):
-                turn.status = "failed"
-                if owns_lease:
-                    conv.busy_until = 0
-                # Returning instead of raising commits the terminal status and releases
-                # the lease even if the assistant was unpublished during inference.
-                return turn_error(
-                    410 if active else 404,
-                    "turn_failed",
-                    "The answer expired or the assistant is no longer published. Start a new attempt.",
-                )
-            if body.voice:
-                latest = db.get(Revision, current_bot.published_id).config
-                try:
-                    still_allowed = voice_pilots.selected(
-                        latest, db.get(Organization, current_bot.org_id), settings,
-                        db.get(User, current_bot.owner_id), current_bot,
-                    ) == voice_model
-                except HTTPException:
-                    still_allowed = False
-                if not still_allowed:
+                owns_lease = conv.active_request == body.request_id
+                if (
+                    not active
+                    or conv.expires <= time.time()
+                    or conv.busy_until <= time.time()
+                    or not owns_lease
+                ):
                     turn.status = "failed"
-                    conv.busy_until = 0
-                    return turn_error(403, "voice_disabled", "Voice settings changed. Send a new message.")
-            conv.messages = history + [
-                {"role": "user", "content": result.get("voice_question") or body.message},
-                {"role": "assistant", "content": result["answer"]},
-            ]
-            conv.busy_until = 0
-            turn.status, turn.result = "succeeded", {k: v for k, v in result.items() if k != "voice_audio"}
-            return visible_result(db, conv.bot_id, result)
+                    if owns_lease:
+                        conv.busy_until = 0
+                    # Returning instead of raising commits the terminal status and releases
+                    # the lease even if the assistant was unpublished during inference.
+                    return turn_error(
+                        410 if active else 404,
+                        "turn_failed",
+                        "The answer expired or the assistant is no longer published. Start a new attempt.",
+                    )
+                if body.voice:
+                    latest = db.get(Revision, current_bot.published_id).config
+                    try:
+                        still_allowed = voice_pilots.selected(
+                            latest, db.get(Organization, current_bot.org_id), settings,
+                            db.get(User, current_bot.owner_id), current_bot,
+                        ) == voice_model
+                    except HTTPException:
+                        still_allowed = False
+                    if not still_allowed:
+                        turn.status = "failed"
+                        conv.busy_until = 0
+                        return turn_error(403, "voice_disabled", "Voice settings changed. Send a new message.")
+                conv.messages = history + [
+                    {"role": "user", "content": result.get("voice_question") or body.message},
+                    {"role": "assistant", "content": result["answer"]},
+                ]
+                conv.busy_until = 0
+                turn.status, turn.result = "succeeded", {k: v for k, v in result.items() if k != "voice_audio"}
+                return visible_result(db, conv.bot_id, result)
+
+        return voice_response(request, voice_model, finish, check_audio_access)
 
     add_public_speech_routes(router, settings, store, authorized_conversation)
     return router

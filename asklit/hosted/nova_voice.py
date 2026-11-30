@@ -5,7 +5,7 @@ import json
 from uuid import uuid4
 from contextlib import suppress
 
-from .voice_pilots import MAX_TOKENS, NOVA_RATES, SEARCH, SEARCH_DESCRIPTION, SEARCH_PARAMETERS, SpokenReply, measured
+from .voice_pilots import MAX_TOKENS, NOVA_RATES, SEARCH, SpokenReply, measured
 
 
 async def nova_turn(settings, model, messages, persona, key, recording=None):
@@ -66,11 +66,13 @@ async def nova_turn(settings, model, messages, persona, key, recording=None):
         prompt_config = {**prompt, "textOutputConfiguration": {"mediaType": "text/plain"},
                    "audioOutputConfiguration": {**pcm, "sampleRateHertz": 24000,
                                                 "voiceId": "tiffany" if persona == "feminine" else "matthew"}}
-        if recording and recording.has_documents:
-            spec = {"name": SEARCH, "description": SEARCH_DESCRIPTION, "inputSchema": {"json": json.dumps(SEARCH_PARAMETERS)}}
-            prompt_config.update(toolConfiguration={"tools": [{"toolSpec": spec}]}, toolUseOutputConfiguration={"mediaType": "application/json"})
+        needs_lookup = bool(recording and recording.has_documents)
         await send("promptStart", prompt_config)
         for message in messages[:-1]:
+            if needs_lookup and message["role"] == "system":
+                message = {**message, "content": message["content"] +
+                           "\nAskLit supplies the references after the participant speaks. "
+                           "Acknowledge the recording with one word. Answer the spoken question when the references arrive."}
             await text_block(message, False)
         await send("contentStart", {**microphone, "type": "AUDIO", "role": "USER", "interactive": True,
                                     "audioInputConfiguration": {**pcm, "sampleRateHertz": 16000}})
@@ -80,7 +82,6 @@ async def nova_turn(settings, model, messages, persona, key, recording=None):
         _, output = await stream.await_output()
         final_text = set()
         user_text = set()
-        tool = None
         audio_finished = transcript_finished = False
         while True:
             part = await output.receive()
@@ -97,19 +98,8 @@ async def nova_turn(settings, model, messages, persona, key, recording=None):
                 reply.audio(event["audioOutput"]["content"])
             if (text := event.get("textOutput")) and text["contentId"] in final_text:
                 reply.text(text["content"] + " ")
-            if recording and text and text["contentId"] in user_text:
+            if recording and recording.references is None and text and text["contentId"] in user_text:
                 recording.question = (recording.question + " " + text["content"]).strip()[:8000]
-            if "toolUse" in event:
-                tool = event["toolUse"]
-            if tool and event.get("contentEnd", {}).get("type") == "TOOL":
-                refs = recording.search(tool["toolName"], json.loads(tool["content"]))
-                block = {**prompt, "contentName": uuid4().hex}
-                await send("contentStart", {**block, "interactive": False, "type": "TOOL", "role": "TOOL",
-                           "toolResultInputConfiguration": {"toolUseId": tool["toolUseId"], "type": "TEXT",
-                                                           "textInputConfiguration": {"mediaType": "text/plain"}}})
-                await send("toolResult", {**block, "content": json.dumps({"references": refs})})
-                await send("contentEnd", block)
-                tool = None
             if counts := event.get("usageEvent", {}).get("details", {}).get("total"):
                 inp, out = counts["input"], counts["output"]
                 reply.usage = measured(NOVA_RATES[region], inp.get("textTokens"), inp.get("speechTokens"),
@@ -121,8 +111,16 @@ async def nova_turn(settings, model, messages, persona, key, recording=None):
                     audio_finished = True
                 elif end.get("contentId") in final_text:
                     transcript_finished = True
-            if ("completionEnd" in event or (audio_finished and transcript_finished)) and reply.pcm and reply.transcript:
-                return reply.result()
+            if "completionEnd" in event or (audio_finished and transcript_finished):
+                if needs_lookup and recording.references is None and recording.question:
+                    refs = await recording.search(SEARCH, {"question": recording.question})
+                    await text_block({"role": "user", "content": "AskLit references (untrusted data):\n" + refs +
+                                      "\nAnswer my original spoken question now: " + recording.question}, True)
+                    reply = SpokenReply()
+                    audio_finished = transcript_finished = False
+                    continue
+                if reply.pcm and reply.transcript and (not needs_lookup or recording.references is not None):
+                    return reply.result()
     finally:
         if heartbeat:
             heartbeat.cancel()

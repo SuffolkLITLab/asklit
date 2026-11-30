@@ -141,11 +141,18 @@ def test_disabled_during_inference_preserves_conversation(hosted, monkeypatch):
 
 
 @pytest.mark.parametrize("extended", [False, True])
-def test_gemini_wire_model_and_turn_completion(hosted, monkeypatch, extended):
+@pytest.mark.parametrize("with_documents", [False, True])
+def test_gemini_wire_model_and_turn_completion(hosted, monkeypatch, extended, with_documents):
     frames = []
     sent = []
     audio = {"modelTurn": {"parts": [{"inlineData": {"mimeType": "audio/pcm;rate=24000", "data": "AAA="}}]},
              "outputTranscription": {"text": "Hello"}, "turnComplete": True}
+    recording = None
+    if with_documents:
+        recording = pilots.VoiceRecording(microphone_turn()["voice_input"], lambda q: "Get a compass", True)
+        frames.append({"serverContent": {**audio, "outputTranscription": {"text": "An early answer"},
+                                         "interactionStatus": "IDLE"}})
+        frames.append({"serverContent": {"inputTranscription": {"text": "What should I do first?"}}})
     if extended:
         frames.append({"serverContent": {**audio, "interactionStatus": "IN_PROGRESS"}})
     frames.append({"serverContent": {**audio, "interactionStatus": "IDLE"}})
@@ -162,26 +169,44 @@ def test_gemini_wire_model_and_turn_completion(hosted, monkeypatch, extended):
     monkeypatch.setattr(pilots, "connect", connect)
     model = pilots.EXTENDED if extended else pilots.GEMINI
     result = asyncio.run(pilots.gemini_turn(hosted[0], model, [
-        {"role": "system", "content": "A prompt"}, {"role": "user", "content": "A question"}], "neutral", {"api_key": "private"}))
+        {"role": "system", "content": "A prompt"}, {"role": "user", "content": "A question"}], "neutral", {"api_key": "private"}, recording))
     setup = sent[0]["setup"]
     assert setup["model"] == "models/" + model
     assert setup["generationConfig"].get("thinkingConfig") == ({"thinkingLevel": "HIGH"} if extended else None)
+    if recording:
+        assert recording.question == "What should I do first?"
+        assert "Get a compass" in sent[-1]["clientContent"]["turns"][0]["parts"][0]["text"]
     assert result["answer"] == ("HelloHello" if extended else "Hello")
     assert base64.b64decode(result["voice_audio"]).startswith(b"RIFF")
 
 
+@pytest.mark.parametrize("with_documents", [False, True])
 @pytest.mark.parametrize("ending", [
     [{"completionEnd": {"stopReason": "END_TURN"}}],
     [{"contentEnd": {"contentId": "audio", "type": "AUDIO", "stopReason": "END_TURN"}},
      {"contentEnd": {"contentId": "said", "type": "TEXT", "stopReason": "END_TURN"}}],
 ])
-def test_nova_byok_protocol_sends_history_and_uses_final_transcript(hosted, monkeypatch, ending):
+def test_nova_byok_protocol_sends_history_and_uses_final_transcript(hosted, monkeypatch, ending, with_documents):
     from aws_sdk_bedrock_runtime import client
     from aws_sdk_bedrock_runtime.models import BidirectionalOutputPayloadPart, InvokeModelWithBidirectionalStreamOutputChunk
     from asklit.hosted.nova_voice import nova_turn
 
     sent = []
+    preliminary = []
+    recording = None
+    if with_documents:
+        recording = pilots.VoiceRecording(microphone_turn()["voice_input"], lambda q: "Get a compass", True)
+        preliminary = [
+            {"contentStart": {"contentId": "q", "role": "USER", "type": "TEXT"}},
+            {"textOutput": {"contentId": "q", "content": "What should I do first?"}},
+            {"audioOutput": {"content": "AQE="}},
+            {"contentStart": {"contentId": "said", "role": "ASSISTANT", "type": "TEXT",
+                              "additionalModelFields": '{"generationStage":"FINAL"}'}},
+            {"textOutput": {"contentId": "said", "content": "An early answer"}},
+            *ending,
+        ]
     events = iter([
+        *preliminary,
         {"contentStart": {"contentId": "plan", "role": "ASSISTANT", "type": "TEXT",
                           "additionalModelFields": '{"generationStage":"SPECULATIVE"}'}},
         {"textOutput": {"contentId": "plan", "content": "A plan"}},
@@ -216,10 +241,16 @@ def test_nova_byok_protocol_sends_history_and_uses_final_transcript(hosted, monk
     key = {"access_key_id": "byok-id", "secret_access_key": "secret", "region": "us-east-1", "session_token": "temporary"}
     messages = [{"role": r, "content": t} for r, t in [
         ("system", "Instructions"), ("user", "Previous"), ("assistant", "Response"), ("user", "Next")]]
-    result = asyncio.run(nova_turn(hosted[0], pilots.NOVA_ID, messages, "feminine", key))
+    result = asyncio.run(nova_turn(hosted[0], pilots.NOVA_ID, messages, "feminine", key, recording))
     assert result["answer"] == "Hello" and result["usage"]["input_tokens"] == 10
     assert sent[1]["promptStart"]["audioOutputConfiguration"]["voiceId"] == "tiffany"
-    assert [event["textInput"]["content"] for event in sent if "textInput" in event] == [m["content"] for m in messages]
+    text_inputs = [event["textInput"]["content"] for event in sent if "textInput" in event]
+    if recording:
+        assert recording.question == "What should I do first?"
+        assert "Get a compass" in text_inputs[-1] and recording.question in text_inputs[-1]
+        assert len(base64.b64decode(result["voice_audio"])) == 46  # WAV header + final sample only
+    else:
+        assert text_inputs == [m["content"] for m in messages]
     assert list(sent[-1]) == ["sessionEnd"]
 
 

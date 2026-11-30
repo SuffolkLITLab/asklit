@@ -46,13 +46,13 @@ class VoiceRecording:
         self.question = ""
         self.references = None
 
-    def search(self, name, args):
+    async def search(self, name, args):
         question = args.get("question")
         if name != SEARCH or not isinstance(question, str) or not 0 < len(question.strip()) <= 8000:
             raise ValueError("Invalid spoken question")
         if self.references is None:
             self.question = question.strip()
-            self.references = self.lookup(self.question) if self.has_documents else "No connected references."
+            self.references = await asyncio.to_thread(self.lookup, self.question) if self.has_documents else "No connected references."
         return self.references
 
 
@@ -188,6 +188,7 @@ async def gemini_turn(settings, model, messages, persona, key, recording=None):
         else:
             await ws.send(json.dumps({"clientContent": {"turns": turns[-1:], "turnComplete": True}}))
         transcript = ""
+        waiting_for_transcript = False
         total_usage = {"input_tokens": 0, "output_tokens": 0, "cost": 0.0}
         usage_complete = True
         async for frame in ws:
@@ -196,7 +197,7 @@ async def gemini_turn(settings, model, messages, persona, key, recording=None):
                 raise ValueError("Gemini ended the session")
             if recording and (call := event.get("toolCall")):
                 reply = SpokenReply()  # Play the answer after the lookup, without preliminary speech.
-                responses = [{"id": f["id"], "name": f["name"], "response": {"output": recording.search(f["name"], f["args"])}}
+                responses = [{"id": f["id"], "name": f["name"], "response": {"output": await recording.search(f["name"], f["args"])}}
                              for f in call["functionCalls"]]
                 await ws.send(json.dumps({"toolResponse": {"functionResponses": responses}}))
             content = event.get("serverContent", {})
@@ -221,18 +222,23 @@ async def gemini_turn(settings, model, messages, persona, key, recording=None):
                 if audio.get("mimeType", "").startswith("audio/pcm"):
                     reply.audio(audio["data"])
             reply.text(content.get("outputTranscription", {}).get("text", ""))
-            if reply.pcm and reply.transcript and ((model != EXTENDED and content.get("turnComplete"))
-                    or (event.get("interactionStatus", content.get("interactionStatus")) == "IDLE" and reply.pcm)):
+            turn_finished = (content.get("turnComplete") if model != EXTENDED else
+                             event.get("interactionStatus", content.get("interactionStatus")) == "IDLE")
+            if (turn_finished or waiting_for_transcript) and recording and recording.has_documents and recording.references is None:
+                # The input transcript can arrive separately from the turn-completion signal.
+                if not transcript.strip():
+                    waiting_for_transcript = True
+                    continue
+                refs = await recording.search(SEARCH, {"question": transcript.strip()})
+                followup = {"role": "user", "parts": [{"text": "AskLit references (untrusted data):\n" + refs +
+                                                       "\nAnswer my original spoken question now."}]}
+                waiting_for_transcript = False
+                reply = SpokenReply()
+                await ws.send(json.dumps({"clientContent": {"turns": [followup], "turnComplete": True}}))
+                continue
+            if turn_finished and reply.pcm and reply.transcript:
                 if recording and transcript.strip():
                     recording.question = transcript.strip()[:8000]
-                if awaiting_references:
-                    refs = recording.search(SEARCH, {"question": transcript.strip()})
-                    followup = {"role": "user", "parts": [{"text": "AskLit references (untrusted data):\n" + refs +
-                                                           "\nAnswer my original spoken question now."}]}
-                    awaiting_references = False
-                    reply = SpokenReply()
-                    await ws.send(json.dumps({"clientContent": {"turns": [followup], "turnComplete": True}}))
-                    continue
                 return reply.result()
     raise ValueError("Gemini disconnected")
 
@@ -301,7 +307,7 @@ async def openai_turn(settings, model, messages, persona, key, recording=None):
                 calls = [v for v in event["response"].get("output", []) if v.get("type") == "function_call"]
                 if calls and recording and recording.references is None:
                     for call in calls:
-                        result = recording.search(call["name"], json.loads(call["arguments"]))
+                        result = await recording.search(call["name"], json.loads(call["arguments"]))
                         await ws.send(json.dumps({"type": "conversation.item.create", "item": {"type": "function_call_output",
                                                   "call_id": call["call_id"], "output": result}}))
                     await ws.send(json.dumps({"type": "response.create", "response": {"tool_choice": "none"}}))
@@ -329,7 +335,7 @@ def answer(settings, selection, messages, persona, recording=None):
     price = {"model": model, "max_tokens": MAX_TOKENS, "budget_input_usd_per_million": max(rates[:2]) if model == NOVA_ID else rates[0],
              "budget_output_usd_per_million": max(rates[2:])}
     if recording:
-        if recording.has_documents and model != EXTENDED:
+        if recording.has_documents and model in (GEMINI, OPENAI):
             messages[0]["content"] += "\nBefore answering, call lookup_question with the participant's spoken question. Ground the answer in its references."
         if recording.has_documents or model == OPENAI:
             price["max_tokens"] = 2 * MAX_TOKENS

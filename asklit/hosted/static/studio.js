@@ -175,24 +175,14 @@ $("profile-kb").addEventListener("input", () => {
   knowledgeHint();
 });
 $("connected-files").addEventListener("input", knowledgeHint);
-let preserveMixedVoice = false;
+const authorVoicePanel = $("voice-enabled").closest("fieldset");
+const voicePanelTemplate = authorVoicePanel.cloneNode(true);
+let readAuthorVoice;
 function readConfig() {
   readProfile();
-  const mode = document.querySelector('[name="voice-mode"]:checked').value;
-  if (mode === "voice-to-voice" && !$("voice-model").value && $("voice-enabled").checked)
-    throw new Error("Select a voice model for voice-to-voice mode.");
   Object.assign(bot.config, {
-    voice_mode: preserveMixedVoice ? null : mode,
+    ...readAuthorVoice(),
     show_citations: $("show-citations").checked,
-    voice_funding: $("voice-funding").value,
-    voice_model: mode === "voice-to-voice" ? $("voice-model").value || null : null,
-    voice_extended_thinking: mode === "voice-to-voice" && $("voice-model").value === "gemini-3.8-live" && $("voice-thinking").checked,
-    voice_enabled: $("voice-enabled").checked,
-    voice_listen: preserveMixedVoice ? bot.config.voice_listen : mode === "stt-llm-tts" ? "service" : "browser",
-    voice_speak: preserveMixedVoice ? bot.config.voice_speak : mode === "stt-llm-tts" ? "service" : "browser",
-    voice_persona: $("voice-persona").value,
-    voice_listen_provider: $("voice-listen-provider").value,
-    voice_speak_provider: $("voice-speak-provider").value,
     student_instructions: $("student-instructions").value,
     title: $("title").value,
     welcome: $("welcome").value,
@@ -339,46 +329,88 @@ function availableModels() {
   return [...new Set([...me.models, bot?.config?.model_preset, ...(e.models || []), e.judge_model])]
     .filter(key => key && (me.models.includes(key) || me.model_labels?.[key]));
 }
-// Grey out paid providers the host has not configured, so an author cannot pick one that cannot run.
-document.querySelectorAll('[name="voice-mode"]').forEach(radio => radio.addEventListener("click", () => {
-  preserveMixedVoice = false;
-  $("voice-legacy-mix").hidden = true;
-}));
-function voiceModeVisibility() {
-  const mode = document.querySelector('[name="voice-mode"]:checked').value;
-  $("voice-settings-body").hidden = !$("voice-enabled").checked;
-  $("voice-pipeline-options").hidden = mode !== "stt-llm-tts";
-  $("voice-live-options").hidden = mode !== "voice-to-voice";
-  thinkingVisibility();
-}
-document.querySelectorAll('[name="voice-mode"], #voice-enabled').forEach(el => el.addEventListener("change", voiceModeVisibility));
-function thinkingVisibility() {
-  $("voice-thinking-label").hidden = $("voice-model").value !== "gemini-3.8-live";
-}
-$("voice-model").addEventListener("change", thinkingVisibility);
-async function voiceProviders() {
-  try {
-    const id = bot.id;
-    const { providers, pilot_choices, organization_voice_billing, paid } = await api(`/bots/${id}/voice`);
-    if (bot?.id !== id) return;
-    $("voice-service-status").hidden = paid;
-    const update = () => {
-      const source = $("voice-funding").value;
-      const allowed = pilot_choices[source];
-      for (const opt of $("voice-model").options) opt.disabled = !!opt.value && !allowed.includes(opt.value);
-      const payer = source === "creator" ? "the AskLit owner's account" :
-        source === "organization" || organization_voice_billing ? "the organization's account" : "AskLit hosting";
-      $("voice-billing-status").textContent = $("voice-model").value && !allowed.includes($("voice-model").value)
-        ? "This model is unavailable with this billing source. Check the provider key and organization settings."
-        : `Voice calls are billed to ${payer}.`;
+function configureVoicePanel(panel, item) {
+  const config = item.config;
+  const controls = {};
+  for (const node of panel.querySelectorAll("[id]")) {
+    controls[node.id] = node;
+    if (panel !== authorVoicePanel) node.removeAttribute("id");
+  }
+  const field = key => controls["voice-" + key];
+  const modes = [...panel.querySelectorAll('input[type="radio"]')];
+  let mixed = !config.voice_mode && !config.voice_model &&
+    (config.voice_listen || "browser") !== (config.voice_speak || "browser");
+  const initialMode = config.voice_mode || (config.voice_model ? "voice-to-voice" :
+    [config.voice_listen, config.voice_speak].includes("service") ? "stt-llm-tts" : "browser");
+  for (const radio of modes) {
+    if (panel !== authorVoicePanel) radio.name = "admin-voice-mode-" + item.id;
+    radio.checked = radio.value === initialMode;
+    radio.onclick = () => { mixed = false; update(); };
+  }
+  const mode = () => modes.find(radio => radio.checked).value;
+  field("enabled").checked = config.voice_enabled !== false;
+  field("thinking").checked = !!config.voice_extended_thinking;
+  field("model").value = config.voice_model || "";
+  field("persona").value = config.voice_persona || "neutral";
+  for (const key of ["funding", "listen-provider", "speak-provider"])
+    field(key).value = config["voice_" + key.replace("-", "_")] || "default";
+
+  let policy;
+  function update() {
+    field("settings-body").hidden = !field("enabled").checked;
+    field("legacy-mix").hidden = !mixed;
+    field("pipeline-options").hidden = mode() !== "stt-llm-tts";
+    field("live-options").hidden = mode() !== "voice-to-voice";
+    field("thinking-label").hidden = field("model").value !== "gemini-3.8-live";
+    const source = field("funding").value;
+    const allowed = policy?.pilot_choices[source] || [];
+    for (const opt of field("model").options) opt.disabled = !!opt.value && !allowed.includes(opt.value);
+    field("service-status").hidden = !policy || policy.paid;
+    if (!policy) return;
+    const payer = source === "creator" ? "the AskLit owner's account" :
+      source === "organization" || policy.organization_voice_billing ? "the organization's account" : "AskLit hosting";
+    field("billing-status").textContent = field("model").value && !allowed.includes(field("model").value)
+      ? "This model is unavailable with this billing source. Check the provider key and organization settings."
+      : `Voice calls are billed to ${payer}.`;
+    for (const direction of ["listen", "speak"]) {
+      const select = field(direction + "-provider");
+      for (const opt of select.options)
+        opt.disabled = opt.value !== "default" && !policy.providers[direction].includes(opt.value) && opt.value !== select.value;
+    }
+  }
+  panel.onchange = update;
+  update();
+  // Admins may open one draft in a long list. Load that AskLit's choices on demand.
+  const loadPolicy = async () => {
+    try {
+      const result = await api(`/bots/${item.id}/voice`);
+      if (panel.onchange !== update) return;
+      policy = result;
+      update();
+    } catch {
+      if (panel.onchange === update) field("billing-status").textContent = "Could not load voice models. Reopen the settings to retry.";
+    }
+  };
+  if (panel === authorVoicePanel) void loadPolicy();
+  else {
+    const details = panel.closest("details");
+    details.addEventListener("toggle", () => { if (details.open && !policy) void loadPolicy(); });
+  }
+  return () => {
+    const selected = mode();
+    const live = selected === "voice-to-voice";
+    if (live && !field("model").value && field("enabled").checked)
+      throw new Error("Select a voice model for voice-to-voice mode.");
+    const method = selected === "stt-llm-tts" ? "service" : "browser";
+    return {
+      voice_enabled: field("enabled").checked, voice_mode: mixed ? null : selected,
+      voice_listen: mixed ? config.voice_listen : method, voice_speak: mixed ? config.voice_speak : method,
+      voice_model: live ? field("model").value || null : null, voice_funding: field("funding").value,
+      voice_extended_thinking: live && field("model").value === "gemini-3.8-live" && field("thinking").checked,
+      voice_persona: field("persona").value, voice_listen_provider: field("listen-provider").value,
+      voice_speak_provider: field("speak-provider").value
     };
-    $("voice-funding").onchange = update;
-    $("voice-model").onchange = update;
-    update();
-    for (const [id, direction] of [["voice-listen-provider", "listen"], ["voice-speak-provider", "speak"]])
-      for (const opt of $(id).options)
-        opt.disabled = opt.value !== "default" && !providers[direction].includes(opt.value) && opt.value !== $(id).value;
-  } catch { /* the choices stay selectable; the server still rejects unavailable ones */ }
+  };
 }
 async function openBot(id) {
   if (dirty && !confirm("Leave this draft without saving your changes?"))
@@ -408,22 +440,7 @@ async function openBot(id) {
   availableModels().forEach((m) => option($("model"), m, me.model_labels?.[m] || m));
   $("model").value = bot.config.model_preset;
   $("show-citations").checked = bot.config.show_citations !== false;
-  $("voice-funding").value = bot.config.voice_funding || "default";
-  $("voice-model").value = bot.config.voice_model || "";
-  $("voice-thinking").checked = !!bot.config.voice_extended_thinking;
-  thinkingVisibility();
-  $("voice-enabled").checked = bot.config.voice_enabled !== false;
-  preserveMixedVoice = !bot.config.voice_mode && !bot.config.voice_model &&
-    (bot.config.voice_listen || "browser") !== (bot.config.voice_speak || "browser");
-  $("voice-legacy-mix").hidden = !preserveMixedVoice;
-  const mode = bot.config.voice_mode || (bot.config.voice_model ? "voice-to-voice" :
-    [bot.config.voice_listen, bot.config.voice_speak].includes("service") ? "stt-llm-tts" : "browser");
-  document.querySelector(`[name="voice-mode"][value="${mode}"]`).checked = true;
-  voiceModeVisibility();
-  $("voice-persona").value = bot.config.voice_persona || "neutral";
-  $("voice-listen-provider").value = bot.config.voice_listen_provider || "default";
-  $("voice-speak-provider").value = bot.config.voice_speak_provider || "default";
-  void voiceProviders();
+  readAuthorVoice = configureVoicePanel(authorVoicePanel, bot);
   $("student-instructions").value = bot.config.student_instructions || "";
   $("instructor-notes").value = bot.instructor_notes || "";
   $("instructor-shared").checked = !!bot.instructor_shared;
@@ -1895,6 +1912,7 @@ async function manageAccountBots(user, orgId) {
     const form = el("form");
     const fields = {};
     const {title, description = "", welcome = "", ...advanced} = item.config;
+    for (const key of Object.keys(advanced)) if (key.startsWith("voice_")) delete advanced[key];
     for (const [key, value, caption] of [
       ["title", title, "Title"], ["description", description, "Description"],
       ["welcome", welcome, "Welcome message"], ["advanced", JSON.stringify(advanced, null, 2), "Additional draft settings (JSON)"]
@@ -1906,16 +1924,21 @@ async function manageAccountBots(user, orgId) {
       label.append(fields[key]);
       form.append(label);
     }
+    const voicePanel = voicePanelTemplate.cloneNode(true);
+    const advancedSettings = el("details");
+    advancedSettings.append(el("summary", "Advanced settings"), fields.advanced.parentElement);
+    form.append(voicePanel, advancedSettings);
     const save = el("button", "Save draft");
     form.append(save);
     details.append(form);
+    const readVoice = configureVoicePanel(voicePanel, item);
     const error = el("p", "", "error-text");
     error.setAttribute("role", "status");
     form.onsubmit = async event => {
       event.preventDefault();
       save.disabled = true;
       try {
-        const config = {...JSON.parse(fields.advanced.value), title: fields.title.value,
+        const config = {...JSON.parse(fields.advanced.value), ...readVoice(), title: fields.title.value,
           description: fields.description.value, welcome: fields.welcome.value};
         const saved = await api(`/bots/${item.id}`, "PUT", {version: item.version, config});
         Object.assign(item, saved);
@@ -1937,12 +1960,20 @@ async function manageAccountBots(user, orgId) {
         renderStatus();
       } catch (e) { error.textContent = e.message; }
     });
+    const updatePublication = action("Publish saved changes", async () => {
+      try {
+        const revision = await api(`/bots/${item.id}/publish`, "POST", {version: item.version});
+        item.published_id = revision.revision_id;
+        error.textContent = "Saved draft published.";
+      } catch (e) { error.textContent = e.message; }
+    });
     function renderStatus() {
+      updatePublication.hidden = !item.published_id;
       status.textContent = `${item.organization} · ${item.published_id ? "Published" : "Private draft"}`;
       publish.textContent = item.published_id ? "Unpublish" : "Publish saved draft";
     }
     renderStatus();
-    section.append(heading, status, details, publish, error);
+    section.append(heading, status, details, updatePublication, publish, error);
     list.append(section);
   }
   $("account-bots-dialog").showModal();

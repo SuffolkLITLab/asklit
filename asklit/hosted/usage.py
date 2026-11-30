@@ -49,7 +49,7 @@ def usage_router(settings, store):
     router=APIRouter(prefix='/api')
 
     @router.get('/operator/accounts')
-    def accounts(request: Request, page: int=Query(1,ge=1), q: str=Query("",max_length=320), status: Literal["all", "pending", "approved", "deleted"]="all"):
+    def accounts(request: Request, page: int=Query(1,ge=1), page_size: int=Query(100,ge=1,le=100), q: str=Query("",max_length=320), status: Literal["all", "pending", "approved", "deleted"]="all"):
         with store.transaction() as db:
             platform_operator(db,request)
             stmt = select(User).where(User.approval_deleted.is_(status == "deleted"))
@@ -58,8 +58,8 @@ def usage_router(settings, store):
             if q.strip():
                 term = q.strip().lower()
                 stmt = stmt.where(or_(func.lower(User.name).contains(term, autoescape=True), func.lower(User.email).contains(term, autoescape=True), func.lower(User.id).contains(term, autoescape=True)))
-            users=db.scalars(stmt.order_by(User.author_approved,User.id).offset((page-1)*100).limit(101)).all()
-            return {'has_more':len(users)>100,'page':page,'accounts':[{'id':u.id,'name':u.name,'email':u.email,'approved':u.author_approved,'operator':u.platform_admin,'request_deleted':u.approval_deleted} for u in users[:100]]}
+            users=db.scalars(stmt.order_by(User.author_approved,User.id).offset((page-1)*page_size).limit(page_size+1)).all()
+            return {'has_more':len(users)>page_size,'page':page,'accounts':[{'id':u.id,'name':u.name,'email':u.email,'approved':u.author_approved,'operator':u.platform_admin,'request_deleted':u.approval_deleted} for u in users[:page_size]]}
 
     @router.patch('/operator/accounts/{user_id}')
     def approve(user_id: str, body: Approval, request: Request):

@@ -53,13 +53,17 @@ def membership(db, org_id, user_id, admin=False):
     return member
 
 
-def accessible_bot(db, bot_id, user_id, lock=False):
+def accessible_bot(db, bot_id, user_id, lock=False, *, allow_operator=False):
     stmt = select(Bot).where(Bot.id == bot_id, Bot.archived.is_(False))
     if lock:
         stmt = stmt.with_for_update()
     bot = db.scalar(stmt.execution_options(populate_existing=lock))
     if not bot:
         raise HTTPException(404, "Bot not found.")
+    if allow_operator and db.get(User, user_id).platform_admin:
+        if db.get(Organization, bot.org_id).archived:
+            raise HTTPException(404, "Bot not found.")
+        return bot
     member = membership(db, bot.org_id, user_id)
     if member.role == "member" and bot.owner_id != user_id:
         raise HTTPException(404, "Bot not found.")

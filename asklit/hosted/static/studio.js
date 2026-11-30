@@ -320,7 +320,7 @@ async function refreshMe() {
     $("approval-galleries").append(status);
   }
   $("operator").hidden = !me.platform_admin;
-  $("hosting-approvals").hidden = !me.approval_required;
+  $("hosting-approvals").hidden = $("account-status-filter").hidden = !me.approval_required;
   $("change-password").hidden = !me.local_account;
   for (const id of ["find-org", "approval-find-org"]) $(id).hidden = !me.can_request_membership;
   $("new-org").hidden = me.local_account;
@@ -1620,6 +1620,7 @@ async function organization() {
     );
     person.append(identity);
     row.append(person);
+    if (["owner", "admin"].includes(org.role)) row.append(action("Manage AskLits", () => manageAccountBots(member, id)));
     if (org.role !== "owner") row.append(el("span", member.role, "muted"));
     if (org.role === "owner") {
       const select = el("select");
@@ -1878,10 +1879,83 @@ function renderUsage(target, report) {
   table.append(body);const wrap=el("div",undefined,"usage-table");wrap.append(table);target.append(wrap);
 }
 async function operatorUsage() { renderUsage($("operator-usage"), await api(`/operator/usage?days=${$("operator-usage-days").value}`)); }
+bind("account-bots-close", () => $("account-bots-dialog").close());
+async function manageAccountBots(user, orgId) {
+  const items = await api(orgId ? `/organizations/${orgId}/members/${user.id}/bots` : `/operator/accounts/${user.id}/bots`);
+  const list = $("account-bots-list");
+  list.replaceChildren();
+  $("account-bots-title").textContent = `AskLits owned by ${user.name}`;
+  if (!items.length) list.append(el("p", "This account has no active AskLits."));
+  for (const item of items) {
+    const section = el("section");
+    const heading = el("h3", item.title);
+    const status = el("p");
+    const details = el("details");
+    details.append(el("summary", "Edit draft settings"));
+    const form = el("form");
+    const fields = {};
+    const {title, description = "", welcome = "", ...advanced} = item.config;
+    for (const [key, value, caption] of [
+      ["title", title, "Title"], ["description", description, "Description"],
+      ["welcome", welcome, "Welcome message"], ["advanced", JSON.stringify(advanced, null, 2), "Additional draft settings (JSON)"]
+    ]) {
+      const label = el("label", caption);
+      fields[key] = el(key === "title" ? "input" : "textarea");
+      fields[key].value = value;
+      if (key === "advanced") fields[key].rows = 12;
+      label.append(fields[key]);
+      form.append(label);
+    }
+    const save = el("button", "Save draft");
+    form.append(save);
+    details.append(form);
+    const error = el("p", "", "error-text");
+    error.setAttribute("role", "status");
+    form.onsubmit = async event => {
+      event.preventDefault();
+      save.disabled = true;
+      try {
+        const config = {...JSON.parse(fields.advanced.value), title: fields.title.value,
+          description: fields.description.value, welcome: fields.welcome.value};
+        const saved = await api(`/bots/${item.id}`, "PUT", {version: item.version, config});
+        Object.assign(item, saved);
+        heading.textContent = item.title;
+        error.textContent = "Draft saved.";
+      } catch (e) { error.textContent = e.message; }
+      finally { save.disabled = false; }
+    };
+    const publish = action("", async () => {
+      try {
+        if (item.published_id) {
+          await api(`/bots/${item.id}/unpublish`, "POST");
+          item.published_id = null;
+        } else {
+          const revision = await api(`/bots/${item.id}/publish`, "POST", {version: item.version});
+          item.published_id = revision.revision_id;
+        }
+        error.textContent = "";
+        renderStatus();
+      } catch (e) { error.textContent = e.message; }
+    });
+    function renderStatus() {
+      status.textContent = `${item.organization} · ${item.published_id ? "Published" : "Private draft"}`;
+      publish.textContent = item.published_id ? "Unpublish" : "Publish saved draft";
+    }
+    renderStatus();
+    section.append(heading, status, details, publish, error);
+    list.append(section);
+  }
+  $("account-bots-dialog").showModal();
+}
 async function approvalAccounts() {
-  if (!me?.approval_required) return;
   const generation = ++approvalGeneration;
   const query = new URLSearchParams({page: String(accountPage), q: $("approval-query").value.trim(), status: $("approval-status").value});
+  $("account-pages").hidden = true;
+  if (!query.get("q") && query.get("status") === "all") {
+    $("approval-accounts").replaceChildren();
+    return;
+  }
+  query.set("page_size", "10");
   const data=await api(`/operator/accounts?${query}`);
   if (generation !== approvalGeneration) return;
   if (!data.accounts.length && accountPage > 1) { accountPage--;return approvalAccounts(); }
@@ -1889,12 +1963,13 @@ async function approvalAccounts() {
   if (!data.accounts.length) $("approval-accounts").append(el("p", "No matching accounts or requests.", "muted"));
   for (const user of data.accounts) {
     const row=el("div",undefined,"row");
-    row.append(el("span", `${user.name} · ${user.email} · ${user.id} · ${user.request_deleted ? "Request deleted" : user.approved ? "Approved" : "Pending approval"}`));
-    if (!user.operator) row.append(action(user.approved ? "Suspend hosting" : "Approve hosting", async () => {
+    row.append(el("span", `${user.name} · ${user.email} · ${user.id}${me.approval_required ? " · " + (user.request_deleted ? "Request deleted" : user.approved ? "Approved" : "Pending approval") : ""}`));
+    row.append(action("Manage AskLits", () => manageAccountBots(user)));
+    if (me.approval_required && !user.operator) row.append(action(user.approved ? "Suspend hosting" : "Approve hosting", async () => {
       await api(`/operator/accounts/${user.id}`,"PATCH",{approved:!user.approved});
       await approvalAccounts();
     }));
-    if (!user.operator && !user.approved) row.append(action(user.request_deleted ? "Restore request" : "Delete request", async () => {
+    if (me.approval_required && !user.operator && !user.approved) row.append(action(user.request_deleted ? "Restore request" : "Delete request", async () => {
       if (user.request_deleted) {
         await api(`/operator/accounts/${user.id}/approval-request`, "POST");
         await approvalAccounts();
@@ -1907,6 +1982,7 @@ async function approvalAccounts() {
     }));
     $("approval-accounts").append(row);
   }
+  $("account-pages").hidden = accountPage === 1 && !data.has_more;
   $("accounts-prev").disabled=accountPage===1;
   $("accounts-next").disabled=!data.has_more;
 }
@@ -1970,6 +2046,7 @@ async function refreshAdminSchool() {
   $("admin-gallery-url").href = org.gallery_url;
   for (const member of members) {
     const row = el("p", `${member.name} · ${member.email} · ${member.role}${me.approval_required ? " · " + (member.approved ? "Approved" : "Pending approval") : ""} `);
+    row.append(action("Manage AskLits", () => manageAccountBots(member)));
     row.append(action("Move to organization", async () => {
       const label = el("label", "Destination organization");
       const select = el("select");

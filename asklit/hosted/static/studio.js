@@ -1746,7 +1746,14 @@ $("preview-file").onchange = async () => {
   });
 };
 
+bind("clear-voice-cache", async () => {
+  await api(`/bots/${bot.id}/voice/cache`, "DELETE");
+  notice("Voice cache cleared. The next voice start will generate a new opening.");
+});
 const previewVoice = mountVoicePanel("preview", {
+  opening: () => history.length ? "" : $("welcome").value,
+  getOpening: signal => AskLitVoice.fetchVoiceOpening(`/api/bots/${bot.id}/preview/voice/opening`,
+    { credentials: "same-origin", headers: { "X-CSRF-Token": me.csrf } }, signal),
   getPolicy: async () => {
     if (!bot) throw new Error("Open an AskLit first.");
     if (dirty) await save();

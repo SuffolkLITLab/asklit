@@ -24,6 +24,8 @@ type Props = {
   answer: string;
   answerAudio?: string;
   busy: boolean;
+  opening: string;
+  getOpening: (signal: AbortSignal) => Promise<Blob>;
   getPolicy: () => Promise<Policy>;
   transcribe: (audio: Blob) => Promise<string>;
   synthesize: (text: string) => Promise<Blob>;
@@ -52,6 +54,7 @@ const AskLitVoiceControls = forwardRef<VoiceHandle, Props>(
       const voice = createVoiceController({
         workletUrl: '/asklit-voice-worklet.js',
         getPolicy: () => latest.current.getPolicy(),
+        getOpening: (signal: AbortSignal) => latest.current.getOpening(signal),
         transcribe: (audio: Blob) => latest.current.transcribe(audio),
         synthesize: (text: string) => latest.current.synthesize(text),
         onLive: (turn: MicrophoneTurn) => latest.current.onLive(turn),
@@ -112,6 +115,7 @@ const AskLitVoiceControls = forwardRef<VoiceHandle, Props>(
       []
     );
     const config = () => ({
+      opening: props.opening,
       mode,
       loop,
       readReplies: live || readReplies,

@@ -10,12 +10,13 @@ from fastapi.responses import Response
 from .usage import meter
 from .storage import object_store
 from . import voice_pilots
+from .voice_openings import opening_audio
 from .voice_stream import voice_response
 from .live_microphone import live_socket, require_live_model
 from .speech import add_preview_speech_routes, reserve_speech
 from .contributors import DEFAULT_ID, leave_unused_default
 from .access import ensure_links, public_path
-from sqlalchemy import func, or_, select
+from sqlalchemy import delete, func, or_, select
 from asklit.experiments import parse_scenario_csv, scenarios_to_csv
 from .evaluation import plan, generate, scenario_from_scaffold, scaffold_scenarios
 
@@ -32,6 +33,7 @@ from .models import (
     Organization,
     Revision,
     User,
+    VoiceOpening,
     uid,
 )
 from .runtime import MAX_CHUNKS, profile_for, selected_documents, validate_config
@@ -895,6 +897,21 @@ def management_router(settings, store, runtime):
                 "files_to_reupload": missing,
                 "notice": "The hosted model preset is operator-controlled. Reupload source files; custom endpoints and image branding were not imported.",
             }
+
+    def opening_author(db, bot_id, request):
+        session = login_session(db, request, True)
+        return accessible_bot(db, bot_id, session.user_id, lock=True)
+
+    @router.post("/bots/{bot_id}/preview/voice/opening")
+    def preview_opening(bot_id: str, request: Request):
+        return opening_audio(store, settings, request, lambda db: opening_author(db, bot_id, request), preview=True)
+
+    @router.delete("/bots/{bot_id}/voice/cache")
+    def clear_voice_cache(bot_id: str, request: Request):
+        with store.transaction() as db:
+            opening_author(db, bot_id, request)
+            db.execute(delete(VoiceOpening).where(VoiceOpening.bot_id == bot_id))
+        return Response(status_code=204)
 
     add_preview_speech_routes(router, settings, store)
     return router

@@ -1,7 +1,7 @@
 'use client';
 
 import { FormEvent, useEffect, useRef, useState } from 'react';
-import { readVoiceStream } from './asklitVoice';
+import { fetchVoiceOpening, readVoiceStream } from './asklitVoice';
 import AskLitInstructorNotes from './AskLitInstructorNotes';
 import './voice-status.css';
 import AskLitVoiceControls, { type VoiceHandle, type MicrophoneTurn } from './AskLitVoiceControls';
@@ -860,6 +860,11 @@ export default function AskLitChat({
                 .text
             }
             synthesize={async () => (await speechRequest('speech')) as Blob}
+            opening={messages.length ? '' : metadata.welcome}
+            getOpening={signal => fetchVoiceOpening(`${base}/api/public/bots/${botId}/voice/opening`, {
+              credentials: 'omit',
+              headers: accessToken.current ? { Authorization: 'Bearer ' + accessToken.current } : {},
+            }, signal)}
             onStage={setVoiceStage}
             onError={setError}
             onLive={turn => send({ preventDefault() {} } as FormEvent, "", undefined, turn)}

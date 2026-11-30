@@ -22,6 +22,7 @@ from .access import (
 )
 from .security import digest, reserve_calls, token
 from . import voice_pilots
+from .voice_openings import opening_audio
 from .voice_stream import voice_response
 from .live_microphone import live_socket, require_live_model
 from .speech import reserve_speech, voice_policy, instructor_voice, add_public_speech_routes
@@ -29,8 +30,8 @@ from .usage import meter
 from .uploads import (MAX_BYTES, MAX_CHARS, MAX_FILES, convert_upload, filename_for, reserve_upload, upload_metadata)
 
 
-def public_bot(db, bot_id):
-    bot = db.get(Bot, bot_id)
+def public_bot(db, bot_id, *, lock=False):
+    bot = db.get(Bot, bot_id, with_for_update=lock or None)
     if not bot or bot.archived or not bot.published_id or db.get(Organization, bot.org_id).archived:
         raise HTTPException(404, "This assistant is not published.")
     return bot
@@ -153,6 +154,14 @@ def public_router(settings, store, runtime):
                 raise
             db.flush()
             return {"token": raw, "metadata": bot_metadata(db, bot, raw)}
+
+    @router.post("/bots/{bot_id}/voice/opening")
+    def opening(bot_id: str, request: Request):
+        def authorize(db):
+            bot = public_bot(db, bot_id, lock=True)
+            require_access(db, bot, request.headers.get("authorization", "").removeprefix("Bearer "), settings)
+            return bot
+        return opening_audio(store, settings, request, authorize, preview=False)
 
     @router.post("/bots/{bot_id}/conversations")
     def start(bot_id: str, body: StartChat, request: Request):

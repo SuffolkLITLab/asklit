@@ -122,6 +122,23 @@
     }
   }
 
+  async function fetchVoiceOpening(path, init, signal) {
+    while (!signal.aborted) {
+      const response = await fetch(path, { ...init, method: 'POST', signal, cache: 'no-store' });
+      if (response.status === 202) {
+        // Another listener is generating the same opening.
+        await new Promise(resolve => setTimeout(resolve, 1000));
+        continue;
+      }
+      if (!response.ok) {
+        const detail = await response.json().catch(() => ({}));
+        throw new Error(detail.detail || 'The opening could not be loaded.');
+      }
+      return response.blob();
+    }
+    throw new DOMException('Voice stopped.', 'AbortError');
+  }
+
   // One socket per spoken turn. Buffer only the microphone frames captured
   // while the authenticated chat request and socket handshake are opening.
   function liveMicrophone(play, onAudioEnd) {
@@ -187,7 +204,7 @@
       sessionTimer = null,
       turns = 0;
     let finishRecording = null, liveTurn = null;
-    let recorder = null, handoff = null;
+    let recorder = null, handoff = null, openingRequest = null;
     let playbackContext = null, scheduledUntil = 0, lastSource = null;
     function streamPlayback() {
       const version = epoch;
@@ -220,6 +237,7 @@
             handoff.ended = false;
             handoff.after = start + (i + 1) / buffer.sampleRate;
             handoff.frames.length = 0;
+            handoff.lead.length = 0;
           }
         }
         source.start(start);
@@ -271,6 +289,8 @@
       audioUrl = null;
     }
     function stop() {
+      openingRequest?.abort();
+      openingRequest = null;
       liveTurn?.stop();
       liveTurn = null;
       ++epoch;
@@ -442,6 +462,13 @@
       if (!handoff || !recorder) return;
       const { ctx } = recorder;
       const samples = samplesAfter(event, ctx, handoff.after);
+      // A short confirmation can overlap the quiet tail of the speaker's last
+      // syllable. Keep a little context, but never trigger a turn from it.
+      if (config.liveMicrophone) {
+        const nearEnd = samplesAfter(event, ctx, handoff.after - 0.24);
+        if (nearEnd.length > samples.length)
+          handoff.lead.push(nearEnd.subarray(0, nearEnd.length - samples.length));
+      }
       if (!samples.length) return;
       if (handoff.ended && stage === 'Responding…') state('Listening…');
       handoff.frames.push(samples);
@@ -449,12 +476,13 @@
       if (handoff.frames.length > Math.ceil(30 * ctx.sampleRate / 2048)) handoff.frames.shift();
     }
     async function serviceListen(version) {
-      const isFollowUp = !!handoff && config.liveMicrophone;
+      const isFollowUp = !!handoff && (handoff.opening || config.liveMicrophone);
       if (handoff && !isFollowUp) releaseCapture();
       const graph = recorder || await openRecorder(version);
       if (!graph || version !== epoch || !active) return;
       const { ctx, node } = graph;
       const buffered = handoff?.frames || [];
+      const lead = handoff?.lead || [];
       const after = handoff?.after ?? -Infinity;
       handoff = null;
       let turn, resampleAt = 0, sentBytes = 0;
@@ -522,7 +550,7 @@
         if (turn && config.loop) {
           clearTimeout(listenTimer);
           finishRecording = null;
-          handoff = { after: Infinity, frames: [] };
+          handoff = { after: Infinity, frames: [], lead: [] };
           node.port.onmessage = bufferFollowUp;
         } else releaseCapture();
         if (!heard) return fail('No speech was detected. Try again.');
@@ -572,6 +600,9 @@
       node.port.onmessage = event => record(samplesAfter(event, ctx, after));
       state('Listening…');
       listenTimer = setTimeout(() => void finish(), 30000);
+      if (config.liveMicrophone) {
+        for (const samples of lead) streamSamples(samples);
+      }
       for (const samples of buffered) record(samples);
     }
     async function listen(version) {
@@ -585,6 +616,29 @@
         if (version === epoch) fail(e);
       }
     }
+    async function playOpening(version, audio) {
+      const graph = await openRecorder(version);
+      if (!graph || version !== epoch) return;
+      const { ctx, node } = graph;
+      const buffer = await ctx.decodeAudioData(await audio.arrayBuffer());
+      if (version !== epoch) return;
+      // Use one audio clock for the greeting and the first microphone frames.
+      // A short answer can arrive before the recording's trailing silence ends.
+      const samples = buffer.getChannelData(0);
+      let last = samples.length - 1;
+      while (last >= 0 && Math.abs(samples[last]) < 0.003) last--;
+      const source = ctx.createBufferSource();
+      source.buffer = buffer;
+      source.connect(ctx.destination);
+      const start = ctx.currentTime;
+      handoff = { opening: true, after: start + (last + 1) / buffer.sampleRate, ended: true, frames: [], lead: [] };
+      node.port.onmessage = bufferFollowUp;
+      playbackContext = ctx;
+      lastSource = source;
+      scheduledUntil = start + buffer.duration;
+      source.start(start);
+      state('Responding…');
+    }
     async function start(value) {
       stop();
       config = modes({ mode: 'browser', loop: false, readReplies: true, ...value });
@@ -596,20 +650,55 @@
         if (active)
           fail('Voice paused after ten minutes. Start it again to continue.');
       }, 600000);
+      const opening = config.opening?.trim();
+      if (opening && config.readReplies) {
+        try {
+          if (!(await check(version, 'speak'))) return;
+          let audio = null;
+          if (config.mode === 'voice-to-voice' || config.speakMode === 'service') {
+            state('Preparing opening…');
+            openingRequest = new AbortController();
+            audio = await options.getOpening(openingRequest.signal);
+            if (version !== epoch) return;
+            openingRequest = null;
+            if (config.mode === 'voice-to-voice' || config.listenMode === 'service') {
+              await playOpening(version, audio);
+              if (version !== epoch) return;
+            }
+          }
+          await reply(opening, [], audio, true);
+          return;
+        } catch (error) {
+          if (version !== epoch) return;
+          openingRequest = null;
+          releaseCapture();
+          releasePlayback();
+          options.onError?.(error.message);
+        }
+      }
       await listen(version);
     }
-    async function reply(rawText, sources, recordedAudio) {
-      const text = speakable(rawText, sources);
+    async function reply(rawText, sources, recordedAudio, opening = false) {
+      const text = opening ? rawText : speakable(rawText, sources);
       if (!active) return;
       const version = epoch;
       if (!handoff) releaseCapture();
+      let completed = false;
       function complete() {
-        if (version !== epoch || !active) return;
+        if (version !== epoch || !active || completed) return;
+        completed = true;
         liveTurn = null;
         if (handoff?.after === Infinity) handoff.after = context.currentTime;
         releasePlayback();
-        if (config.loop) void listen(version);
+        if (opening || config.loop) void listen(version);
         else stop();
+      }
+      function playbackFailed(message) {
+        if (version !== epoch || completed) return;
+        if (opening) {
+          options.onError?.('The opening could not play.');
+          complete();
+        } else fail(message);
       }
       if (lastSource && playbackContext) {
         if (handoff && Number.isFinite(handoff.after)) {
@@ -631,26 +720,22 @@
         if (!recordedAudio && !(await check(version, 'speak'))) return;
         playbackTimer = setTimeout(
           () => {
-            if (version === epoch) fail('Speech playback timed out.');
+            playbackFailed('Speech playback timed out.');
           },
           Math.max(120000, text.length * 100)
         );
         if (recordedAudio || config.speakMode === 'service') {
-          const blob = recordedAudio
-            ? new Blob([Uint8Array.from(atob(recordedAudio), c => c.charCodeAt(0))], { type: 'audio/wav' })
-            : await options.synthesize(text);
+          let blob = recordedAudio;
+          if (typeof blob === 'string')
+            blob = new Blob([Uint8Array.from(atob(blob), c => c.charCodeAt(0))], { type: 'audio/wav' });
+          if (!blob) blob = await options.synthesize(text);
           if (version !== epoch || !active) return;
           audioUrl = env.URL.createObjectURL(blob);
           const audio = new env.Audio(audioUrl);
           player = audio;
           audio.onplaying = () => { if (version === epoch) state('Responding…'); };
           audio.onended = complete;
-          audio.onerror = () => {
-            if (version === epoch)
-              fail(
-                'Audio could not play. Use Browser voice or read the reply.'
-              );
-          };
+          audio.onerror = () => playbackFailed('Audio could not play. Use Browser voice or read the reply.');
           await audio.play();
         } else {
           if (!env.speechSynthesis || !env.SpeechSynthesisUtterance)
@@ -669,15 +754,13 @@
             );
             utterance.onstart = () => { if (version === epoch) state('Responding…'); };
             utterance.onend = next;
-            utterance.onerror = () => {
-              if (version === epoch) fail('Read-aloud stopped. Try again.');
-            };
+            utterance.onerror = () => playbackFailed('Read-aloud stopped. Try again.');
             env.speechSynthesis.speak(utterance);
           };
           next();
         }
       } catch (e) {
-        if (version === epoch) fail(e);
+        playbackFailed(e);
       }
     }
     async function read(text, value, sources, recordedAudio) {
@@ -699,7 +782,9 @@
       wait() {
         if (active) {
           ++epoch;
-          if (handoff) releasePlayback();
+          openingRequest?.abort();
+          openingRequest = null;
+          if (handoff || player || env.speechSynthesis?.speaking) releasePlayback();
           releaseCapture();
           state('Thinking…');
         }
@@ -712,5 +797,5 @@
       },
     };
   }
-  return { createVoiceController, speakable, pickVoice, readVoiceStream };
+  return { createVoiceController, speakable, pickVoice, readVoiceStream, fetchVoiceOpening };
 });

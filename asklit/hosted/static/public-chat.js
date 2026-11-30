@@ -391,6 +391,9 @@ async function paidVoiceRequest(path, body, token, asBlob = false) {
   finally { setBusy(previous); }
 }
 const chatVoice = mountVoicePanel("chat", {
+  opening: () => transcript.length ? "" : metadata?.welcome || "",
+  getOpening: signal => AskLitVoice.fetchVoiceOpening(`/api/public/bots/${botId}/voice/opening`,
+    { credentials: "omit", headers: accessToken ? { Authorization: "Bearer " + accessToken } : {} }, signal),
   getPolicy: async () => {
     if (session) return request(`/api/public/conversations/${session.id}/voice`, "GET", undefined, session.token);
     const data = await request(`/api/public/bots/${botId}`, "GET", undefined, accessToken);

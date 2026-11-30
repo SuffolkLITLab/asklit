@@ -112,3 +112,45 @@ test('Stop discards buffered speech while the next policy check is pending', asy
   await mic.rearm();
   assert.deepEqual(mic.counts(), [1, 1, 1]);
 });
+
+test('stopping while the opening is being generated never starts playback or capture', async () => {
+  let loaded, signal;
+  let started = false;
+  const voice = createVoiceController({
+    env: {},
+    getPolicy: async () => ({ voice_model: 'amazon-nova-2.5-sonic' }),
+    getOpening(abortSignal) {
+      signal = abortSignal;
+      return new Promise(resolve => { loaded = resolve; });
+    },
+    onState({ stage }) { if (stage === 'Listening…' || stage === 'Responding…') started = true; },
+    onError: message => assert.fail(message),
+  });
+  const pending = voice.start({ mode: 'voice-to-voice', opening: 'Hello.' });
+  await new Promise(resolve => setImmediate(resolve));
+  voice.stop();
+  assert.equal(signal.aborted, true);
+  loaded(new Blob());
+  await pending;
+  assert.equal(started, false);
+});
+
+test('a browser greeting finishes before listening even when automatic follow-ups are off', async t => {
+  let spoken, listens = 0;
+  const voice = createVoiceController({
+    env: {
+      SpeechSynthesisUtterance: class { constructor(text) { this.text = text; } },
+      speechSynthesis: { cancel() {}, getVoices: () => [], speak(value) { spoken = value; } },
+      SpeechRecognition: class { start() { listens++; } abort() {} },
+      navigator: { language: 'en-US' },
+    },
+    onError: message => assert.fail(message),
+  });
+  t.after(voice.stop);
+  await voice.start({ mode: 'browser', loop: false, opening: 'Open Intake.pdf to begin.' });
+  assert.equal(spoken.text, 'Open Intake.pdf to begin.');
+  assert.equal(listens, 0);
+  spoken.onend();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(listens, 1);
+});

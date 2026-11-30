@@ -239,6 +239,8 @@ class Runtime:
         if voice_model:
             from . import voice_pilots
             messages[0]["content"] += "\nAnswer conversationally. Omit source numbers and filenames from the spoken reply."
+            if opening := config.get("welcome", "").strip():
+                messages[0]["content"] += "\nThe participant was shown this opening message before the conversation:\n" + opening
             recording = None
             if voice_input:
                 if context:

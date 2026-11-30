@@ -141,7 +141,7 @@
 
   // One socket per spoken turn. Buffer only the microphone frames captured
   // while the authenticated chat request and socket handshake are opening.
-  function liveMicrophone(play, onAudioEnd) {
+  function liveMicrophone(model, play, onAudioEnd) {
     let socket, ended = false, stopped = false;
     const pending = [];
     function send(frame) {
@@ -167,7 +167,7 @@
             const encoder = new TextEncoder();
             socket.onopen = () => {
               if (stopped) return socket.close();
-              socket.send(JSON.stringify({ body, ...credentials, audio_end_events: true }));
+              socket.send(JSON.stringify({ body, ...credentials, voice_model: model, audio_end_events: true }));
               for (const frame of pending) socket.send(frame);
               pending.length = 0;
             };
@@ -332,17 +332,19 @@
       const base = value.mode || 'browser';
       return { ...value, listenMode: value.listenMode || base, speakMode: value.speakMode || base };
     }
-    async function check(version, direction) {
+    async function check(version, direction, freshPolicy) {
       if (config.mode === 'voice-to-voice') {
-        const policy = await options.getPolicy();
+        const policy = freshPolicy || await options.getPolicy();
         if (version !== epoch || !active) return false;
         if (!policy.voice_model || policy.voice_unavailable || policy.enabled === false)
           throw new Error('Voice-to-voice is unavailable. You can type your question.');
-        config.liveMicrophone = policy.voice_model === 'amazon-nova-2.5-sonic' && !!options.onLive;
+        config.voiceModel = policy.voice_model;
+        config.liveInputRate = policy.live_input_rate || (policy.voice_model === 'amazon-nova-2.5-sonic' ? 16000 : 0);
+        config.liveMicrophone = !!config.liveInputRate && !!options.onLive;
         return true;
       }
       const service = (direction === 'speak' ? config.speakMode : config.listenMode) === 'service';
-      const policy = service ? await options.getPolicy() : {};
+      const policy = service ? freshPolicy || await options.getPolicy() : {};
       if (version !== epoch || !active) return false;
       const allowed = direction === 'speak' ? policy.paid_tts ?? policy.paid : policy.paid_stt ?? policy.paid;
       if (service && !allowed)
@@ -511,7 +513,7 @@
       let turn, resampleAt = 0, sentBytes = 0;
       const preroll = [];
       function writePcm(frame) {
-        const remaining = 30 * 16000 * 2 - sentBytes;
+        const remaining = 30 * config.liveInputRate * 2 - sentBytes;
         if (frame.byteLength > remaining) frame = frame.slice(0, remaining);
         if (frame.byteLength >= 256) {
           turn.write(frame);
@@ -520,7 +522,7 @@
         if (remaining - frame.byteLength < 256) void finish();
       }
       function streamSamples(samples) {
-        const step = ctx.sampleRate / 16000;
+        const step = ctx.sampleRate / config.liveInputRate;
         const count = Math.ceil((samples.length - resampleAt) / step);
         const pcm = new DataView(new ArrayBuffer(count * 2));
         for (let i = 0; i < count; i++, resampleAt += step) {
@@ -534,7 +536,7 @@
         if (preroll.length > Math.ceil(0.45 * ctx.sampleRate / samples.length)) preroll.shift();
         if (!heard) return;
         if (++turns > 12) return fail('Start a new conversation to continue using voice.');
-        turn = liveTurn = liveMicrophone(bytes => {
+        turn = liveTurn = liveMicrophone(config.voiceModel, bytes => {
           if (version !== epoch || !active) return;
           if (!finishing) void finish();
           streamPlayback()?.(bytes);
@@ -614,9 +616,10 @@
           if (config.liveMicrophone && !heard && silent > 0.16) voiced = 0;
         }
         if (config.liveMicrophone) streamSamples(samples);
+        const pause = config.mode !== 'voice-to-voice' ? 1.4 : voiced < 3 ? 0.72 : 0.95;
         if (!heard && frames / ctx.sampleRate >= (isFollowUp ? 30 : 10))
           fail('No speech was detected. Try again.');
-        else if ((heard && silent > (config.mode === 'voice-to-voice' ? 0.95 : 1.4)) ||
+        else if ((heard && silent > pause) ||
                  (!config.liveMicrophone && frames / ctx.sampleRate >= 30))
           void finish();
       }
@@ -628,10 +631,10 @@
       }
       for (const samples of buffered) record(samples);
     }
-    async function listen(version) {
+    async function listen(version, freshPolicy) {
       if (version !== epoch || !active) return;
       try {
-        if (!(await (handoff?.policy || check(version, 'listen'))) || version !== epoch || !active) return;
+        if (!(await (handoff?.policy || check(version, 'listen', freshPolicy))) || version !== epoch || !active) return;
         releasePlayback();
         if (config.mode === 'voice-to-voice' || config.listenMode === 'service') await serviceListen(version);
         else browserListen(version);
@@ -662,7 +665,7 @@
       source.start(start);
       state('Responding…');
     }
-    async function start(value) {
+    async function start(value, freshPolicy) {
       stop();
       config = modes({ mode: 'browser', loop: false, readReplies: true, ...value });
       active = true;
@@ -676,7 +679,7 @@
       const opening = config.opening?.trim();
       if (opening && config.readReplies) {
         try {
-          if (!(await check(version, 'speak'))) return;
+          if (!(await check(version, 'speak', freshPolicy))) return;
           let audio = null;
           if (config.mode === 'voice-to-voice' || config.speakMode === 'service') {
             state('Preparing opening…');
@@ -700,7 +703,7 @@
           options.onError?.(error.message);
         }
       }
-      await listen(version);
+      await listen(version, opening ? undefined : freshPolicy);
     }
     async function reply(rawText, sources, recordedAudio, opening = false) {
       const text = opening ? rawText : speakable(rawText, sources);

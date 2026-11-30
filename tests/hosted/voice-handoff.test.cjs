@@ -204,3 +204,15 @@ test('the quota fallback explains when native recognition is unavailable', async
   assert.equal(voice.isActive(), false);
   assert.match(warnings.join(' '), /Daily limit reached.*type your message/);
 });
+
+test('a brief pause within a short phrase keeps the same microphone turn open', async t => {
+  const mic = microphone(t);
+  await mic.start();
+  mic.frame(0.2);
+  for (let i = 0; i < 5; i++) mic.frame(); // A 640 ms hesitation.
+  assert.equal(mic.states.at(-1), 'Listening…');
+  mic.frame(0.2);
+  for (let i = 0; i < 6; i++) mic.frame();
+  assert.equal(mic.states.at(-1), 'Thinking…');
+  assert.deepEqual(mic.counts(), [1, 0, 1]);
+});

@@ -12,7 +12,7 @@ type Metadata = {
   id?: string;
   organization?: { name: string; slug: string | null };
   title: string;
-  voice?: { browser: boolean; paid: boolean; voice_model?: string; listen_mode?: string; speak_mode?: string; persona?: string; voice_unavailable?: boolean; enabled?: boolean };
+  voice?: { browser: boolean; paid: boolean; voice_model?: string; live_input_rate?: number; listen_mode?: string; speak_mode?: string; persona?: string; voice_unavailable?: boolean; enabled?: boolean };
   locked?: boolean;
   access_mode?: string;
   url?: string;

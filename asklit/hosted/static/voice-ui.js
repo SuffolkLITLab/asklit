@@ -36,14 +36,14 @@ function mountVoicePanel(prefix, options) {
     if (active) return voice.stop();
     try {
       setPolicy(await options.getPolicy());
-      if (!unavailable && policy.enabled !== false) await voice.start(config());
+      if (!unavailable && policy.enabled !== false) await voice.start(config(), policy);
     } catch (e) { options.onError(e.message); }
   };
   node("play").onclick = () => void voice.read(answer, config(), answerSources, answerAudio);
   node("finish").onclick = () => voice.finish();
   function hint() {
     node("hint").textContent = browserFallback ? "Using browser voice for this session." : unavailable ? "Voice is currently unavailable. You can type your question." :
-      policy.voice_model === "amazon-nova-2.5-sonic" && options.onLive ? "Nova receives microphone audio as you speak. Stop voice ends the connection." :
+      (policy.live_input_rate || policy.voice_model === "amazon-nova-2.5-sonic") && options.onLive ? "The voice model receives microphone audio as you speak. Stop voice ends the connection." :
       live() ? "Your microphone recording goes directly to the voice model when you finish speaking." :
       node("loop").checked ? "Messages send automatically. Use Stop voice to end." : "Review your dictated message before sending.";
   }

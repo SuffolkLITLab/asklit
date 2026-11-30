@@ -173,9 +173,10 @@ def voice_policy(org, settings, rules=None, owner=None, bot=None):
     policy = {"browser": True, "paid": stt and tts, "paid_stt": stt, "paid_tts": tts,
               "max_recording_seconds": MAX_SECONDS, "max_speech_characters": max_speech_chars(settings)}
     if rules and rules["enabled"] and rules.get("model"):
-        from .voice_pilots import available
+        from .voice_pilots import available, live_input_rate
         funding = rules.get("funding", "default")
         policy["voice_model"] = rules["model"]
+        policy["live_input_rate"] = live_input_rate(rules["model"])
         if not (rules["model"] in available(org, settings, funding, owner)
                 and (funding != "creator" or (bot and rules["model"] in bot.creator_voice_grants))):
             policy["voice_unavailable"] = True

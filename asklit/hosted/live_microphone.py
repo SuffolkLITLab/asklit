@@ -1,4 +1,4 @@
-"""One authenticated Nova turn over a browser WebSocket."""
+"""One authenticated voice turn over a browser WebSocket."""
 import asyncio
 import concurrent.futures
 import json
@@ -9,11 +9,12 @@ import anyio
 from fastapi import HTTPException, Request, WebSocketDisconnect
 from fastapi.responses import JSONResponse, StreamingResponse
 
-from .voice_pilots import NOVA_ID
+from .voice_pilots import NOVA, NOVA_ID, GEMINI, EXTENDED, PILOTS, live_input_rate
 
 
 class LiveMicrophone:
     def __init__(self):
+        self.model = NOVA
         self.loop = asyncio.get_running_loop()
         self.queue = asyncio.Queue()
         self.stopped = concurrent.futures.Future()
@@ -24,7 +25,8 @@ class LiveMicrophone:
 
     def feed(self, data):
         self.size += len(data)
-        if self.ended or not 256 <= len(data) <= 16384 or len(data) % 2 or self.size > 960000:
+        limit = 30 * 2 * live_input_rate(self.model)
+        if self.ended or not 256 <= len(data) <= 16384 or len(data) % 2 or self.size > limit:
             raise ValueError("Invalid microphone audio")
         self.queue.put_nowait(data)
 
@@ -72,8 +74,9 @@ class LiveMicrophone:
 
 
 def require_live_model(microphone, selection):
-    if microphone is not None and selection[0] != NOVA_ID:
-        raise HTTPException(403, "Select Nova to use live microphone streaming.")
+    model = {NOVA_ID: NOVA, EXTENDED: GEMINI}.get(selection[0], selection[0])
+    if microphone is not None and microphone.model != model:
+        raise HTTPException(403, "The selected voice model changed. Start voice again.")
 
 
 async def live_socket(socket, settings, schema, answer, target, *, preview=False):
@@ -115,6 +118,10 @@ async def live_socket(socket, settings, schema, answer, target, *, preview=False
             start = json.loads(header)
             if not isinstance(start, dict) or not isinstance(start.get("body"), dict):
                 raise ValueError("Invalid turn header")
+            # Existing Nova clients omit the model and stream 16 kHz PCM.
+            mic.model = start.get("voice_model", NOVA)
+            if mic.model not in PILOTS:
+                raise ValueError("Unknown microphone model")
             body = schema.model_validate({**start["body"], "voice": True}, context={"microphone": True})
             if body.voice_input is not None or body.message:
                 raise ValueError("Send microphone samples as binary frames")

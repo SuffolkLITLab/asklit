@@ -476,14 +476,16 @@ def test_gemini_tool_turn_completion_precedes_grounded_audio(hosted, monkeypatch
     assert result["answer"] == "Go upstairs." and played == ["AAA=", "AAA="]
 
 
+@pytest.mark.parametrize("pilot", [pilots.NOVA, pilots.GEMINI, pilots.OPENAI])
 @pytest.mark.parametrize("stop,audio_end_events", [(False, False), (False, True), (True, False)])
-def test_nova_live_microphone_streams_before_end_and_releases_turn_on_stop(hosted, monkeypatch, stop, audio_end_events):
+def test_live_microphone_streams_before_end_and_releases_turn_on_stop(hosted, monkeypatch, stop, audio_end_events, pilot):
     from threading import Event
     from asklit.hosted import nova_voice
     from asklit.hosted.models import Conversation, Turn
 
-    _, store, _, client, _, _ = hosted
-    bot = save(hosted, new_bot(hosted), voice_model=pilots.NOVA)
+    settings, store, _, client, _, _ = hosted
+    settings.gemini_api_key = settings.openai_realtime_key = "test"
+    bot = save(hosted, new_bot(hosted), voice_model=pilot)
     publish(hosted, bot)
     path, headers = conversation(hosted, bot)
     received, closed = Event(), Event()
@@ -502,10 +504,14 @@ def test_nova_live_microphone_streams_before_end_and_releases_turn_on_stop(hoste
                 "input_tokens": 9, "output_tokens": 7, "cost": 0.001}}
         finally:
             closed.set()
-    monkeypatch.setattr(nova_voice, "nova_turn", provider)
+    module, name = {pilots.NOVA: (nova_voice, "nova_turn"), pilots.GEMINI: (pilots, "gemini_turn"),
+                    pilots.OPENAI: (pilots, "openai_turn")}[pilot]
+    monkeypatch.setattr(module, name, provider)
+    policy = client.get(path + "/voice", headers=headers).json()
+    assert policy["live_input_rate"] == (24000 if pilot == pilots.OPENAI else 16000)
     with client.websocket_connect(path + "/messages/live", headers={"origin": "http://testserver"}) as ws:
         ws.send_json({"token": headers["Authorization"].split()[1], "body": {"request_id": "live"},
-                      "audio_end_events": audio_end_events})
+                      "audio_end_events": audio_end_events, "voice_model": pilot})
         ws.send_bytes(bytes(1024))
         assert received.wait(4)
         if stop:

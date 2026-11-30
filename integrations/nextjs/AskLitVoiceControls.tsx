@@ -19,7 +19,7 @@ export type VoiceHandle = {
   stop: () => void;
   wait: () => void;
 };
-type Policy = { browser: boolean; paid: boolean; enabled?: boolean; voice_model?: string; listen_mode?: string; speak_mode?: string; persona?: string; voice_unavailable?: boolean };
+type Policy = { browser: boolean; paid: boolean; enabled?: boolean; voice_model?: string; live_input_rate?: number; listen_mode?: string; speak_mode?: string; persona?: string; voice_unavailable?: boolean };
 type Props = {
   policy: Policy;
   answer: string;
@@ -219,8 +219,8 @@ const AskLitVoiceControls = forwardRef<VoiceHandle, Props>(
           </label>}
         </details>
         <p className="small text-muted mt-2">
-          {state.browserFallback ? 'Using browser voice for this session.' : props.policy.voice_model === 'amazon-nova-2.5-sonic'
-            ? 'Nova receives microphone audio as you speak. Stop voice ends the connection.'
+          {state.browserFallback ? 'Using browser voice for this session.' : (props.policy.live_input_rate || props.policy.voice_model === 'amazon-nova-2.5-sonic')
+            ? 'The voice model receives microphone audio as you speak. Stop voice ends the connection.'
             : 'Speech may be processed by your browser’s or organization’s provider.'}{' '}
           Replies use a computer-generated voice.
         </p>

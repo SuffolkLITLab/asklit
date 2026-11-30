@@ -28,6 +28,10 @@ SEARCH_DESCRIPTION = "Look up AskLit references for the spoken question before a
 SEARCH_PARAMETERS = {"type": "object", "properties": {"question": {"type": "string"}}, "required": ["question"]}
 
 
+def live_input_rate(model):
+    return 24000 if model == OPENAI else 16000
+
+
 def recording_pcm(encoded):
     from .speech import normalized_wav
     try:
@@ -47,6 +51,18 @@ class VoiceRecording:
         self.question = ""
         self.references = None
         self.on_audio = None
+
+    async def input_blocks(self):
+        if self.microphone is not None:
+            async for block in self.microphone.blocks():
+                yield block
+        else:
+            for pos in range(0, len(self.pcm), 3200):
+                yield self.pcm[pos:pos + 3200]
+
+    def audio_ended(self):
+        if getattr(self.microphone, "audio_end_events", False):
+            self.stream_audio(None)
 
     @property
     def needs_lookup(self):
@@ -190,8 +206,8 @@ async def gemini_turn(settings, model, messages, persona, key, recording=None):
             await ws.send(json.dumps({"clientContent": {"turns": turns[:-1], "turnComplete": True}}))
         if recording:
             await ws.send(json.dumps({"realtimeInput": {"activityStart": {}}}))
-            for pos in range(0, len(recording.pcm), 3200):
-                chunk = base64.b64encode(recording.pcm[pos:pos + 3200]).decode()
+            async for block in recording.input_blocks():
+                chunk = base64.b64encode(block).decode()
                 await ws.send(json.dumps({"realtimeInput": {"audio": {"data": chunk, "mimeType": "audio/pcm;rate=16000"}}}))
             await ws.send(json.dumps({"realtimeInput": {"activityEnd": {}}}))
         else:
@@ -234,6 +250,8 @@ async def gemini_turn(settings, model, messages, persona, key, recording=None):
                     if recording:
                         recording.stream_audio(audio["data"])
             reply.text(content.get("outputTranscription", {}).get("text", ""))
+            if recording and reply.pcm and content.get("generationComplete"):
+                recording.audio_ended()
             completed = (content.get("turnComplete") if model != EXTENDED else
                          event.get("interactionStatus", content.get("interactionStatus")) == "IDLE")
             # A tool-only turn can finish before the grounded audio even starts.
@@ -279,11 +297,15 @@ async def openai_turn(settings, model, messages, persona, key, recording=None):
             await ws.send(json.dumps({"type": "conversation.item.create", "item": item}))
         response = {"type": "response.create"}
         if recording:
-            import numpy as np
-            from scipy.signal import resample_poly
-            samples = np.frombuffer(recording.pcm, dtype="<i2").astype(float)
-            audio = np.clip(resample_poly(samples, 3, 2), -32768, 32767).round().astype("<i2").tobytes()
-            await ws.send(json.dumps({"type": "input_audio_buffer.append", "audio": base64.b64encode(audio).decode()}))
+            if recording.microphone is not None:
+                async for block in recording.microphone.blocks():
+                    await ws.send(json.dumps({"type": "input_audio_buffer.append", "audio": base64.b64encode(block).decode()}))
+            else:
+                import numpy as np
+                from scipy.signal import resample_poly
+                samples = np.frombuffer(recording.pcm, dtype="<i2").astype(float)
+                audio = np.clip(resample_poly(samples, 3, 2), -32768, 32767).round().astype("<i2").tobytes()
+                await ws.send(json.dumps({"type": "input_audio_buffer.append", "audio": base64.b64encode(audio).decode()}))
             await ws.send(json.dumps({"type": "input_audio_buffer.commit"}))
             if recording.needs_lookup:
                 response["response"] = {
@@ -312,6 +334,8 @@ async def openai_turn(settings, model, messages, persona, key, recording=None):
                 reply.audio(event["delta"])
                 if recording:
                     recording.stream_audio(event["delta"])
+            elif kind == "response.output_audio.done" and recording and reply.pcm:
+                recording.audio_ended()
             elif kind == "response.output_audio_transcript.delta":
                 reply.text(event["delta"])
             elif kind == "error":

@@ -94,13 +94,15 @@ def voice_bucket_key(start):
     return "daily-voice-usd:" + start.date().isoformat()
 
 
-def voice_cost(db, start, org_id=None):
+def voice_cost(db, start, org_id=None, *, condition=None):
     query = select(func.coalesce(func.sum(func.coalesce(
         UsageEvent.estimated_cost_usd, UsageEvent.budget_reserved_usd, 1.0)), 0)).where(
         UsageEvent.created >= start.timestamp(), or_(UsageEvent.preset == "voice-pilot-hosted",
         UsageEvent.purpose.in_(("speech-speak", "speech-transcribe"))))
     if org_id is not None:
         query = query.where(UsageEvent.org_id == org_id)
+    if condition is not None:
+        query = query.where(condition)
     return float(db.scalar(query))
 
 

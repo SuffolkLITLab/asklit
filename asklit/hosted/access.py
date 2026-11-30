@@ -42,7 +42,7 @@ def safe_next(value):
     )
 
 
-def ensure_links(db, bot):
+def ensure_links(db, bot, preferred_slug=None):
     org = db.scalar(
         select(Organization).where(Organization.id == bot.org_id).with_for_update()
     )
@@ -61,14 +61,15 @@ def ensure_links(db, bot):
         # Keep legacy identifier URLs reserved; aliases are never recycled.
         if re.fullmatch(r"asklit-[a-f0-9]{32}", base):
             base = "guide-" + base
-        base = base[:80].rstrip("-")
+        base = preferred_slug or base[:80].rstrip("-")
         candidate, number = base, 1
-        while db.get(BotAlias, (org.id, candidate)):
+        while (alias := db.get(BotAlias, (org.id, candidate))) and alias.bot_id != bot.id:
             number += 1
             suffix = "-" + str(number)
             candidate = base[:80 - len(suffix)].rstrip("-") + suffix
         bot.slug = candidate
-        db.add(BotAlias(org_id=org.id, slug=bot.slug, bot_id=bot.id))
+        if not alias:
+            db.add(BotAlias(org_id=org.id, slug=bot.slug, bot_id=bot.id))
     db.flush()
     return org
 

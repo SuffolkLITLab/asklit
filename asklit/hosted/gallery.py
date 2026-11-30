@@ -178,6 +178,7 @@ def gallery_router(settings, store):
                     canonical
                     + ("?" + urlencode({"opener_origin": opener}) if opener else ""),
                     status_code=308,
+                    headers={"Cache-Control": "no-store"},
                 )
             destination = canonical + (
                 "?" + urlencode({"opener_origin": opener}) if opener else ""

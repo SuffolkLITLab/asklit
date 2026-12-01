@@ -413,6 +413,8 @@ function configureVoicePanel(panel, item) {
   };
 }
 async function openBot(id) {
+  $("open-asklit").hidden = true;
+  $("open-asklit").removeAttribute("href");
   if (dirty && !confirm("Leave this draft without saving your changes?"))
     return;
   clearInterval(polling);
@@ -818,6 +820,7 @@ async function refreshResources() {
           await api(`/bots/${id}/revisions/${revision.id}/activate`, "POST");
           bot.published_id = revision.id;
           await refreshResources();
+          await loadSharing();
         },
       ),
     );
@@ -1417,8 +1420,10 @@ async function loadSharing() {
       : value.organization.gallery_enabled
         ? "Listed in the gallery."
         : "Not listed: an organization administrator needs to enable the gallery.";
-  $("sharing-link").href = value.url;
-  $("sharing-link").hidden = !bot.published_id;
+  for (const id of ["sharing-link", "open-asklit"]) {
+    $(id).href = value.url;
+    $(id).hidden = !bot.published_id;
+  }
   $("password-settings").hidden = value.access_mode !== "password";
   await loadPasswords();
 }

@@ -159,5 +159,25 @@
     "input_usd_per_million": 1.5,
     "output_usd_per_million": 9.0,
     "pricing_checked": "2026-11-30"
+  },
+  "gemini-4-hydrogen": {
+    "label": "Gemini 4 Hydrogen",
+    "provider": "google",
+    "model": "gemini-4-hydrogen",
+    "api_key_env": "GEMINI_API_KEY",
+    "max_tokens": 1500,
+    "input_usd_per_million": 1.5,
+    "output_usd_per_million": 7.5,
+    "pricing_checked": "2026-11-30"
+  },
+  "gemini-4-neon": {
+    "label": "Gemini 4 Neon (subject to Google project quota)",
+    "provider": "google",
+    "model": "gemini-4-neon",
+    "api_key_env": "GEMINI_API_KEY",
+    "max_tokens": 1500,
+    "input_usd_per_million": 3.0,
+    "output_usd_per_million": 15.0,
+    "pricing_checked": "2026-11-30"
   }
 }

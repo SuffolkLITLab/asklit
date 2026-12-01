@@ -139,5 +139,25 @@
     "input_usd_per_million": 4.4,
     "output_usd_per_million": 22,
     "pricing_checked": "2026-11-11"
+  },
+  "gemini-3.5-flash-lite": {
+    "label": "Gemini 3.5 Flash-Lite",
+    "provider": "google",
+    "model": "gemini-3.5-flash-lite",
+    "api_key_env": "GEMINI_API_KEY",
+    "max_tokens": 1500,
+    "input_usd_per_million": 0.3,
+    "output_usd_per_million": 2.5,
+    "pricing_checked": "2026-11-30"
+  },
+  "gemini-3.5-flash": {
+    "label": "Gemini 3.5 Flash",
+    "provider": "google",
+    "model": "gemini-3.5-flash",
+    "api_key_env": "GEMINI_API_KEY",
+    "max_tokens": 1500,
+    "input_usd_per_million": 1.5,
+    "output_usd_per_million": 9.0,
+    "pricing_checked": "2026-11-30"
   }
 }

@@ -1,5 +1,7 @@
 # Static Next.js integration
 
+For authoring and participant settings, see the [AskLit builder guide](https://assemblyline.suffolklitlab.org/docs/asklits/studio), [publishing guide](https://assemblyline.suffolklitlab.org/docs/asklits/studio-publishing), and [voice guide](https://assemblyline.suffolklitlab.org/docs/asklits/studio-voice). This page covers the React integration.
+
 `AskLitChat.tsx` is a client component. It uses only browser fetch calls against
 the hosted AskLit public API and is compatible with `output: 'export'`.
 

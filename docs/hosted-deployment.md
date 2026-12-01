@@ -1,5 +1,7 @@
 # Hosted AskLit Studio
 
+To build an assistant in Studio, follow the [AskLit builder guide](https://assemblyline.suffolklitlab.org/docs/asklits/studio). This page covers server setup and operations.
+
 AskLit Studio adds persistent authoring and a public JSON chat API alongside the
 existing Streamlit scaffolder. It does not replace `app.py`, `scaffold.py`, or
 standalone generated apps.
@@ -595,7 +597,7 @@ For indefinite open registration, set `ASKLIT_REQUIRE_AUTHOR_APPROVAL=false`.
 To restore approval immediately when the base policy remains `true`, remove the
 trial override with `fly secrets unset --app asklit-studio ASKLIT_OPEN_REGISTRATION_UNTIL`.
 If you previously changed the base policy to false, restore it to true as well.
-Fly secret changes restart machines; the runtime date check itself needs no deploy.
+Fly secret changes restart machines; the runtime date check itself does not need a deployment.
 Public signup uses CSRF protection, hashed passwords, and shared registration
 attempt limits (10 per IP and 200 across the service per fifteen-minute window).
 Local login emails remain unverified and are not used to establish school access.

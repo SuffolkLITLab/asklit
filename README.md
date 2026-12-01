@@ -5,7 +5,7 @@ source documents. Use **[AskLit Studio](https://asklit.suffolklitlab.org)** to b
 test, and publish an assistant without managing a server.
 
 **[Read the AskLit builder guide](https://assemblyline.suffolklitlab.org/docs/asklits/studio)**
-for a first-project walkthrough and common authoring tasks:
+for steps to build your first AskLit and help with common tasks:
 
 - [Sources and prompts](https://assemblyline.suffolklitlab.org/docs/asklits/studio-sources)
 - [Testing and evaluation](https://assemblyline.suffolklitlab.org/docs/asklits/studio-evaluation)
@@ -35,7 +35,7 @@ See the [hosted deployment guide](docs/hosted-deployment.md),
 
 ## Legacy workflow: the Streamlit scaffolder
 
-For an existing Streamlit workflow, use the **[AskLit Project Scaffolder](https://suffolklitlab.org/asklit)**. It is one five-step workflow: add a knowledge base, write a prompt, try the assistant conversationally, measure it against gold-labeled scenarios, and only then configure branding, access control, and deployment on the way out.
+For existing Streamlit projects, use the **[AskLit Project Scaffolder](https://suffolklitlab.org/asklit)**. Add source documents, write instructions, try the chat, and test answers against your expected results. Then choose branding and access settings and export the app for deployment.
 
 ### 1. Requirements
 Before you start, make sure you have:

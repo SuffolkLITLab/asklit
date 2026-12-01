@@ -2,7 +2,6 @@
 
 For new hosted assistants, start with [AskLit Studio](https://assemblyline.suffolklitlab.org/docs/asklits/studio). This guide covers the older standalone Streamlit deployment workflow.
 
-
 This guide is for people who do not code. You will use the AskLit Scaffolder to make the project, GitHub to hold it, and Streamlit Community Cloud to put it on the web.
 
 The completed demonstration is available at <https://tulane-asklit-demo.streamlit.app/>. Its example repository is public at <https://github.com/nonprofittechy/tulane-asklit-demo>.

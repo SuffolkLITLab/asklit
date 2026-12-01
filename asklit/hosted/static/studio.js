@@ -859,7 +859,7 @@ function appendMessage(role, text, sources = []) {
   box.scrollIntoView({ block: "nearest" });
   return box;
 }
-async function submitPreview(e, audio, live) {
+async function submitPreview(e, audio, live, spokenText) {
   e.preventDefault();
   if (previewUploadBusy) { previewVoice.stop(); return; }
   if (!live) previewVoice.wait();
@@ -870,7 +870,7 @@ async function submitPreview(e, audio, live) {
     if (history.length >= 24)
       throw new Error("Start a new preview after 12 questions.");
     if (!live || dirty) await save();
-    const question = audio || live ? "" : $("question").value;
+    const question = audio || live ? "" : (spokenText ?? $("question").value).trim();
     const userMessage = appendMessage("user", audio || live ? "Voice message" : question);
     const pending = previewVoice.isActive() ? null : appendMessage("assistant", "Thinking…");
     let result;
@@ -900,7 +900,7 @@ async function submitPreview(e, audio, live) {
       { role: "user", content: result.voice_question || question },
       { role: "assistant", content: result.answer },
     );
-    $("question").value = "";
+    if (spokenText === undefined && !audio && !live) $("question").value = "";
     answered = true;
     previewVoice.setAnswer(result.answer, "", result.sources, result.voice_audio);
     await previewVoice.reply(result.answer, result.sources, result.voice_audio);
@@ -1789,11 +1789,7 @@ const previewVoice = mountVoicePanel("preview", {
   },
   onLive: turn => submitPreview({ preventDefault() {}, submitter: $("preview").querySelector(".send-arrow") }, null, turn),
   onAudio: audio => submitPreview({ preventDefault() {}, submitter: $("preview").querySelector(".send-arrow") }, audio),
-  onTranscript: async (text, auto) => {
-    $("question").value = [$("question").value.trim(), text].filter(Boolean).join(" ");
-    if (auto) await $("preview").onsubmit({ preventDefault() {}, submitter: $("preview").querySelector(".send-arrow") });
-    else $("question").focus();
-  },
+  onTranscript: text => submitPreview({ preventDefault() {}, submitter: $("preview").querySelector(".send-arrow") }, null, null, text),
   transcribe: async audio => {
     const body = new FormData(); body.append("file", audio, "recording.wav");
     previewUploadBusy = true;

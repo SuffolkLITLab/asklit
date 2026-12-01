@@ -61,6 +61,8 @@ export default function AskLitChat({
   const voice = useRef<VoiceHandle | null>(null);
   const lastVoiceAnswer = useRef<{ text: string; id: string; audio?: string }>({ text: '', id: '' });
   const [voiceStage, setVoiceStage] = useState('');
+  const [voiceActive, setVoiceActive] = useState(false);
+  const questionInput = useRef<HTMLTextAreaElement>(null);
   const [voiceAnswer, setVoiceAnswer] = useState('');
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const fileInput = useRef<HTMLInputElement | null>(null);
@@ -328,7 +330,7 @@ export default function AskLitChat({
       lastVoiceAnswer.current = { text: result.answer, id: request.request_id, audio: result.voice_audio };
       setVoiceAnswer(result.answer);
       retry.current = null;
-      setQuestion('');
+      if (dictated === undefined && !recording && !live) setQuestion('');
       await voice.current?.reply(result.answer, result.voice_audio);
     } catch (e) {
       if (live && e instanceof Error && e.name === 'AbortError') return;
@@ -696,11 +698,7 @@ export default function AskLitChat({
               </div>
             ))}
           </div>
-          <div className="voice-activity" data-phase={voiceStage.replace('…', '').toLowerCase()} role="status" aria-atomic="true">
-            <span className="voice-signal" aria-hidden="true"><i /><i /><i /></span>
-            <span>{voiceStage}</span>
-          </div>
-          {!messages.length && (
+          {!voiceActive && !messages.length && (
             <div className="d-flex gap-2 flex-wrap mb-3">
               {metadata.profiles
                 .find((p) => p.key === profile)
@@ -738,11 +736,12 @@ export default function AskLitChat({
               ))}
             </ul>
           )}
-          <form onSubmit={send}>
+          <form onSubmit={send} hidden={voiceActive}>
             <div className="position-relative">
               <label className="form-label d-block">
                 <span className="visually-hidden">Your question</span>
                 <textarea
+                  ref={questionInput}
                   className="form-control"
                   rows={2}
                   placeholder="Ask a question…"
@@ -870,18 +869,15 @@ export default function AskLitChat({
               headers: accessToken.current ? { Authorization: 'Bearer ' + accessToken.current } : {},
             }, signal)}
             onStage={setVoiceStage}
+            onActive={setVoiceActive}
+            onTyping={() => requestAnimationFrame(() => questionInput.current?.focus())}
             onError={setError}
             onLive={turn => send({ preventDefault() {} } as FormEvent, "", undefined, turn)}
             onAudio={recording => send({ preventDefault() {} } as FormEvent, "", recording)}
-            onTranscript={async (text, auto) => {
+            onTranscript={async (text) => {
               if (submitting.current)
-                throw new Error(
-                  'Wait for the current request before speaking again.'
-                );
-              const message = [question.trim(), text].filter(Boolean).join(' ');
-              setQuestion(message);
-              if (auto)
-                await send({ preventDefault() {} } as FormEvent, message);
+                throw new Error('Wait for the current request before speaking again.');
+              await send({ preventDefault() {} } as FormEvent, text);
             }}
           />
           {metadata.uploads?.enabled && (

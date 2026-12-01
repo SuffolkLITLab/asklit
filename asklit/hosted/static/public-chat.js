@@ -274,10 +274,10 @@ function setBusy(value) {
   $("chat-profile").disabled = value || !!session;
   renderFiles();
 }
-async function sendMessage(event, audio, live) {
+async function sendMessage(event, audio, live, spokenText) {
   event.preventDefault();
   if (busy) return;
-  const question = audio || live ? "" : $("chat-question").value.trim();
+  const question = audio || live ? "" : (spokenText ?? $("chat-question").value).trim();
   if (!question && !audio && !live) return;
   if (!live) chatVoice.wait();
   setBusy(true);
@@ -313,7 +313,7 @@ async function sendMessage(event, audio, live) {
     remember(result.voice_question || question, result);
     chatVoice.setAnswer(result.answer, retry.request_id, result.sources, result.voice_audio);
     retry = null;
-    $("chat-question").value = "";
+    if (spokenText === undefined && !audio && !live) $("chat-question").value = "";
     await chatVoice.reply(result.answer, result.sources, result.voice_audio);
   } catch (e) {
     if (live) retry = null;
@@ -403,11 +403,7 @@ const chatVoice = mountVoicePanel("chat", {
   },
   onLive: turn => sendMessage({ preventDefault() {} }, null, turn),
   onAudio: audio => sendMessage({ preventDefault() {} }, audio),
-  onTranscript: async (text, auto) => {
-    $("chat-question").value = [$("chat-question").value.trim(), text].filter(Boolean).join(" ");
-    if (auto) await $("chat-send").onsubmit({ preventDefault() {} });
-    else $("chat-question").focus();
-  },
+  onTranscript: text => sendMessage({ preventDefault() {} }, null, null, text),
   transcribe: async audio => {
     const current = await voiceSession();
     const body = new FormData(); body.append("file", audio, "recording.wav");

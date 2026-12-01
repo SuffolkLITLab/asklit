@@ -35,6 +35,8 @@ type Props = {
   onTranscript: (text: string, auto: boolean) => Promise<void>;
   onError: (message: string) => void;
   onStage: (stage: string) => void;
+  onActive: (active: boolean) => void;
+  onTyping: () => void;
 };
 
 const AskLitVoiceControls = forwardRef<VoiceHandle, Props>(
@@ -44,11 +46,9 @@ const AskLitVoiceControls = forwardRef<VoiceHandle, Props>(
     const controller = useRef<ReturnType<typeof createVoiceController> | null>(
       null
     );
-    const [state, setState] = useState({ active: false, canFinish: false, browserFallback: false });
+    const [state, setState] = useState({ active: false, canFinish: false, browserFallback: false, stage: '' });
     const live = !!props.policy.voice_model;
     const mode = live ? 'voice-to-voice' : props.policy.listen_mode || 'browser';
-    const [loop, setLoop] = useState(false);
-    const [readReplies, setReadReplies] = useState(true);
     const [lang, setLang] = useState('');
     useEffect(() => {
       let mounted = true;
@@ -69,6 +69,7 @@ const AskLitVoiceControls = forwardRef<VoiceHandle, Props>(
           if (mounted) {
             setState(next);
             latest.current.onStage(next.stage);
+            latest.current.onActive(next.active);
           }
         },
       });
@@ -119,8 +120,8 @@ const AskLitVoiceControls = forwardRef<VoiceHandle, Props>(
     const config = () => ({
       opening: props.opening,
       mode,
-      loop,
-      readReplies: live || readReplies,
+      loop: true,
+      readReplies: true,
       speakMode: props.policy.speak_mode || 'browser',
       persona: props.policy.persona,
       lang: lang || navigator.language,
@@ -130,7 +131,11 @@ const AskLitVoiceControls = forwardRef<VoiceHandle, Props>(
       fn();
     };
     return (
-      <section className="mt-3" aria-label="Voice controls" hidden={props.policy.enabled === false}>
+      <section className={state.active ? "mt-3 voice-conversation" : "mt-3"} aria-label="Voice controls" hidden={props.policy.enabled === false}>
+        <div className="voice-activity" data-phase={state.stage.replace('…', '').toLowerCase()} role="status" aria-atomic="true">
+          <span className="voice-signal" aria-hidden="true"><i /><i /><i /></span>
+          <span>{state.stage === 'Responding…' ? 'Speaking…' : state.stage}</span>
+        </div>
         <div className="d-flex align-items-center gap-2 flex-wrap">
           <button
             type="button"
@@ -155,12 +160,12 @@ const AskLitVoiceControls = forwardRef<VoiceHandle, Props>(
               <rect x="9" y="2" width="6" height="12" rx="3" />
               <path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3m-4 0h8" />
             </svg>
-            {state.active ? 'Stop voice' : 'Start voice'}
+            {state.active ? 'End voice' : 'Start voice'}
           </button>
           <button
             type="button"
             className="btn btn-link"
-            hidden={live && !props.answerAudio}
+            hidden={state.active || (live && !props.answerAudio)}
             disabled={props.busy || state.active || !props.answer}
             onClick={() =>
               void controller.current?.read(props.answer, config(), [], props.answerAudio)
@@ -176,31 +181,20 @@ const AskLitVoiceControls = forwardRef<VoiceHandle, Props>(
                 className="btn btn-link"
                 onClick={() => controller.current?.finish()}
               >
-                Finish recording
+                Done speaking
               </button>
             )}
           {props.policy.voice_unavailable && <span role="status" className="small text-muted">
             Voice unavailable. You can type your question.
           </span>}
         </div>
-        <details className="mt-2">
+        {state.active && <button type="button" className="btn btn-link" onClick={() => {
+          controller.current?.stop();
+          props.onTyping();
+        }}>Switch to typing</button>}
+        <p className="small text-muted mt-2">Speak naturally. Messages send automatically, replies play aloud, and the microphone listens again after each reply.</p>
+        <details className="mt-2" hidden={state.active || live || mode === 'service'}>
           <summary>Voice options</summary>
-          <label className="d-block">
-            <input
-              type="checkbox"
-              checked={loop}
-              onChange={(e) => change(() => setLoop(e.target.checked))}
-            />{' '}
-            {live ? 'Listen again after each reply' : 'Send automatically when I finish speaking'}
-          </label>
-          {!live && <label className="d-block">
-            <input
-              type="checkbox"
-              checked={readReplies}
-              onChange={(e) => change(() => setReadReplies(e.target.checked))}
-            />{' '}
-            Read replies aloud
-          </label>}
           {!live && mode !== 'service' && <label className="form-label mt-2">
             Language
             <select
@@ -219,9 +213,7 @@ const AskLitVoiceControls = forwardRef<VoiceHandle, Props>(
           </label>}
         </details>
         <p className="small text-muted mt-2">
-          {state.browserFallback ? 'Using browser voice for this session.' : (props.policy.live_input_rate || props.policy.voice_model === 'amazon-nova-2.5-sonic')
-            ? 'The voice model receives microphone audio as you speak. Stop voice ends the connection.'
-            : 'Speech may be processed by your browser’s or organization’s provider.'}{' '}
+          Speech may be processed by your browser’s or organization’s provider.{' '}
           Replies use a computer-generated voice.
         </p>
       </section>

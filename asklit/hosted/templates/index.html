@@ -57,7 +57,7 @@
       <label>Password <input name="password" type="password" autocomplete="current-password" required></label>
       <button type="submit">Sign in locally</button>
     </form>
-    {% else %}
+    {% endif %}
     <form action="/auth/password/login" method="post">
       <input type="hidden" name="csrf" value="{{ local_login_csrf }}">
       {% if login_error %}<p role="alert">Incorrect email or password.</p>{% endif %}
@@ -65,7 +65,6 @@
       <label>Password<input name="password" type="password" autocomplete="current-password" maxlength="200" required></label>
       <button type="submit">Sign in</button>
     </form>
-    {% endif %}
     {% if not require_author_approval %}<button id="open-registration" class="secondary">Create account</button>{% endif %}
   </section>
   <section id="invitation" hidden class="sign-in"><h1 id="invitation-title">Organization invitation</h1><p id="invitation-description"></p><p id="invitation-error" role="alert"></p><button id="invitation-accept" hidden>Join organization</button><div class="actions">{% if google %}<a class="button" href="/auth/google/login">Continue with Google</a>{% endif %}{% if microsoft %}<a class="button secondary" href="/auth/microsoft/login">Continue with Microsoft</a>{% endif %}</div><button id="invitation-dismiss" class="quiet">Not now</button><button id="invitation-sign-in" class="secondary">Sign in with an existing account</button><form id="invitation-register" hidden><h2>Create an account</h2><label>Name<input id="invitation-name" maxlength="200" required autocomplete="name"></label><label>Email<input id="invitation-email" type="email" maxlength="320" required autocomplete="username"></label><label>Password<input id="invitation-password" type="password" minlength="12" maxlength="200" required autocomplete="new-password"></label><p class="muted">Use at least 12 characters. By creating an account, you agree to the <a href="/terms">terms of service</a> and acknowledge the <a href="/privacy">privacy policy</a>.</p><button>Create account and join</button></form></section>
@@ -137,17 +136,17 @@
     <div id="tab-chat" class="panel tab" hidden>
       <div class="heading"><h2>Preview</h2><span id="preview-profile" class="muted"></span></div>
       <div id="transcript" class="transcript" aria-live="polite"></div>
-      <div class="voice-activity" id="preview-voice-activity" role="status" aria-atomic="true"><span class="voice-signal" aria-hidden="true"><i></i><i></i><i></i></span><span id="preview-voice-status"></span></div>
+
       <div id="preview-files" class="attachment-list"></div><form id="preview"><label class="sr-only" for="question">Your message</label><div class="chat-composer"><textarea id="question" rows="2" maxlength="8000" placeholder="Ask a question…" required></textarea><button id="preview-attach" type="button" class="attach-button quiet" aria-label="Attach file" title="Attach file" hidden><svg viewBox="0 0 448 512" width="20" height="20" fill="currentColor" aria-hidden="true" focusable="false"><!--! Font Awesome Free 6.7.2 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2024 Fonticons, Inc. --><path d="M364.2 83.8c-24.4-24.4-64-24.4-88.4 0l-184 184c-42.1 42.1-42.1 110.3 0 152.4s110.3 42.1 152.4 0l152-152c10.9-10.9 28.7-10.9 39.6 0s10.9 28.7 0 39.6l-152 152c-64 64-167.6 64-231.6 0s-64-167.6 0-231.6l184-184c46.3-46.3 121.3-46.3 167.6 0s46.3 121.3 0 167.6l-176 176c-28.6 28.6-75 28.6-103.6 0s-28.6-75 0-103.6l144-144c10.9-10.9 28.7-10.9 39.6 0s10.9 28.7 0 39.6l-144 144c-6.7 6.7-6.7 17.7 0 24.4s17.7 6.7 24.4 0l176-176c24.4-24.4 24.4-64 0-88.4z"/></svg></button><input id="preview-file" type="file" hidden><button class="send-arrow" aria-label="Send" title="Send"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5m-6 6 6-6 6 6"/></svg></button></div><div class="actions"><button type="button" id="clear-preview" class="quiet">New conversation</button></div></form><section id="preview-voice-panel" class="voice-panel" aria-label="Voice controls">
+<div class="voice-activity" id="preview-voice-activity" role="status" aria-atomic="true"><span class="voice-signal" aria-hidden="true"><i></i><i></i><i></i></span><span id="preview-voice-status"></span></div>
   <div class="actions">
     <button id="preview-voice-toggle" type="button" class="secondary"><svg width="16" height="16" fill="currentColor" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 384 512"><!--! Font Awesome Free 6.7.2 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2024 Fonticons, Inc. --><path d="M192 0C139 0 96 43 96 96l0 160c0 53 43 96 96 96s96-43 96-96l0-160c0-53-43-96-96-96zM64 216c0-13.3-10.7-24-24-24s-24 10.7-24 24l0 40c0 89.1 66.2 162.7 152 174.4l0 33.6-48 0c-13.3 0-24 10.7-24 24s10.7 24 24 24l72 0 72 0c13.3 0 24-10.7 24-24s-10.7-24-24-24l-48 0 0-33.6c85.8-11.7 152-85.3 152-174.4l0-40c0-13.3-10.7-24-24-24s-24 10.7-24 24l0 40c0 70.7-57.3 128-128 128s-128-57.3-128-128l0-40z"/></svg><span id="preview-voice-label">Start voice</span></button>
+    <button id="preview-voice-type" type="button" class="quiet" hidden>Switch to typing</button>
     <button id="preview-voice-play" type="button" class="quiet" disabled>Read reply</button>
-    <button id="preview-voice-finish" type="button" class="quiet" hidden>Finish recording</button>
+    <button id="preview-voice-finish" type="button" class="quiet" hidden>Done speaking</button>
   </div>
-  <p id="preview-voice-hint" class="muted">Speak naturally. Messages send automatically, and the microphone listens again after each reply. Use Stop voice to end.</p>
+  <p id="preview-voice-hint" class="muted">Speak naturally. Messages send automatically, and the microphone listens again after each reply. Use End voice to end.</p>
   <details><summary>Voice options</summary>
-    <label class="choice"><input id="preview-voice-loop" type="checkbox" checked><span>Send automatically when I finish speaking</span></label>
-    <label class="choice"><input id="preview-voice-read" type="checkbox" checked><span>Read replies aloud automatically</span></label>
     <label>Language<select id="preview-voice-lang"><option value="">Browser language</option><option value="en-US">English</option><option value="es-US">Español</option><option value="pt-BR">Português</option><option value="fr-FR">Français</option><option value="zh-CN">中文</option><option value="ar-SA">العربية</option></select></label>
   </details>
   <p class="muted voice-notice">Speech may be processed by your browser’s or organization’s provider. Replies use a computer-generated voice.</p>

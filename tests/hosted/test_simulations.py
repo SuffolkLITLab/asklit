@@ -79,8 +79,12 @@ def test_password_update_requires_owner_csrf_and_preserves_old_clients(hosted):
     assert c.put('/api/bots/'+bot['id'],json={**body,'version':bot['version']}).status_code==403
 
 
-def test_instructor_limits_are_separate_and_password_rotation_revokes(hosted):
+def test_instructor_limits_are_separate_and_password_rotation_revokes(hosted, monkeypatch):
+    from asklit.hosted import local_accounts
     from asklit.hosted.models import RateBucket
+    # Keep every attempt in one rate-limit window even across a quarter hour.
+    now = local_accounts.time.time()
+    monkeypatch.setattr(local_accounts, 'time', SimpleNamespace(time=lambda: now))
     bot=new_bot(hosted)
     bot=save(hosted,bot,instructor_notes='Private',instructor_shared=True,instructor_password='first-strong-password')
     publish(hosted,bot)

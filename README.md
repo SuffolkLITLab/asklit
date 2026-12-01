@@ -1,10 +1,24 @@
 # AskLit
 
-AskLit is a "no-code" factory for publishing high-quality AI chatbots grounded in your own documents. It is designed to be deployed to **Streamlit Community Cloud** in minutes by anyone, regardless of technical expertise.
+AskLit helps you build focused AI assistants with your own instructions and optional
+source documents. Use **[AskLit Studio](https://asklit.suffolklitlab.org)** to build,
+test, and publish an assistant without managing a server.
 
-**New to GitHub, Streamlit, or knowledge-base authoring?** Follow the illustrated [beginner deployment guide](docs/deploy-to-streamlit/README.md). It explains how to write a prompt, prepare PDF/DOCX source files, use the scaffolder, keep secrets out of GitHub, and deploy the finished app. You can also see the [working Tulane demonstration repository](https://github.com/nonprofittechy/tulane-asklit-demo) and [live app](https://tulane-asklit-demo.streamlit.app/).
+**[Read the AskLit builder guide](https://assemblyline.suffolklitlab.org/docs/asklits/studio)**
+for a first-project walkthrough and common authoring tasks:
 
-For a more robust deployment, you can deploy it to fly.io or another inexpensive hosting option.
+- [Sources and prompts](https://assemblyline.suffolklitlab.org/docs/asklits/studio-sources)
+- [Testing and evaluation](https://assemblyline.suffolklitlab.org/docs/asklits/studio-evaluation)
+- [Voice conversations](https://assemblyline.suffolklitlab.org/docs/asklits/studio-voice)
+- [Publishing, access, and maintenance](https://assemblyline.suffolklitlab.org/docs/asklits/studio-publishing)
+- [Troubleshooting](https://assemblyline.suffolklitlab.org/docs/asklits/studio-troubleshooting)
+- [Workspace administration](https://assemblyline.suffolklitlab.org/docs/asklits/studio-administration)
+
+For local development, run `./run_all.sh` and open `http://localhost:8000`.
+See the [local setup instructions](docs/hosted-deployment.md#fast-local-development-sqlite-and-fixed-credentials).
+
+The older Streamlit scaffolder and standalone apps remain documented below for
+existing projects. Their deployments run independently of Studio.
 
 ## Hosted authoring and public API
 
@@ -19,9 +33,9 @@ See the [hosted deployment guide](docs/hosted-deployment.md),
 [architecture](docs/hosted-architecture.md), and
 [static Next.js / CourtFormsOnline integration](integrations/nextjs/README.md).
 
-## 🚀 Quick Start: The Scaffolder
+## Legacy workflow: the Streamlit scaffolder
 
-The easiest way to get started is using the **[AskLit Project Scaffolder](https://suffolklitlab.org/asklit)**. It is one five-step workflow: add a knowledge base, write a prompt, try the assistant conversationally, measure it against gold-labeled scenarios, and only then configure branding, access control, and deployment on the way out.
+For an existing Streamlit workflow, use the **[AskLit Project Scaffolder](https://suffolklitlab.org/asklit)**. It is one five-step workflow: add a knowledge base, write a prompt, try the assistant conversationally, measure it against gold-labeled scenarios, and only then configure branding, access control, and deployment on the way out.
 
 ### 1. Requirements
 Before you start, make sure you have:

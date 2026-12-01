@@ -1,5 +1,8 @@
 # Hosted AskLit Studio
 
+Building an assistant in the hosted UI? Use the [AskLit builder guide](https://assemblyline.suffolklitlab.org/docs/asklits/studio). This page covers server setup and operations.
+
+
 AskLit Studio adds persistent authoring and a public JSON chat API alongside the
 existing Streamlit scaffolder. It does not replace `app.py`, `scaffold.py`, or
 standalone generated apps.

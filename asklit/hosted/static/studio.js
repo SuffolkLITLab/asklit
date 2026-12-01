@@ -1978,6 +1978,65 @@ async function manageAccountBots(user, orgId) {
   }
   $("account-bots-dialog").showModal();
 }
+async function manageAccount(user) {
+  const [account, destinations] = await Promise.all([
+    api(`/operator/accounts/${user.id}`), api("/operator/move-destinations")
+  ]);
+  $("account-management-person").textContent = `${account.name} · ${account.email}`;
+  const content = $("account-management-content");
+  content.replaceChildren();
+  $("account-management-message").textContent = "";
+  const run = async fn => {
+    try {
+      const message = await fn();
+      await manageAccount(account);
+      $("account-management-message").textContent = message;
+      await refreshMe();
+      await approvalAccounts();
+      await adminOrganizations();
+    } catch (error) { $("account-management-message").textContent = error.message; }
+  };
+  content.append(el("h3", "Global administration"),
+    el("p", "Global admins can manage users, organizations, hosting, and AskLits across the service."),
+    el("p", account.operator ? "This user is a global admin." : "This user is not a global admin."));
+  const adminButton = action(account.operator ? "Remove global admin access" : "Make global admin", () => run(async () => {
+    await api(`/operator/accounts/${account.id}/global-admin`, "PUT", {enabled: !account.operator});
+    return account.operator ? "Global admin access removed." : "Global admin access granted.";
+  }));
+  adminButton.disabled = account.id === me.id && account.operator;
+  content.append(adminButton, el("h3", "Organization permissions"));
+  if (!account.organizations.length) content.append(el("p", "This user has no organization memberships."));
+  for (const org of account.organizations) {
+    const section = el("section");
+    section.append(el("h4", org.name + (org.archived ? " (archived)" : "")));
+    const roleLabel = el("label", "Organization role"), role = el("select");
+    for (const value of ["member", "admin", "owner"]) option(role, value, value);
+    role.value = org.role;
+    role.disabled = org.archived;
+    roleLabel.append(role);
+    const saveRole = action("Save role", () => run(async () => {
+      await api(`/operator/organizations/${org.id}/members/${account.id}`, "PATCH", {role: role.value});
+      return "Organization role saved.";
+    }));
+    saveRole.disabled = org.archived;
+    section.append(roleLabel, saveRole);
+    const destinationLabel = el("label", "Move to organization"), destination = el("select");
+    option(destination, "", "Choose an organization");
+    for (const target of destinations.filter(item => item.id !== org.id))
+      option(destination, target.id, `${target.name} /${target.slug}`);
+    destinationLabel.append(destination);
+    section.append(destinationLabel, el("p", "Moving also transfers this user’s AskLits from this organization. New memberships start as member; existing destination permissions are retained.", "muted"),
+      action("Move user and their AskLits", () => run(async () => {
+        if (!destination.value) throw new Error("Choose a destination organization.");
+        const moved = await api(`/operator/organizations/${org.id}/members/${account.id}/move/${destination.value}`, "POST");
+        return `User moved with ${moved.moved_asklits} AskLits.`;
+      })));
+    content.append(section);
+  }
+  if (!$("account-management-dialog").open) $("account-management-dialog").showModal();
+}
+bind("account-management-close", () => $("account-management-dialog").close());
+
 async function approvalAccounts() {
   const generation = ++approvalGeneration;
   const query = new URLSearchParams({page: String(accountPage), q: $("approval-query").value.trim(), status: $("approval-status").value});
@@ -1995,6 +2054,7 @@ async function approvalAccounts() {
   for (const user of data.accounts) {
     const row=el("div",undefined,"row");
     row.append(el("span", `${user.name} · ${user.email} · ${user.id}${me.approval_required ? " · " + (user.request_deleted ? "Request deleted" : user.approved ? "Approved" : "Pending approval") : ""}`));
+    row.append(action("Manage user", () => manageAccount(user)));
     row.append(action("Manage AskLits", () => manageAccountBots(user)));
     if (me.approval_required && !user.operator) row.append(action(user.approved ? "Suspend hosting" : "Approve hosting", async () => {
       await api(`/operator/accounts/${user.id}`,"PATCH",{approved:!user.approved});

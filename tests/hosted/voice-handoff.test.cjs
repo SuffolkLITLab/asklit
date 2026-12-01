@@ -135,7 +135,7 @@ test('stopping while the opening is being generated never starts playback or cap
   assert.equal(started, false);
 });
 
-test('a browser greeting finishes before listening even when automatic follow-ups are off', async t => {
+test('a browser greeting finishes before listening with legacy settings', async t => {
   let spoken, listens = 0;
   const voice = createVoiceController({
     env: {
@@ -215,4 +215,37 @@ test('a brief pause within a short phrase keeps the same microphone turn open', 
   for (let i = 0; i < 6; i++) mic.frame();
   assert.equal(mic.states.at(-1), 'Thinking…');
   assert.deepEqual(mic.counts(), [1, 0, 1]);
+});
+
+test('browser conversation sends speech directly, reads replies and resumes listening', async t => {
+  const recognizers = [], spoken = [], transcripts = [], states = [];
+  const voice = createVoiceController({
+    env: {
+      navigator: { language: 'en-US' },
+      SpeechRecognition: class { start() { recognizers.push(this); } abort() {} },
+      SpeechSynthesisUtterance: class { constructor(text) { this.text = text; } },
+      speechSynthesis: { cancel() {}, getVoices: () => [], speak(value) { spoken.push(value); } },
+    },
+    onTranscript(text, auto) { transcripts.push([text, auto]); },
+    onState(state) { states.push(state); },
+    onError: message => assert.fail(message),
+  });
+  t.after(voice.stop);
+  // Legacy dictation settings must not restore an editable review step.
+  await voice.start({ mode: 'browser', loop: false, readReplies: false });
+  const rec = recognizers[0];
+  rec.onresult({ resultIndex: 0, results: [{ isFinal: true, 0: { transcript: 'My question' } }] });
+  rec.onend();
+  assert.deepEqual(transcripts, [['My question', true]]);
+  assert.equal(states.at(-1).stage, 'Thinking…');
+  await voice.reply('My answer');
+  assert.equal(spoken[0].text, 'My answer');
+  spoken[0].onstart();
+  assert.equal(states.at(-1).stage, 'Responding…');
+  spoken[0].onend();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(recognizers.length, 2);
+  assert.equal(states.at(-1).stage, 'Listening…');
+  voice.stop();
+  assert.equal(states.at(-1).active, false);
 });

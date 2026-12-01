@@ -42,3 +42,14 @@
 @keyframes asklit-voice-dot { from { opacity: .45; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .voice-signal i { animation: none; } }
 @media print { .voice-activity { display: none !important; } }
+
+/* Voice occupies the composer position for every speech provider. */
+.voice-conversation {
+  padding: 1.25rem;
+  margin: 1rem 0;
+  border: 1px solid #c7d7e6;
+  border-radius: 1rem;
+  background: #f6f9fc;
+}
+.voice-conversation .voice-activity { position: static; font-size: 1.15rem; }
+[hidden] { display: none !important; }

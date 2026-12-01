@@ -11,6 +11,14 @@ at a time; scale worker processes to increase background concurrency.
 
 ## Fast local development: SQLite and fixed credentials
 
+From the repository root, run `./run_all.sh` to create a local `.venv`, install
+dependencies, migrate the database, and start the API with auto-reload plus the
+background worker. It uses your existing `.env.hosted`, or copies the development
+example if that file is missing. Open `http://localhost:8000`; Ctrl+C stops both
+processes. The first run installs dependencies; later runs skip installation
+unless the requirements files have changed. Restart the script after changing
+worker code or `.env.hosted`.
+
 No PostgreSQL or SSO registration is needed. From `~/asklit`, activate your Python
 virtual environment, install `requirements-hosted.txt`, then:
 

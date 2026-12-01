@@ -362,9 +362,9 @@
         return fail('That message is too long. Use a shorter recording.');
       if (config.loop && ++turns > 12)
         return fail('Start a new conversation to continue using voice.');
-      state(config.loop ? 'Thinking…' : 'Review the text, then send.');
+      state('Thinking…');
       try {
-        await options.onTranscript(text, !!config.loop);
+        await options.onTranscript(text, true);
       } catch (e) {
         if (version === epoch) fail(e);
       }
@@ -667,7 +667,7 @@
     }
     async function start(value, freshPolicy) {
       stop();
-      config = modes({ mode: 'browser', loop: false, readReplies: true, ...value });
+      config = modes({ mode: 'browser', ...value, loop: true, readReplies: true });
       active = true;
       turns = 0;
       const version = epoch;

@@ -5,12 +5,17 @@ from fastapi import APIRouter, HTTPException, Request, Query
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy import select, func, case, update, or_
 from typing import Literal
-from .models import User, Bot, UsageEvent, Organization, Audit
+from .models import User, Bot, UsageEvent, Organization, Audit, Membership, LocalAccount
 from .security import login_session, membership
 
 class Approval(BaseModel):
     model_config = ConfigDict(extra='forbid')
     approved: bool
+
+
+class GlobalAdmin(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    enabled: bool
 
 
 def platform_operator(db, request, mutation=False):
@@ -60,6 +65,44 @@ def usage_router(settings, store):
                 stmt = stmt.where(or_(func.lower(User.name).contains(term, autoescape=True), func.lower(User.email).contains(term, autoescape=True), func.lower(User.id).contains(term, autoescape=True)))
             users=db.scalars(stmt.order_by(User.author_approved,User.id).offset((page-1)*page_size).limit(page_size+1)).all()
             return {'has_more':len(users)>page_size,'page':page,'accounts':[{'id':u.id,'name':u.name,'email':u.email,'approved':u.author_approved,'operator':u.platform_admin,'request_deleted':u.approval_deleted} for u in users[:page_size]]}
+
+    @router.get('/operator/accounts/{user_id}')
+    def account(user_id: str, request: Request):
+        with store.transaction() as db:
+            platform_operator(db, request)
+            user = db.get(User, user_id)
+            if not user:
+                raise HTTPException(404, 'Account not found.')
+            organizations = db.execute(select(Organization, Membership).join(
+                Membership, Membership.org_id == Organization.id
+            ).where(Membership.user_id == user_id).order_by(Organization.name)).all()
+            return {'id': user.id, 'name': user.name, 'email': user.email,
+                    'operator': user.platform_admin,
+                    'organizations': [{'id': org.id, 'name': org.name, 'role': member.role,
+                                       'archived': org.archived} for org, member in organizations]}
+
+    @router.put('/operator/accounts/{user_id}/global-admin')
+    def global_admin(user_id: str, body: GlobalAdmin, request: Request):
+        with store.transaction() as db:
+            actor = platform_operator(db, request, True)
+            # Share the account lock with organization password resets and disables.
+            user = db.scalar(select(User).where(User.id == user_id).with_for_update())
+            local = db.scalar(select(LocalAccount).where(LocalAccount.user_id == user_id).with_for_update())
+            if not user:
+                raise HTTPException(404, 'Account not found.')
+            if actor.id == user.id and not body.enabled:
+                raise HTTPException(409, 'Another global admin must remove your global admin access.')
+            if body.enabled and local and (not local.enabled or local.must_change_password):
+                raise HTTPException(409, 'Enable the account and have its user change the initial password before granting global admin access.')
+            user.platform_admin = body.enabled
+            if body.enabled:
+                user.author_approved = True
+                user.approval_deleted = False
+            org_ids = db.scalars(select(Membership.org_id).where(Membership.user_id == user_id)).all()
+            for org_id in org_ids or ['platform']:
+                db.add(Audit(user_id=actor.id, org_id=org_id,
+                             action='platform_admin.grant' if body.enabled else 'platform_admin.revoke', target=user.id))
+            return {'id': user.id, 'operator': user.platform_admin}
 
     @router.patch('/operator/accounts/{user_id}')
     def approve(user_id: str, body: Approval, request: Request):

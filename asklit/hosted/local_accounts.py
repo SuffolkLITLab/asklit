@@ -209,6 +209,8 @@ def local_account_router(settings, store):
         caller = membership(db, org_id, session.user_id, True)
         account = db.scalar(select(LocalAccount).where(LocalAccount.user_id == user_id, LocalAccount.managed_org_id == org_id).with_for_update())
         if not account: raise HTTPException(404, "Local account not found.")
+        if db.get(User, user_id).platform_admin:
+            raise HTTPException(403, "Global admin accounts cannot be managed by organization administrators.")
         target = db.get(Membership, (org_id, user_id))
         if not target:
             raise HTTPException(404, "Local account not found.")

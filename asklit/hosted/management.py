@@ -257,6 +257,7 @@ def management_router(settings, store, runtime):
             )
             return {"org_id": invite.org_id}
 
+    @router.patch("/operator/organizations/{org_id}/members/{user_id}")
     @router.patch("/organizations/{org_id}/members/{user_id}")
     def change_role(org_id: str, user_id: str, body: Role, request: Request):
         with store.transaction() as db:
@@ -265,9 +266,15 @@ def management_router(settings, store, runtime):
             db.scalar(
                 select(Organization).where(Organization.id == org_id).with_for_update()
             )
-            caller = membership(db, org_id, session.user_id, True)
-            if caller.role != "owner":
-                raise HTTPException(403, "Only organization owners can change roles.")
+            if request.url.path.startswith('/api/operator/'):
+                from .usage import platform_operator
+                platform_operator(db, request, True)
+            else:
+                caller = membership(db, org_id, session.user_id, True)
+                if caller.role != "owner":
+                    raise HTTPException(403, "Only organization owners can change roles.")
+            if org_id == DEFAULT_ID and body.role != "member":
+                raise HTTPException(422, "Contributors must be ordinary members.")
             target = membership(db, org_id, user_id)
             local = db.scalar(select(LocalAccount).where(LocalAccount.user_id == user_id).with_for_update())
             if body.role in {"owner", "admin"} and local and (not local.enabled or local.must_change_password):

@@ -1,5 +1,7 @@
 """Authenticated organization and authoring API."""
 
+from .voice_diagnostics import BrowserFailure, record
+
 import copy
 import hashlib
 import time
@@ -935,6 +937,15 @@ def management_router(settings, store, runtime):
     def opening_author(db, bot_id, request):
         session = login_session(db, request, True)
         return accessible_bot(db, bot_id, session.user_id, lock=True)
+
+    @router.post("/bots/{bot_id}/preview/voice/diagnostics")
+    def preview_diagnostic(bot_id: str, body: BrowserFailure, request: Request):
+        from .public import limit_session_creation
+        with store.transaction() as db:
+            opening_author(db, bot_id, request)
+            limit_session_creation(db, request, settings, namespace="voice-diagnostics")
+        return {"diagnostic_id": record("browser_failure", target=bot_id, preview=True,
+                                       stage=body.stage, error=body.error)}
 
     @router.post("/bots/{bot_id}/preview/voice/opening")
     def preview_opening(bot_id: str, request: Request):

@@ -90,7 +90,7 @@
           const event = JSON.parse(pending.slice(0, end));
           pending = pending.slice(end + 1);
           if (event.detail) {
-            throw Object.assign(new Error(event.detail), { status: event.status, code: event.code });
+            throw Object.assign(new Error(event.detail + (/^[a-f0-9]{32}$/.test(event.diagnostic_id || '') ? ` Reference: ${event.diagnostic_id}` : '')), { status: event.status, code: event.code });
           }
           if (event.audio_end) {
             onAudioEnd?.();
@@ -190,6 +190,10 @@
 
   function createVoiceController(options) {
     const env = options.env || window;
+    let diagnosticStage = "other";
+    function diagnostic(error) {
+      options.onDiagnostic?.(diagnosticStage, error);
+    }
     let epoch = 0,
       active = false,
       stage = '',
@@ -301,6 +305,7 @@
       state('');
     }
     function fail(message) {
+      diagnostic(message);
       stop();
       options.onError?.(message instanceof Error ? message.message : message);
     }
@@ -440,6 +445,7 @@
       return new Blob([wavHeader(frames, 16000), buffer], { type: 'audio/wav' });
     }
     async function openRecorder(version) {
+      diagnosticStage = "microphone";
       const AudioContext = env.AudioContext || env.webkitAudioContext;
       if (
         !AudioContext ||
@@ -463,6 +469,7 @@
       stream = media;
       const ctx = new AudioContext();
       context = ctx;
+      diagnosticStage = "worklet";
       await ctx.audioWorklet.addModule(options.workletUrl);
       if (version !== epoch || !active) return;
       await ctx.resume();
@@ -474,6 +481,7 @@
       source.connect(node);
       node.connect(ctx.destination); // The worklet outputs silence.
       recorder = { ctx, node, source };
+      diagnosticStage = "turn";
       return recorder;
     }
     function samplesAfter(event, ctx, after) {
@@ -637,15 +645,17 @@
         if (!(await (handoff?.policy || check(version, 'listen', freshPolicy))) || version !== epoch || !active) return;
         releasePlayback();
         if (config.mode === 'voice-to-voice' || config.listenMode === 'service') await serviceListen(version);
-        else browserListen(version);
+        else { diagnosticStage = "recognition"; browserListen(version); }
       } catch (e) {
         if (version === epoch) fail(e);
       }
     }
     async function playOpening(version, audio) {
+      diagnosticStage = "playback";
       const graph = await openRecorder(version);
       if (!graph || version !== epoch) return;
       const { ctx, node } = graph;
+      diagnosticStage = "playback";
       const buffer = await ctx.decodeAudioData(await audio.arrayBuffer());
       if (version !== epoch) return;
       // Use one audio clock for the greeting and the first microphone frames.
@@ -671,6 +681,7 @@
       active = true;
       turns = 0;
       const version = epoch;
+      diagnosticStage = 'policy';
       state('Starting…');
       sessionTimer = setTimeout(() => {
         if (active)
@@ -682,6 +693,7 @@
           if (!(await check(version, 'speak', freshPolicy))) return;
           let audio = null;
           if (config.mode === 'voice-to-voice' || config.speakMode === 'service') {
+            diagnosticStage = 'opening';
             state('Preparing opening…');
             openingRequest = new AbortController();
             audio = await options.getOpening(openingRequest.signal);
@@ -700,6 +712,7 @@
           releaseCapture();
           releasePlayback();
           if (fallback(error, opening, true)) return;
+          diagnostic(error);
           options.onError?.(error.message);
         }
       }
@@ -721,8 +734,10 @@
         else stop();
       }
       function playbackFailed(message) {
+        diagnosticStage = "playback";
         if (version !== epoch || completed) return;
         if (opening) {
+          diagnostic(message);
           options.onError?.('The opening could not play.');
           complete();
         } else fail(message);

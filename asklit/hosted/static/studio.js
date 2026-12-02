@@ -966,6 +966,7 @@ async function submitPreview(e, audio, live, spokenText) {
       if (usingBrowser) return;
       previewVoice.stop();
       if (error.name === "AbortError") return;
+      if (audio || live) previewVoice.reportFailure("turn", error);
       throw error;
     } finally {
       pending?.remove();
@@ -1850,6 +1851,7 @@ bind("clear-voice-cache", async () => {
   notice("Voice cache cleared. The next voice start will generate a new opening.");
 });
 const previewVoice = mountVoicePanel("preview", {
+  reportDiagnostic: body => api(`/bots/${bot.id}/preview/voice/diagnostics`, "POST", body),
   opening: () => history.length ? "" : $("welcome").value,
   getOpening: signal => AskLitVoice.fetchVoiceOpening(`/api/bots/${bot.id}/preview/voice/opening`,
     { credentials: "same-origin", headers: { "X-CSRF-Token": me.csrf } }, signal),

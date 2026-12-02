@@ -4,7 +4,7 @@ import base64
 import binascii
 import io
 import json
-import logging
+from .voice_diagnostics import record
 import time
 import wave
 from typing import Literal, get_args
@@ -425,15 +425,18 @@ def answer(settings, selection, messages, persona, recording=None):
         result = asyncio.run(asyncio.wait_for(operation, timeout))
     except Exception as exc:
         finish_call(handle, "failed", None, time.monotonic() - started)
+        record("provider_failed", model=model, error=type(exc).__name__,
+               status=exc.status_code if isinstance(exc, HTTPException) else 502,
+               usage_id=handle[1] if handle else None, elapsed_ms=int((time.monotonic() - started) * 1000))
         if isinstance(exc, HTTPException):
             raise
-        logging.getLogger(__name__).warning("Voice turn failed for %s (%s)", model, type(exc).__name__)
         raise HTTPException(502, "The voice model could not answer. You can send a text message.") from None
     usage = result.pop("usage", None)
     cost = usage["cost"] if usage and billing.source == "hosted" else None
     grounded = not recording or not recording.has_documents or recording.references is not None
     finish_call(handle, "succeeded" if grounded else "failed", usage, time.monotonic() - started, estimated_cost=cost)
     if not grounded:
+        record("grounding_failed", model=model, usage_id=handle[1] if handle else None, status=502)
         raise HTTPException(502, "The voice model could not check the connected documents. Please try again.")
     if recording:
         result["voice_question"] = recording.question or "Voice message"

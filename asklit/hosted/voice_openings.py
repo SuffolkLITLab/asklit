@@ -11,9 +11,24 @@ from . import speech, voice_pilots
 from .models import Organization, Revision, User, VoiceOpening, uid
 from .security import digest, reserve_calls
 from .usage import meter
+from .voice_diagnostics import record, trace
 
 
 def opening_audio(store, settings, request, authorize, *, preview):
+    marker = trace.set(uid())
+    started = time.monotonic()
+    try:
+        return _opening_audio(store, settings, request, authorize, preview=preview)
+    except Exception as exc:
+        record("opening_failed", target=request.path_params.get("bot_id"), preview=preview,
+               error=type(exc).__name__, status=exc.status_code if isinstance(exc, HTTPException) else 500,
+               elapsed_ms=int((time.monotonic() - started) * 1000))
+        raise
+    finally:
+        trace.reset(marker)
+
+
+def _opening_audio(store, settings, request, authorize, *, preview):
     # Both authorizers lock the bot for the short cache transactions. Generation
     # runs outside the transaction so concurrent listeners and Clear can proceed.
     def configuration(db):

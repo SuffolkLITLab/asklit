@@ -249,3 +249,21 @@ test('browser conversation sends speech directly, reads replies and resumes list
   voice.stop();
   assert.equal(states.at(-1).active, false);
 });
+
+test('microphone permission failure reports its stage without preventing cleanup', async t => {
+  const diagnostics = [], errors = [];
+  const voice = createVoiceController({
+    env: {
+      AudioContext: class {}, AudioWorkletNode: class {},
+      navigator: { mediaDevices: { getUserMedia: async () => { throw new DOMException('private browser detail', 'NotAllowedError'); } } },
+    },
+    getPolicy: () => ({ voice_model: 'gemini-3.8-live' }),
+    onDiagnostic: (stage, error) => diagnostics.push([stage, error.name]),
+    onError: message => errors.push(message),
+  });
+  t.after(voice.stop);
+  await voice.start({ mode: 'voice-to-voice' });
+  assert.deepEqual(diagnostics, [['microphone', 'NotAllowedError']]);
+  assert.equal(errors.length, 1);
+  assert.equal(voice.isActive(), false);
+});

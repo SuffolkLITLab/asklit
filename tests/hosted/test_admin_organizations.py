@@ -147,3 +147,58 @@ def test_operator_manages_selected_authors_bots_across_organizations(hosted):
     assert states['Updated'] and states['Second'] is None
     assert client.post(url + '/unpublish').status_code == 200
     assert all(row['published_id'] is None for row in client.get(path).json())
+
+
+def test_operator_manages_paid_speech_without_membership(hosted):
+    from asklit.hosted.models import Audit
+    from asklit.hosted.speech import voice_policy, instructor_voice
+
+    org = provision(hosted)
+    settings, store = hosted[:2]
+    settings.speech_stt_provider = settings.speech_tts_provider = 'aws'
+    client = hosted[4]('owner')
+    path = f"/api/operator/organizations/{org['id']}/speech"
+    initial = client.get(path)
+    assert initial.status_code == 200
+    assert initial.json() == {
+        'paid_voice_enabled': False, 'paid_voice_daily_calls': 100, 'speech_configured': True,
+    }
+    response = client.put(path, json={'paid_voice_enabled': True, 'paid_voice_daily_calls': 250})
+    assert response.status_code == 200, response.text
+    assert client.get(path).json()['paid_voice_enabled'] is True
+    with store.transaction() as db:
+        saved = db.get(Organization, org['id'])
+        assert saved.paid_voice_enabled and saved.paid_voice_daily_calls == 250
+        assert db.get(Membership, (org['id'], 'owner')) is None
+        assert db.scalar(select(Audit).where(Audit.org_id == org['id'], Audit.action == 'organization.speech'))
+        policy = voice_policy(saved, settings, instructor_voice({
+            'voice_mode': 'stt-llm-tts', 'voice_listen': 'service', 'voice_speak': 'service',
+        }))
+        assert policy['paid'] and not policy.get('voice_unavailable')
+    client.headers.pop('x-csrf-token')
+    assert client.put(path, json={'paid_voice_enabled': False, 'paid_voice_daily_calls': 250}).status_code == 403
+    client = hosted[4]('alice')
+    assert client.get(path).status_code == 403
+    assert client.put(path, json={'paid_voice_enabled': False, 'paid_voice_daily_calls': 250}).status_code == 403
+
+
+def test_operator_paid_speech_validation_and_disabling(hosted):
+    org = provision(hosted)
+    settings, store = hosted[:2]
+    settings.speech_stt_provider = settings.speech_tts_provider = 'compatible'
+    settings.speech_api_key = ''
+    client = hosted[4]('owner')
+    path = f"/api/operator/organizations/{org['id']}/speech"
+    body = {'paid_voice_enabled': True, 'paid_voice_daily_calls': 100}
+    assert client.get(path).json()['speech_configured'] is False
+    assert client.put(path, json=body).status_code == 422
+    for limit in (0, 5001):
+        assert client.put(path, json={**body, 'paid_voice_daily_calls': limit}).status_code == 422
+    with store.transaction() as db:
+        db.get(Organization, org['id']).paid_voice_enabled = True
+    response = client.put(path, json={**body, 'paid_voice_enabled': False})
+    assert response.status_code == 200 and response.json()['paid_voice_enabled'] is False
+    with store.transaction() as db:
+        db.get(Organization, org['id']).archived = True
+    assert client.put(path, json=body).status_code == 404
+    assert client.get('/api/operator/organizations/missing/speech').status_code == 404

@@ -9,6 +9,7 @@ from sqlalchemy.exc import IntegrityError
 from .contributors import DEFAULT_ID
 from .schemas import GallerySettings
 from .sharing import set_gallery
+from .speech import speech_configured
 from .models import Organization, OrganizationAlias, Membership, User, Invitation
 from .local_accounts import username
 from .security import audit, digest, token
@@ -25,6 +26,12 @@ class NewOrganization(BaseModel):
     def clean_name(cls, value):
         if not value.strip(): raise ValueError('Enter an organization name.')
         return value.strip()
+
+
+class PaidSpeechSettings(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    paid_voice_enabled: bool
+    paid_voice_daily_calls: int = Field(ge=1, le=5000)
 
 
 class SchoolInvite(BaseModel):
@@ -89,6 +96,36 @@ def admin_organizations_router(settings, store):
                         'gallery_enabled': org.gallery_enabled, 'gallery_name': org.gallery_name or org.name}
         except IntegrityError:
             raise HTTPException(409, 'That organization link is already in use.') from None
+
+    def speech_view(org):
+        return {
+            'paid_voice_enabled': org.paid_voice_enabled,
+            'paid_voice_daily_calls': org.paid_voice_daily_calls,
+            'speech_configured': speech_configured(settings),
+        }
+
+    @router.get('/organizations/{org_id}/speech')
+    def get_speech(org_id: str, request: Request):
+        with store.transaction() as db:
+            platform_operator(db, request)
+            org = db.get(Organization, org_id)
+            if not org:
+                raise HTTPException(404, 'Organization not found.')
+            return speech_view(org)
+
+    @router.put('/organizations/{org_id}/speech')
+    def put_speech(org_id: str, body: PaidSpeechSettings, request: Request):
+        with store.transaction() as db:
+            actor = platform_operator(db, request, True)
+            org = db.scalar(select(Organization).where(Organization.id == org_id).with_for_update())
+            if not org or org.archived:
+                raise HTTPException(404, 'Active organization not found.')
+            if body.paid_voice_enabled and not org.paid_voice_enabled and not speech_configured(settings):
+                raise HTTPException(422, 'The operator must configure paid speech services first.')
+            org.paid_voice_enabled = body.paid_voice_enabled
+            org.paid_voice_daily_calls = body.paid_voice_daily_calls
+            audit(db, actor.id, org_id, 'organization.speech', org_id)
+            return speech_view(org)
 
     @router.get('/organizations/{org_id}/usage')
     def usage(org_id: str, request: Request, days: int=Query(30,ge=1,le=366)):

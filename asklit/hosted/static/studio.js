@@ -2199,11 +2199,13 @@ async function adminOrganizations() {
 }
 async function refreshAdminSchool() {
   const org = adminSchool;
-  const [members, invites, usage] = await Promise.all([api(`/operator/organizations/${org.id}/members`),api(`/operator/organizations/${org.id}/invitations`),api(`/operator/organizations/${org.id}/usage?days=${$("admin-org-days").value}`), org.archived ? null : loadPilotControls("admin-voice-pilots", org.id)]);
+  const [members, invites, usage, speech] = await Promise.all([api(`/operator/organizations/${org.id}/members`),api(`/operator/organizations/${org.id}/invitations`),api(`/operator/organizations/${org.id}/usage?days=${$("admin-org-days").value}`),api(`/operator/organizations/${org.id}/speech`), org.archived ? null : loadPilotControls("admin-voice-pilots", org.id)]);
   if (adminSchool?.id !== org.id) return;
   $("admin-school-members").replaceChildren();
   if (!members.length) $("admin-school-members").append(el("p", "No members yet. Invite the school’s first author or administrator.", "muted"));
   $("admin-gallery").hidden = org.archived;
+  $("admin-paid-speech").hidden = org.archived;
+  renderAdminSpeech(speech);
   $("admin-gallery-name").value = org.gallery_name;
   $("admin-gallery-slug").value = org.slug || "org-" + org.id;
   $("admin-gallery-enabled").checked = org.gallery_enabled;
@@ -2377,4 +2379,35 @@ $("admin-gallery").onsubmit = async event => {
     await refreshMe();
     await adminOrganizations();
   } catch (e) { $("admin-school-error").textContent = e.message; }
+};
+
+function renderAdminSpeech(value) {
+  $("admin-paid-voice").checked = value.paid_voice_enabled;
+  $("admin-paid-voice").disabled = !value.speech_configured && !value.paid_voice_enabled;
+  $("admin-voice-limit").value = value.paid_voice_daily_calls;
+  $("admin-speech-status").className = "muted";
+  $("admin-speech-status").textContent = value.speech_configured
+    ? "" : "The operator has not configured paid speech services.";
+}
+$("admin-paid-speech").onsubmit = async event => {
+  event.preventDefault();
+  const org = adminSchool;
+  const button = event.submitter;
+  button.disabled = true;
+  try {
+    const value = await api(`/operator/organizations/${org.id}/speech`, "PUT", {
+      paid_voice_enabled: $("admin-paid-voice").checked,
+      paid_voice_daily_calls: Number($("admin-voice-limit").value),
+    });
+    if (adminSchool?.id !== org.id) return;
+    renderAdminSpeech(value);
+    $("admin-speech-status").textContent = "Paid speech settings saved.";
+  } catch (error) {
+    if (adminSchool?.id === org.id) {
+      $("admin-speech-status").className = "error-text";
+      $("admin-speech-status").textContent = error.message;
+    }
+  } finally {
+    button.disabled = false;
+  }
 };

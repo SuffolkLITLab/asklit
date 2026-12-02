@@ -314,7 +314,7 @@ async function sendMessage(event, audio, live, spokenText) {
     if (e.name === "AbortError") return;
     if ((audio || live) && chatVoice.fallback(e)) { retry = null; return; }
     if (audio || live) chatVoice.reportFailure("turn", e);
-    chatVoice.stop();
+    chatVoice.stop((audio || live) ? e.message : "");
     if (e.status && !["turn_pending", "conversation_busy"].includes(e.code))
       retry = null;
     if ((e.status === 403 && !e.code?.startsWith("voice_")) || e.status === 404) {

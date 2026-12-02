@@ -1,6 +1,7 @@
 /* Small DOM adapter; the voice lifecycle is shared with the static React client. */
 function mountVoicePanel(prefix, options) {
   const node = suffix => document.getElementById(prefix + "-voice-" + suffix);
+  const activityHome = node("activity").parentNode;
   let answer = "", answerSources = [], answerId = "", answerAudio = null, busy = false, unavailable = false, active = false, persona = "neutral";
   let policy = {}, browserFallback = false;
   let diagnosticCount = 0, lastDiagnostic = "", lastDiagnosticTime = 0;
@@ -43,12 +44,16 @@ function mountVoicePanel(prefix, options) {
         browserFallback = state.browserFallback;
         hint();
       }
-      node("label").textContent = active ? "End voice" : "Start voice";
+      node("label").textContent = active ? "End voice" : state.stopReason ? "Resume voice" : "Start voice";
       node("toggle").disabled = (busy || unavailable) && !active;
-      if (node("status").textContent !== state.stage) {
-        node("activity").dataset.phase = state.stage.replace("…", "").toLowerCase();
-        node("status").textContent = state.stage === "Responding…" ? "Speaking…" : state.stage;
-      }
+      const activity = node("activity");
+      if (state.stopReason) node("toggle").after(activity);
+      else if (activity.parentNode !== activityHome) activityHome.prepend(activity);
+      activity.dataset.phase = state.stopReason ? "paused" : state.stage.replace("…", "").toLowerCase();
+      activity.dataset.reason = state.stopReason || "";
+      activity.tabIndex = state.stopReason ? 0 : -1;
+      activity.setAttribute("aria-label", state.stopReason ? "Mic off. " + state.stopReason : state.stage);
+      node("status").textContent = state.stopReason ? "Mic off" : state.stage === "Responding…" ? "Speaking…" : state.stage;
       node("finish").hidden = !(active && (live() || policy.listen_mode === "service") && state.canFinish);
       node("play").disabled = busy || active || !answer;
     },
@@ -58,7 +63,7 @@ function mountVoicePanel(prefix, options) {
     try {
       setPolicy(await options.getPolicy());
       if (!unavailable && policy.enabled !== false) await voice.start(config(), policy);
-    } catch (e) { reportFailure("policy", e); options.onError(e.message); }
+    } catch (e) { reportFailure("policy", e); voice.stop(e.message); options.onError(e.message); }
   };
   node("type").onclick = () => {
     voice.stop();
@@ -74,7 +79,7 @@ function mountVoicePanel(prefix, options) {
   const poll = setInterval(async () => {
     if (!active) return;
     try { setPolicy(await options.getPolicy()); }
-    catch (e) { reportFailure("policy", e); voice.stop(); options.onError(e.message); }
+    catch (e) { reportFailure("policy", e); voice.stop(e.message); options.onError(e.message); }
   }, 15000);
   function setPolicy(next) {
     if (active && ["voice_model", "listen_mode", "speak_mode", "enabled"].some(k => next[k] !== policy[k])) voice.stop();
@@ -92,7 +97,7 @@ function mountVoicePanel(prefix, options) {
   window.addEventListener("pagehide", () => { clearInterval(poll); voice.destroy(); });
   return {
     reportFailure,
-    stop: () => voice.stop(),
+    stop: reason => voice.stop(reason),
     fallback: error => voice.fallback(error),
     wait: () => voice.wait(),
     isActive: voice.isActive,

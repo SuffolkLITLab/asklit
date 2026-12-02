@@ -190,7 +190,7 @@
 
   function createVoiceController(options) {
     const env = options.env || window;
-    let diagnosticStage = "other";
+    let diagnosticStage = "other", stopReason = "";
     function diagnostic(error) {
       options.onDiagnostic?.(diagnosticStage, error);
     }
@@ -252,7 +252,7 @@
     }
     function state(next) {
       stage = next;
-      options.onState?.({ active, stage, browserFallback: active && !!config.browserFallback, canFinish: stage === 'Listening…' && !!finishRecording });
+      options.onState?.({ active, stage, stopReason, browserFallback: active && !!config.browserFallback, canFinish: stage === 'Listening…' && !!finishRecording });
     }
     function releaseCapture() {
       clearTimeout(listenTimer);
@@ -292,7 +292,8 @@
       if (audioUrl) env.URL.revokeObjectURL(audioUrl);
       audioUrl = null;
     }
-    function stop() {
+    function stop(reason = "") {
+      stopReason = typeof reason === "string" ? reason : "";
       openingRequest?.abort();
       openingRequest = null;
       liveTurn?.stop();
@@ -302,12 +303,14 @@
       clearTimeout(sessionTimer);
       releaseCapture();
       releasePlayback();
-      state('');
+      state(stopReason ? 'Paused' : '');
     }
     function fail(message) {
       diagnostic(message);
-      stop();
-      options.onError?.(message instanceof Error ? message.message : message);
+      const text = message instanceof Error ? message.message : message;
+      stop(text);
+      // A quiet timeout is represented next to the microphone, not as a chat error.
+      if (!/^No speech|^Listening timed out|^Voice paused/.test(text)) options.onError?.(text);
     }
     function fallback(error, text = '', opening = false) {
       if (!active || config.browserFallback || error?.code !== 'speech_allowance_reached') return false;
@@ -625,7 +628,7 @@
         }
         if (config.liveMicrophone) streamSamples(samples);
         const pause = config.mode !== 'voice-to-voice' ? 1.4 : voiced < 3 ? 0.72 : 0.95;
-        if (!heard && frames / ctx.sampleRate >= (isFollowUp ? 30 : 10))
+        if (!heard && frames / ctx.sampleRate >= 30)
           fail('No speech was detected. Try again.');
         else if ((heard && silent > pause) ||
                  (!config.liveMicrophone && frames / ctx.sampleRate >= 30))
@@ -812,7 +815,7 @@
       await reply(text, sources, recordedAudio);
     }
     const hidden = () => {
-      if (env.document?.hidden) stop();
+      if (env.document?.hidden && active) stop("Voice paused when you left this tab.");
     };
     env.document?.addEventListener('visibilitychange', hidden);
     return {

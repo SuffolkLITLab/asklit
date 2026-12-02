@@ -964,7 +964,7 @@ async function submitPreview(e, audio, live, spokenText) {
       userMessage.remove();
       usingBrowser = !!(audio || live) && previewVoice.fallback(error);
       if (usingBrowser) return;
-      previewVoice.stop();
+      previewVoice.stop((audio || live) && error.name !== "AbortError" ? error.message : "");
       if (error.name === "AbortError") return;
       if (audio || live) previewVoice.reportFailure("turn", error);
       throw error;
@@ -982,7 +982,7 @@ async function submitPreview(e, audio, live, spokenText) {
     previewVoice.setAnswer(result.answer, "", result.sources, result.voice_audio);
     await previewVoice.reply(result.answer, result.sources, result.voice_audio);
   });
-  } finally { if (!answered && !usingBrowser) previewVoice.stop(); previewVoice.setBusy(false); }
+  } finally { if (!answered && !usingBrowser && previewVoice.isActive()) previewVoice.stop(); previewVoice.setBusy(false); }
 };
 $("preview").onsubmit = e => submitPreview(e);
 bind("clear-preview", async () => {

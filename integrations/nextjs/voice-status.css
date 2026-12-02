@@ -22,7 +22,7 @@
 .voice-activity[data-phase="listening"] { color: #14584e; background: #e6f4ef; border-color: #b9dcd0; }
 .voice-activity[data-phase="thinking"] { color: #654814; background: #fff4da; border-color: #ead7a8; }
 .voice-signal { display: none; }
-.voice-activity[data-phase]:not([data-phase=""]) .voice-signal {
+.voice-activity[data-phase]:not([data-phase=""]):not([data-phase="paused"]) .voice-signal {
   display: inline-flex;
   gap: 3px;
   align-items: center;
@@ -53,3 +53,17 @@
 }
 .voice-conversation .voice-activity { position: static; font-size: 1.15rem; }
 [hidden] { display: none !important; }
+
+/* A stopped microphone stays visible until the listener resumes or clears it. */
+.voice-mic-off { display: none; flex-shrink: 0; }
+.voice-activity[data-phase="paused"] { color: #754b0a; background: #fff4da; border-color: #d5b572; border-radius: 999px; position: relative; }
+.voice-activity[data-phase="paused"] .voice-signal { display: none; }
+.voice-activity[data-phase="paused"] .voice-mic-off { display: block; }
+.voice-activity[data-phase="paused"]:focus-visible { outline: 2px solid #754b0a; outline-offset: 3px; }
+.voice-activity[data-phase="paused"]:is(:hover, :focus)::after {
+  content: attr(data-reason);
+  position: absolute; left: 0; bottom: calc(100% + .4rem); z-index: 3;
+  width: max-content; max-width: min(22rem, 80vw);
+  padding: .5rem .7rem; border-radius: .4rem;
+  color: #fff; background: #27313b; font-size: .85rem; font-weight: 400;
+}

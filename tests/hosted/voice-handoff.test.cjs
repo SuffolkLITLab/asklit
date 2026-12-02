@@ -2,14 +2,17 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { createVoiceController } = require('../../asklit/hosted/static/voice.js');
 
-function microphone(t) {
+function microphone(t, allowFailure = false) {
   let port, clock = 0, captures = 0, releases = 0, turns = 0, checks = 0, authorize;
-  const states = [];
+  const states = [], fullStates = [], errors = [];
+  let onVisibility;
+  const document = { hidden: false, addEventListener: (_, fn) => { onVisibility = fn; }, removeEventListener() {} };
   const track = { stop: () => releases++ };
   const graphNode = () => ({ connect() {}, disconnect() {} });
   const policy = { voice_model: 'amazon-nova-2.5-sonic' };
   const voice = createVoiceController({
     env: {
+      document,
       navigator: { mediaDevices: { getUserMedia: async () => {
         captures++;
         return { getTracks: () => [track] };
@@ -35,12 +38,13 @@ function microphone(t) {
       return new Promise(resolve => { authorize = () => resolve(policy); });
     },
     onLive() { turns++; },
-    onState({ stage }) { states.push(stage); },
-    onError: message => assert.fail(message),
+    onState(state) { states.push(state.stage); fullStates.push(state); },
+    onError: message => allowFailure ? errors.push(message) : assert.fail(message),
   });
   t.after(voice.stop);
   return {
-    voice, states,
+    voice, states, fullStates, errors,
+    hide() { document.hidden = true; onVisibility(); },
     start: () => voice.start({ mode: 'voice-to-voice', loop: true }),
     frame(level = 0) {
       const samples = new Float32Array(2048).fill(level);
@@ -266,4 +270,31 @@ test('microphone permission failure reports its stage without preventing cleanup
   assert.deepEqual(diagnostics, [['microphone', 'NotAllowedError']]);
   assert.equal(errors.length, 1);
   assert.equal(voice.isActive(), false);
+});
+
+
+test('silence gets thirty seconds, then leaves a persistent mic-off state without a prose error', async t => {
+  const mic = microphone(t, true);
+  await mic.start();
+  for (let i = 0; i < 100; i++) mic.frame(); // Past the old ten-second cutoff.
+  assert.equal(mic.voice.isActive(), true);
+  for (let i = 0; i < 135; i++) mic.frame();
+  assert.equal(mic.voice.isActive(), false);
+  assert.equal(mic.fullStates.at(-1).stage, 'Paused');
+  assert.match(mic.fullStates.at(-1).stopReason, /No speech/);
+  assert.deepEqual(mic.errors, []);
+  await mic.voice.start({ mode: 'voice-to-voice' }, { voice_model: 'amazon-nova-2.5-sonic' });
+  assert.equal(mic.fullStates.at(-1).stopReason, '');
+  assert.equal(mic.voice.isActive(), true);
+});
+
+test('switching tabs leaves an explicit mic-off state', async t => {
+  const mic = microphone(t);
+  await mic.start();
+  mic.hide();
+  assert.equal(mic.voice.isActive(), false);
+  assert.equal(mic.fullStates.at(-1).stage, 'Paused');
+  assert.match(mic.fullStates.at(-1).stopReason, /left this tab/);
+  mic.voice.stop();
+  assert.equal(mic.fullStates.at(-1).stopReason, '');
 });

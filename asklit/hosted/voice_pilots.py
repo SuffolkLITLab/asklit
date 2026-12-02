@@ -5,6 +5,7 @@ import binascii
 import io
 import json
 from .voice_diagnostics import record
+from .voice_provider_errors import ProviderFailure, fields as provider_error_fields, user_error
 import time
 import wave
 from typing import Literal, get_args
@@ -200,8 +201,9 @@ async def gemini_turn(settings, model, messages, persona, key, recording=None):
     url = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent"
     async with connect(url, additional_headers={"x-goog-api-key": key["api_key"] if key else settings.gemini_api_key}, close_timeout=2) as ws:
         await ws.send(json.dumps({"setup": setup}))
-        if "setupComplete" not in json.loads(await ws.recv()):
-            raise ValueError("Gemini setup failed")
+        initial = json.loads(await ws.recv())
+        if "setupComplete" not in initial:
+            raise ProviderFailure(initial, "setup")
         if len(turns) > 1:
             await ws.send(json.dumps({"clientContent": {"turns": turns[:-1], "turnComplete": True}}))
         if recording:
@@ -218,8 +220,12 @@ async def gemini_turn(settings, model, messages, persona, key, recording=None):
         usage_complete = True
         async for frame in ws:
             event = json.loads(frame)
-            if "error" in event or "goAway" in event:
-                raise ValueError("Gemini ended the session")
+            if "error" in event:
+                raise ProviderFailure(event, "session")
+            if "goAway" in event:
+                # This is advance notice, not a failure. A short turn can finish
+                # before closure; each subsequent AskLit turn opens a new session.
+                record("provider_reconnect_notice", model=model, stage="session")
             if recording and (call := event.get("toolCall")):
                 reply = SpokenReply()  # Play the answer after the lookup, without preliminary speech.
                 turn_finished = False
@@ -427,10 +433,11 @@ def answer(settings, selection, messages, persona, recording=None):
         finish_call(handle, "failed", None, time.monotonic() - started)
         record("provider_failed", model=model, error=type(exc).__name__,
                status=exc.status_code if isinstance(exc, HTTPException) else 502,
-               usage_id=handle[1] if handle else None, elapsed_ms=int((time.monotonic() - started) * 1000))
+               usage_id=handle[1] if handle else None, elapsed_ms=int((time.monotonic() - started) * 1000),
+               stage=getattr(exc, "stage", "provider"), **provider_error_fields(exc))
         if isinstance(exc, HTTPException):
             raise
-        raise HTTPException(502, "The voice model could not answer. You can send a text message.") from None
+        raise user_error(exc) from None
     usage = result.pop("usage", None)
     cost = usage["cost"] if usage and billing.source == "hosted" else None
     grounded = not recording or not recording.has_documents or recording.references is not None

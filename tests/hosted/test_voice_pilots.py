@@ -144,7 +144,7 @@ def test_disabled_during_inference_preserves_conversation(hosted, monkeypatch):
 @pytest.mark.parametrize("extended", [False, True])
 @pytest.mark.parametrize("with_documents", [False, True])
 def test_gemini_wire_model_and_turn_completion(hosted, monkeypatch, extended, with_documents):
-    frames = []
+    frames = [{"goAway": {"timeLeft": "60s"}}]
     sent = []
     audio = {"modelTurn": {"parts": [{"inlineData": {"mimeType": "audio/pcm;rate=24000", "data": "AAA="}}]},
              "outputTranscription": {"text": "Hello"}, "turnComplete": True}

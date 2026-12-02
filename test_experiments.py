@@ -273,3 +273,18 @@ def test_grader_label_names_the_graders_that_decided_the_row():
     assert grader_label(None, grade) == "model rubric"
     assert grader_label(grade, None) == "gold label"
     assert grader_label(None, None) == "ungraded"
+
+
+def test_short_reference_facts_are_kept_in_hosted_and_exported_prompts(monkeypatch):
+    from asklit import prompts
+
+    monkeypatch.setattr(prompts, "get_active_prompt", lambda key: "Use the knowledge base.")
+    fact = "The fictional Cedar access code is PLUM-742."
+    chunks = [{"content": "  "}, {"content": fact}]
+    for messages in (
+        build_experiment_messages("Use the knowledge base.", "What is the code?", chunks),
+        prompts.build_messages("What is the code?", chunks),
+    ):
+        assert fact in messages[0]["content"]
+        assert "--- SOURCE 1 ---" not in messages[0]["content"]
+        assert "--- SOURCE 2 ---" in messages[0]["content"]

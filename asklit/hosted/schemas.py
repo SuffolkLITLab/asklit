@@ -1,7 +1,7 @@
 """Strict, data-only bot definitions and request contracts."""
 
 from typing import Literal
-from pydantic import ValidationInfo, BaseModel, ConfigDict, Field, model_validator
+from pydantic import HttpUrl, TypeAdapter, field_validator, ValidationInfo, BaseModel, ConfigDict, Field, model_validator
 
 from .voice_pilots import Pilot
 
@@ -18,6 +18,7 @@ class Profile(Strict):
         default="You are a helpful assistant.", min_length=1, max_length=30000
     )
     conversation_starters: list[str] = Field(default_factory=list, max_length=10)
+    files_enabled: bool = True
     connected_files: list[str] = Field(default_factory=list, max_length=100)
 
 
@@ -47,7 +48,22 @@ class GenerateScenarios(Strict):
     count: int = Field(default=5, ge=1, le=12)
 
 
+class SourceDetails(Strict):
+    knowledgebase: str = Field(pattern=r"^[a-z0-9-]{1,100}$")
+    filename: str = Field(min_length=1, max_length=255)
+    title: str = Field(default="", max_length=300)
+    url: str = Field(default="", max_length=2000)
+
+    @field_validator("url")
+    @classmethod
+    def resource_url(cls, value):
+        if not value:
+            return ""
+        return str(TypeAdapter(HttpUrl).validate_python(value))
+
+
 class BotConfig(Strict):
+    source_details: list[SourceDetails] = Field(default_factory=list, max_length=100)
     show_citations: bool = True
     # Instructor-controlled voice. Participants cannot change these.
     voice_mode: Literal["browser", "stt-llm-tts", "voice-to-voice"] | None = None

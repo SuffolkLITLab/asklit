@@ -26,7 +26,7 @@ def build_experiment_messages(
     current_length = 0
     for index, chunk in enumerate(context_chunks):
         content = str(chunk.get("content", "")).strip()
-        if len(content) < 80:
+        if not content:
             continue
         if current_length + len(content) > MAX_CONTEXT_CHARS:
             break

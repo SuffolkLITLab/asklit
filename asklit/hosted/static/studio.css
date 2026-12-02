@@ -381,10 +381,6 @@ details[open] > summary {
   margin-bottom: 1rem;
   color: var(--navy);
 }
-.task-panel {
-  border-top: 1px solid var(--line);
-  padding-top: 1rem;
-}
 .settings-section {
   border-top: 1px solid var(--line);
   margin-top: 2rem;
@@ -599,7 +595,8 @@ footer img {
 #chat-send .actions {
   margin-top: 0.75rem;
 }
-#chat-starters {
+#chat-starters,
+#preview-starters {
   margin: 1.5rem 0;
 }
 #chat-footer {
@@ -719,3 +716,29 @@ footer nav { margin-top: 1rem; font-size: .875rem; }
   #print-transcript p { margin: 2pt 0; white-space: pre-wrap; }
   #print-transcript .print-note, #print-transcript .print-sources { font-size: 10pt; color: #333; }
 }
+
+.file-choices {
+  max-height: 18rem;
+  overflow-y: auto;
+  padding: 0.25rem;
+}
+.file-choice {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+  margin: 0.65rem 0;
+  overflow-wrap: anywhere;
+}
+.file-choice input[type="checkbox"] {
+  flex: 0 0 auto;
+  width: auto;
+  margin: 0.2rem 0 0;
+}
+
+.source-document {
+  border-bottom: 1px solid var(--line);
+  padding: 1rem 0;
+  overflow-wrap: anywhere;
+}
+.source-document > p { margin: 0.4rem 0; }
+.source-document details { margin-top: 0.75rem; }

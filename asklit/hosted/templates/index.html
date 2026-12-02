@@ -225,7 +225,7 @@
       <label>Model<select id="model"></select></label>
       <details><summary>More settings</summary><label>Footer<input id="footer" maxlength="1000"></label><label>Maximum reference passages<input id="top-k" type="number" min="1" max="10"></label></details>
       <section class="settings-section"><h2>File uploads</h2>
-        <label><input id="uploads-enabled" type="checkbox"> Allow files in chat</label>
+        <label class="choice"><input id="uploads-enabled" type="checkbox"><span>Allow files in chat</span></label>
         <label>Instructions for uploaded files<textarea id="upload-prompt" maxlength="4000" rows="3" placeholder="For example: Identify deadlines and explain unfamiliar terms in the uploaded document."></textarea></label>
         <p class="muted">Up to 3 files, 5 MB each, 40 PDF pages, and 30,000 extracted characters per conversation. Changes apply after publishing.</p>
       </section>

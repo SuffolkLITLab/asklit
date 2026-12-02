@@ -299,7 +299,7 @@ def build_messages(user_query, context_chunks, chat_history=None, prompt_key=Non
 
     for i, c in enumerate(context_chunks):
         content = c["content"].strip()
-        if len(content) < 80:
+        if not content:
             continue
         if current_length + len(content) > max_context_chars:
             break

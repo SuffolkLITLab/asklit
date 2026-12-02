@@ -91,7 +91,7 @@ function buildPrintable() {
     if (sources.length) {
       const list = document.createElement("p");
       list.className = "print-sources";
-      list.textContent = "Sources: " + sources.map(x => `${x.filename}, page ${x.page}`).join("; ");
+      list.textContent = "Sources: " + sources.map(x => AskLitSources.label(x) + (AskLitSources.resourceUrl(x.url) ? ` — ${AskLitSources.resourceUrl(x.url)}` : "")).join("; ");
       block.append(list);
     }
     root.append(block);
@@ -254,13 +254,7 @@ function append(role, text, sources = []) {
   const referenceGroup = document.createElement("details");
   const referenceSummary = document.createElement("summary");referenceSummary.textContent = "Sources";referenceGroup.append(referenceSummary);
   for (const source of metadata?.show_citations === false ? [] : sources) {
-    const d = document.createElement("details");
-    const summary = document.createElement("summary");
-    summary.textContent = `${source.filename}, page ${source.page}`;
-    const p = document.createElement("p");
-    p.textContent = source.content;
-    d.append(summary, p);
-    referenceGroup.append(d);
+    referenceGroup.append(AskLitSources.details(source));
   }
   if(referenceGroup.children.length > 1) div.append(referenceGroup);
   $("chat-messages").append(div);

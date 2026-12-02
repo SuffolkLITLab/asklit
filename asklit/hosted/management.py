@@ -99,10 +99,15 @@ def ready_documents(db, bot):
             "All sources must use the same embedding model. Reupload sources into a new bot.",
         )
     for p in bot.draft["profiles"]:
+        if not p.get("files_enabled", True):
+            continue
         available = {d.filename for d in docs if d.knowledgebase == p["knowledgebase"]}
-        if set(p["connected_files"]) - available:
+        missing = sorted(set(p["connected_files"]) - available)
+        if missing:
             raise HTTPException(
-                422, f"Some connected files for {p['label']} are missing."
+                422,
+                f"Some connected files for {p['label']} are missing: {', '.join(missing)}. "
+                "Uncheck them in Connected files or upload them again.",
             )
     return docs
 
@@ -538,6 +543,13 @@ def management_router(settings, store, runtime):
             doc = db.get(Document, document_id)
             if not doc or doc.bot_id != bot.id:
                 raise HTTPException(404)
+            if doc.active:
+                config = copy.deepcopy(bot.draft)
+                config["source_details"] = [
+                    item for item in config.get("source_details", [])
+                    if (item["knowledgebase"], item["filename"]) != (doc.knowledgebase, doc.filename)
+                ]
+                bot.draft = config
             doc.active = False
             bot.version += 1
             audit(db, session.user_id, bot.org_id, "document.remove", doc.id)
@@ -579,6 +591,9 @@ def management_router(settings, store, runtime):
             for profile in config["profiles"]:
                 if profile["knowledgebase"] == body.old_name:
                     profile["knowledgebase"] = body.new_name
+            for details in config.get("source_details", []):
+                if details["knowledgebase"] == body.old_name:
+                    details["knowledgebase"] = body.new_name
             bot.draft, bot.version = config, bot.version + 1
             audit(db, session.user_id, bot.org_id, "knowledgebase.rename", bot.id)
             return bot_view(bot)
@@ -778,15 +793,7 @@ def management_router(settings, store, runtime):
             profile = profile_for(bot.draft, body.profile)
             if body.model not in settings.models:
                 raise HTTPException(422, "Select an operator-configured model.")
-            if not any(
-                d.chunks
-                and d.knowledgebase == profile["knowledgebase"]
-                and (
-                    not profile["connected_files"]
-                    or d.filename in profile["connected_files"]
-                )
-                for d in docs
-            ):
+            if not any(d.chunks for d in runtime.connected_documents(docs, profile)):
                 raise HTTPException(422, "Add and index sources for this prompt first.")
             reserve_calls(db, bot.org_id, settings)
             audit(db, session.user_id, bot.org_id, "scenarios.generate", bot.id)

@@ -29,7 +29,21 @@ def scaffold_config(config, settings, docs):
     }
     value["retrieval"] = {"top_k": config["top_k"], "show_citations": config.get("show_citations", True)}
     value["prompt_profiles"] = [dict(p) for p in config["profiles"]]
+    occupied = {d.knowledgebase for d in docs} | {
+        p["knowledgebase"] for p in value["prompt_profiles"]
+    }
     for p in value["prompt_profiles"]:
+        if not p.pop("files_enabled", True):
+            # Standalone workspaces interpret an empty file list as all files.
+            # Use an empty knowledge base to preserve a disconnected prompt.
+            suffix = 0
+            name = "disconnected"
+            while name in occupied:
+                suffix += 1
+                name = f"disconnected-{suffix}"
+            occupied.add(name)
+            p["knowledgebase"] = name
+            p["connected_files"] = []
         if not p["connected_files"]:
             p["connected_files"] = [
                 d.filename for d in docs if d.knowledgebase == p["knowledgebase"]
@@ -41,6 +55,7 @@ def workspace_yaml(config, settings, docs):
     from asklit.scaffold.workspace import export_workspace_yaml
 
     source = scaffold_config(config, settings, docs)
+    source["hosted_source_details"] = config.get("source_details", [])
     source["hosted_evaluation"] = config.get("evaluation", {})
     source["hosted_presentation"] = {"show_citations": config.get("show_citations", True), "student_instructions": config.get("student_instructions", "")}
     return export_workspace_yaml(
@@ -59,6 +74,7 @@ def read_workspace(value, settings):
     if not isinstance(presentation, dict):
         raise ValueError("Presentation settings must be a mapping.")
     config = BotConfig(
+        source_details=source.get("hosted_source_details", []),
         show_citations=presentation.get("show_citations", True),
         student_instructions=presentation.get("student_instructions", ""),
         title=source.get("app", {}).get("title", "Imported AskLit"),

@@ -165,6 +165,7 @@ def evaluate(job, docs, runtime, progress=None):
                 **profile,
                 "knowledgebase": source["knowledgebase"],
                 "connected_files": source["connected_files"],
+                "files_enabled": source.get("files_enabled", True),
             }
         ]
         question, expected = scenario["input"], scenario["expected"]

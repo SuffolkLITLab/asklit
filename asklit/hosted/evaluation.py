@@ -80,12 +80,7 @@ def combinations(config, run):
 
 
 def generate(runtime, docs, profile, model, count):
-    relevant = [
-        d
-        for d in docs
-        if d.knowledgebase == profile["knowledgebase"]
-        and (not profile["connected_files"] or d.filename in profile["connected_files"])
-    ]
+    relevant = runtime.connected_documents(docs, profile)
     sample = "\n\n".join(c["content"] for d in relevant for c in d.chunks[:30])[:12000]
     if not sample:
         raise HTTPException(

@@ -12,7 +12,6 @@ let me,
   dirty = false,
   polling,
   resourcesKey = "",
-  pinnedEvaluation = null,
   jobBusy = false;
 const lines = (value) =>
   value
@@ -137,7 +136,8 @@ function readProfile() {
     knowledgebase: $("profile-kb").value,
     prompt: $("prompt").value,
     conversation_starters: lines($("starters").value),
-    connected_files: lines($("connected-files").value),
+    connected_files: selectedFiles(),
+    files_enabled: $("all-files").checked || selectedFiles().length > 0,
   });
 }
 function renderProfile() {
@@ -153,18 +153,50 @@ function renderProfile() {
   ])
     $(id).value = p[key];
   $("starters").value = p.conversation_starters.join("\n");
-  $("connected-files").value = p.connected_files.join("\n");
+  renderConnectedFiles();
   $("upload-kb").value = p.knowledgebase;
   $("preview-profile").textContent = p.label;
+  renderPreviewIntro();
+  knowledgeHint();
+}
+function selectedFiles() {
+  return $("all-files").checked ? [] :
+    [...$("connected-files").querySelectorAll("input:checked")].map((input) => input.value);
+}
+function renderConnectedFiles() {
+  const p = bot.config.profiles[profileIndex];
+  const all = p.files_enabled !== false && !p.connected_files.length;
+  $("all-files").checked = all;
+  const docs = draftDocuments.filter((d) => d.knowledgebase === $("profile-kb").value);
+  const available = new Set(docs.map((d) => d.filename));
+  const names = [...new Set([...available, ...p.connected_files])].sort();
+  $("connected-files").replaceChildren();
+  for (const name of names) {
+    const label = el("label", undefined, "file-choice");
+    const input = el("input");
+    input.type = "checkbox";
+    input.value = name;
+    input.checked = all ? available.has(name) : p.connected_files.includes(name);
+    input.addEventListener("change", () => {
+      $("all-files").checked = false;
+      readProfile();
+      knowledgeHint();
+      markDirty();
+    });
+    const doc = docs.find((item) => item.filename === name);
+    const title = doc ? sourceDetails(doc).title : "";
+    label.append(input, el("span", (title ? `${title} (${name})` : name) + (available.has(name) ? "" : " (missing — uncheck to exclude)")));
+    $("connected-files").append(label);
+  }
+  if (!names.length) $("connected-files").append(el("p", "No uploaded files in this knowledge base.", "muted"));
   knowledgeHint();
 }
 function knowledgeHint() {
-  const files = lines($("connected-files").value);
+  const files = selectedFiles();
   const docs = draftDocuments.filter(
-    (d) =>
-      d.status === "ready" &&
+    (d) => d.status === "ready" &&
       d.knowledgebase === $("profile-kb").value &&
-      (!files.length || files.includes(d.filename)),
+      ($("all-files").checked || files.includes(d.filename)),
   );
   $("knowledge-hint").textContent = docs.length
     ? `${docs.length} document${docs.length === 1 ? "" : "s"} connected`
@@ -172,9 +204,16 @@ function knowledgeHint() {
 }
 $("profile-kb").addEventListener("input", () => {
   $("upload-kb").value = $("profile-kb").value;
-  knowledgeHint();
+  readProfile();
+  renderConnectedFiles();
 });
-$("connected-files").addEventListener("input", knowledgeHint);
+$("all-files").addEventListener("change", () => {
+  const p = bot.config.profiles[profileIndex];
+  p.connected_files = [];
+  p.files_enabled = $("all-files").checked;
+  renderConnectedFiles();
+  markDirty();
+});
 const authorVoicePanel = $("voice-enabled").closest("fieldset");
 const voicePanelTemplate = authorVoicePanel.cloneNode(true);
 let readAuthorVoice;
@@ -246,6 +285,7 @@ async function save() {
   $("instructor-password").value = "";
   dirty = false;
   $("bot-heading").textContent = bot.title;
+  $("integration-bot-id").textContent = bot.id;
   $("save-status").textContent = "Saved";
   previewVoice.setPolicy(await api(`/bots/${bot.id}/voice`));
   renderEvaluationOptions();
@@ -422,7 +462,6 @@ async function openBot(id) {
   updateGalleryNav(bot.org_id);
   profileIndex = 0;
   resourcesKey = "";
-  pinnedEvaluation = null;
   jobBusy = false;
   history = [];
   previewGeneration++;
@@ -432,9 +471,11 @@ async function openBot(id) {
   renderPreviewFiles();
   dirty = false;
   $("transcript").replaceChildren();
+  renderPreviewIntro();
   $("evaluation-results").replaceChildren();
   delete $("evaluation-results").dataset.job;
   $("bot-heading").textContent = bot.title;
+  $("integration-bot-id").textContent = bot.id;
   $("save-status").textContent = "Saved";
   for (const id of ["title", "description", "welcome", "footer"])
     $(id).value = bot.config[id] || "";
@@ -469,6 +510,7 @@ async function openBot(id) {
 }
 function selectTab(tab) {
   if (tab !== "chat") previewVoice.stop();
+  else renderPreviewIntro();
   notice("");
   document
     .querySelectorAll(".tab")
@@ -523,6 +565,7 @@ $("profile").onchange = () => {
   previewAttachments = [];
   renderPreviewFiles();
   $("transcript").replaceChildren();
+  renderPreviewIntro();
 };
 bind("save", save);
 let nameOperation,
@@ -629,6 +672,7 @@ bind("add-profile", async () => {
   previewAttachments = [];
   renderPreviewFiles();
   $("transcript").replaceChildren();
+  renderPreviewIntro();
   renderScenarios();
   renderProfile();
   markDirty();
@@ -644,6 +688,7 @@ bind("remove-profile", async () => {
   previewAttachments = [];
   renderPreviewFiles();
   $("transcript").replaceChildren();
+  renderPreviewIntro();
   bot.config.profiles.splice(profileIndex, 1);
   renderScenarios();
   profileIndex = 0;
@@ -677,6 +722,49 @@ bind("logout", async () => {
   await api("/logout", "POST");
   location.href = "/";
 });
+function sourceDetails(doc) {
+  return (bot.config.source_details || []).find(
+    (item) => item.knowledgebase === doc.knowledgebase && item.filename === doc.filename,
+  ) || {};
+}
+function sourceEditor(doc, heading) {
+  const details = el("details");
+  details.append(el("summary", "Edit source title and link"));
+  const hint = el("p", "Optional. Shown in chat source references after publishing. Leave the title blank to use the filename.", "muted");
+  hint.id = `source-help-${doc.id}`;
+  details.append(hint);
+  const saved = sourceDetails(doc);
+  const inputs = {};
+  for (const [key, labelText, placeholder, limit] of [
+    ["title", "Display title", "For example: Tenant rights guide — 2026 edition", 300],
+    ["url", "Original resource URL", "https://example.org/original-resource", 2000],
+  ]) {
+    const label = el("label", labelText);
+    const input = el("input");
+    input.type = key === "url" ? "url" : "text";
+    input.value = saved[key] || "";
+    input.maxLength = limit;
+    input.placeholder = placeholder;
+    input.setAttribute("aria-describedby", hint.id);
+    if (key === "url") input.pattern = "[hH][tT][tT][pP][sS]?://.+";
+    inputs[key] = input;
+    label.append(input);
+    details.append(label);
+    input.addEventListener("input", () => {
+      const remaining = (bot.config.source_details || []).filter(
+        (item) => !(item.knowledgebase === doc.knowledgebase && item.filename === doc.filename),
+      );
+      const title = inputs.title.value.trim();
+      const url = inputs.url.value.trim();
+      if (title || url) remaining.push({ knowledgebase: doc.knowledgebase, filename: doc.filename, title, url });
+      bot.config.source_details = remaining;
+      heading.textContent = title || doc.filename;
+      markDirty();
+    });
+    input.addEventListener("change", renderConnectedFiles);
+  }
+  return details;
+}
 async function refreshResources() {
   if (!bot) return;
   const id = bot.id;
@@ -690,12 +778,15 @@ async function refreshResources() {
   if (key === resourcesKey) return;
   resourcesKey = key;
   $("documents").replaceChildren();
+  readProfile();
   draftDocuments = docs;
-  knowledgeHint();
+  renderConnectedFiles();
   for (const doc of docs) {
+    const card = el("section", undefined, "source-document");
+    const heading = el("strong", sourceDetails(doc).title || doc.filename, "grow");
     const row = el("div", undefined, "row");
     row.append(
-      el("span", doc.filename, "grow"),
+      heading,
       action("Remove", async () => {
         await save();
         await api(`/bots/${id}/documents/${doc.id}`, "DELETE");
@@ -720,14 +811,9 @@ async function refreshResources() {
       ),
       row.lastChild,
     );
-    $("documents").append(row);
+    card.append(row, el("p", `${doc.filename} · ${doc.knowledgebase}`, "muted"), sourceEditor(doc, heading));
+    $("documents").append(card);
   }
-  $("jobs").replaceChildren();
-  $("task-panel").hidden = !jobs.length;
-  const active = jobs.filter((j) => ["queued", "running"].includes(j.status));
-  $("task-summary").textContent = active.length
-    ? `Activity · ${active.length} in progress`
-    : "Activity";
   jobBusy = jobs.some(
     (job) =>
       ["evaluate", "export"].includes(job.kind) &&
@@ -737,7 +823,6 @@ async function refreshResources() {
   $("export-bundle").disabled = jobBusy;
   const latestEvaluation = jobs.find((j) => j.kind === "evaluate");
   if (
-    !pinnedEvaluation &&
     latestEvaluation?.status === "succeeded" &&
     $("evaluation-results").dataset.job !== latestEvaluation.id
   ) {
@@ -777,34 +862,9 @@ async function refreshResources() {
     "role",
     latestEvaluation?.status === "failed" ? "alert" : "status",
   );
-  for (const job of jobs) {
-    const row = el("div", undefined, "row");
-    row.append(
-      el(
-        "span",
-        `${{ index: "Document preparation", evaluate: "Evaluation", export: "Streamlit export" }[job.kind] || job.kind} · ${{ succeeded: "Complete", queued: "Waiting", running: "In progress", failed: "Failed" }[job.status] || job.status}${job.result.error ? " — " + job.result.error : ""}`,
-        "grow",
-      ),
-    );
-    if (job.kind === "export" && job.status === "succeeded") {
-      const a = el("a", "Download ZIP", "button secondary");
-      a.href = `/api/bots/${id}/jobs/${job.id}/download`;
-      row.append(a);
-    }
-    if (job.kind === "evaluate" && job.status === "succeeded")
-      row.append(
-        action("View results", async () => {
-          pinnedEvaluation = job.id;
-          renderResults(job.result.rows);
-          selectTab("evaluate");
-        }),
-      );
-    $("jobs").append(row);
-  }
   $("publication").textContent = bot.published_id
     ? "Published"
     : "Private draft";
-  $("copy-bot-id").hidden = !bot.published_id;
   $("unpublish").hidden = !bot.published_id;
   $("revision-history").hidden = !revisions.length;
   $("revisions").replaceChildren();
@@ -845,15 +905,31 @@ $("upload").onsubmit = (e) => {
     await refreshResources();
   });
 };
+function renderPreviewIntro() {
+  $("transcript").querySelectorAll(".message > details").forEach((reference) => {
+    reference.hidden = !$("show-citations").checked;
+  });
+  $("preview-opening").textContent = $("welcome").value;
+  $("preview-opening").hidden = !$("welcome").value;
+  $("preview-instructions-text").textContent = $("student-instructions").value;
+  $("preview-instructions").hidden = !$("student-instructions").value;
+  $("preview-starters").replaceChildren();
+  for (const text of lines($("starters").value)) {
+    const button = el("button", text, "secondary");
+    button.type = "button";
+    button.onclick = () => {
+      $("question").value = text;
+      $("question").focus();
+    };
+    $("preview-starters").append(button);
+  }
+}
 function appendMessage(role, text, sources = []) {
   const box = el("div", text, "message " + role);
   for (const source of sources) {
-    const d = el("details");
-    d.append(
-      el("summary", `${source.filename}, page ${source.page}`),
-      el("p", source.content),
-    );
-    box.append(d);
+    const reference = AskLitSources.details(source);
+    reference.hidden = !$("show-citations").checked;
+    box.append(reference);
   }
   $("transcript").append(box);
   box.scrollIntoView({ block: "nearest" });
@@ -916,6 +992,7 @@ bind("clear-preview", async () => {
   previewAttachments = [];
   renderPreviewFiles();
   $("transcript").replaceChildren();
+  renderPreviewIntro();
 });
 function readEvaluation() {
   const selected = (id) =>
@@ -1169,7 +1246,6 @@ bind("generate-scenarios", async () => {
 bind("run-evaluation", async () => {
   await save();
   await api(`/bots/${bot.id}/evaluate`, "POST");
-  pinnedEvaluation = null;
   notice("Evaluation started.");
   await refreshResources();
 });
@@ -1264,12 +1340,7 @@ function renderResults(rows) {
         if (value) detail.append(el("strong", title), el("p", String(value)));
       }
       for (const source of row.sources || []) {
-        const d = el("details");
-        d.append(
-          el("summary", `${source.filename}, page ${source.page}`),
-          el("p", source.content),
-        );
-        detail.append(d);
+        detail.append(AskLitSources.details(source));
       }
       if (Object.keys(row.metadata || {}).length)
         detail.append(el("pre", JSON.stringify(row.metadata, null, 2)));

@@ -55,7 +55,10 @@ def test_citation_hiding_applies_to_model_output_and_old_turn_replays(hosted):
     assert answer.status_code==200,answer.text
     assert answer.json()['sources']==[]
     assert 'SECRET-INSTRUCTOR' not in str(hosted[5])
-    assert 'Do not mention source numbers' in hosted[5][-1][0]['content']
+    model_prompt = hosted[5][-1][0]['content']
+    assert 'Do not mention source numbers' in model_prompt
+    assert 'Reference facts for simulation.' in model_prompt
+    assert 'Continue using the supplied knowledge-base context' in model_prompt
 
 
 def test_retrieval_ceiling_deduplication_and_weak_matches(hosted):

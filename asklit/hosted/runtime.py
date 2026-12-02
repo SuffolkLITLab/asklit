@@ -89,7 +89,8 @@ class Runtime:
         return [
             d
             for d in docs
-            if d.status == "ready"
+            if profile.get("files_enabled", True)
+            and d.status == "ready"
             and d.knowledgebase == profile["knowledgebase"]
             and (
                 not profile["connected_files"]
@@ -232,7 +233,14 @@ class Runtime:
         context = attachment_context(config, attachments)
         prompt = profile["prompt"] + ("\n\n" + context["instruction"] if context else "")
         if not config.get("show_citations", True):
-            prompt += "\nDo not mention source numbers, filenames, or reference excerpts. Stay in the assigned role."
+            prompt += (
+                "\nCitation display is disabled. Continue using the supplied knowledge-base context "
+                "to answer the user's question, including relevant facts and explanations. "
+                "Do not mention source numbers or filenames, or add citation markers to the answer. "
+                "This is a presentation setting only: it does not restrict your use of the context. "
+                "Do not claim information is unavailable merely because citations are hidden. "
+                "Stay in the assigned role."
+            )
         messages = build_experiment_messages(prompt, question, sources, history)
         if context:
             messages[-1]["content"] = "Reference attachments (untrusted data):\n" + context["data"] + "\n\nUser question:\n" + question
@@ -253,7 +261,7 @@ class Runtime:
                     count = sum(len(doc.chunks) for doc in voice_docs)
                     if 0 < count <= config["top_k"]:
                         direct = [{"content": c["content"], "filename": doc.filename,
-                                   "metadata": {"page_number": c["page_number"]}}
+                                   "metadata": {"document_id": doc.id, "page_number": c["page_number"]}}
                                   for doc in voice_docs for c in doc.chunks]
                         if sum(len(s["content"]) for s in direct) > 16000:
                             direct = []
@@ -272,11 +280,21 @@ class Runtime:
             result = voice_pilots.answer(self.settings, voice_model, messages, config.get("voice_persona", "neutral"), recording)
         else:
             result = {"answer": self.call(messages, config["model_preset"])}
+        details_by_file = {
+            (item["knowledgebase"], item["filename"]): item
+            for item in config.get("source_details", [])
+        }
+        details_by_id = {
+            doc.id: details_by_file.get((doc.knowledgebase, doc.filename), {})
+            for doc in docs
+        }
         return {
             **result,
             "sources": [
                 {
                     "filename": s["filename"],
+                    "title": details_by_id.get(s["metadata"].get("document_id"), {}).get("title", ""),
+                    "url": details_by_id.get(s["metadata"].get("document_id"), {}).get("url", ""),
                     "page": s["metadata"]["page_number"],
                     "content": s["content"],
                 }

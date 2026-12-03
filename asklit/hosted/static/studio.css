@@ -100,6 +100,16 @@ p {
 .toolbar {
   margin: 0 0 1.5rem;
 }
+#tab-prompt > label[for="profile"] {
+  margin: 1rem 0 0;
+}
+.prompt-toolbar {
+  margin: 0.35rem 0 1.5rem;
+}
+.prompt-toolbar select {
+  width: auto;
+  margin-top: 0;
+}
 .workspace-bar {
   margin: 1.5rem 0 2.5rem;
 }
@@ -633,15 +643,20 @@ footer img {
 
 .chat-composer { position: relative; }
 .chat-composer textarea {
-  padding: .9rem 4rem .9rem 1rem;
+  padding: .9rem 1rem 3.75rem 1rem;
   border-radius: 16px;
   margin: 0;
-  min-height: 5rem;
+  min-height: 5.5rem;
 }
-.chat-composer .send-arrow {
+.chat-composer .composer-actions {
   position: absolute;
   right: .7rem;
   bottom: .7rem;
+  display: flex;
+  align-items: center;
+  gap: .45rem;
+}
+.chat-composer .send-arrow {
   width: 40px;
   height: 40px;
   border-radius: 50%;
@@ -649,8 +664,16 @@ footer img {
   display: grid;
   place-items: center;
 }
+.voice-launch {
+  height: 40px;
+  border-radius: 999px;
+  padding: 0 .85rem;
+  display: inline-flex;
+  align-items: center;
+  gap: .4rem;
+}
+.voice-panel button.voice-launch svg { margin-right: 0; }
 
-.chat-composer:has(.attach-button:not([hidden])) textarea { padding-bottom: 3.5rem; }
 .chat-composer .attach-button {
   position: absolute; left: .7rem; bottom: .7rem;
   width: 36px; height: 36px; padding: 7px; border-radius: 50%;
@@ -659,12 +682,11 @@ footer img {
 .attachment { display: inline-flex; align-items: center; gap: .4rem; border: 1px solid var(--line); border-radius: 8px; padding: .15rem .6rem; max-width: 100%; overflow-wrap: anywhere; }
 .attachment button { padding: .1rem .4rem; }
 
-.voice-panel { margin: 1rem 0; }
+.voice-panel { margin: .5rem 0 1rem; }
 .voice-panel .actions { align-items: center; }
 .voice-panel button svg { vertical-align: middle; margin-right: .4rem; }
 .voice-panel details { margin-top: .65rem; }
 .voice-panel details label { max-width: 30rem; }
-.voice-notice { font-size: .8rem; margin: .5rem 0; }
 
 .legal-page { max-width: 48rem; }
 .legal-page h2 { margin-top: 2rem; }
@@ -742,3 +764,68 @@ footer nav { margin-top: 1rem; font-size: .875rem; }
 }
 .source-document > p { margin: 0.4rem 0; }
 .source-document details { margin-top: 0.75rem; }
+.preview-models {
+  margin: 0.75rem 0 1rem;
+}
+.preview-models label {
+  margin: 0;
+}
+#prompt-examples-dialog {
+  width: min(680px, calc(100vw - 2rem));
+  padding: 2rem;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  color: var(--navy);
+  background: #fff;
+  box-shadow: 0 18px 60px #172a4726;
+}
+#prompt-examples-dialog::backdrop {
+  background: #172a4766;
+}
+.example-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 1rem;
+  margin-top: 1rem;
+}
+.example-cards button.card {
+  min-height: 0;
+  padding: 1.15rem;
+}
+.example-cards .example-title {
+  display: block;
+  font-size: 1rem;
+  font-weight: 600;
+  margin: 0 0 0.4rem;
+}
+.example-cards .example-summary {
+  display: block;
+  margin: 0;
+}
+.example-cards .example-badge {
+  display: inline-block;
+  margin-top: 0.65rem;
+  font-size: 0.8rem;
+  font-weight: 500;
+  color: var(--navy);
+  background: #eaf0f8;
+  border-radius: 999px;
+  padding: 0.15rem 0.6rem;
+}
+.inline-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.5rem;
+  border: 0;
+  padding: 0;
+  margin: 0.75rem 0 1rem;
+}
+.inline-choices legend {
+  font-size: 0.9rem;
+  font-weight: 500;
+  padding: 0;
+  margin-bottom: 0.35rem;
+}
+.inline-choices .choice {
+  margin: 0;
+}

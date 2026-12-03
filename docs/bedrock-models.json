@@ -1,4 +1,16 @@
 {
+  "gpt-6.1-terra": {
+    "label": "OpenAI GPT-6.1 Terra \u2014 medium",
+    "provider": "bedrock",
+    "model": "us.openai.gpt-6.1-terra",
+    "region": "us-east-1",
+    "max_tokens": 1500,
+    "input_usd_per_million": 1.1,
+    "output_usd_per_million": 5.5,
+    "pricing_checked": "2026-11-11",
+    "pricing_max_input_tokens": 272000,
+    "default": true
+  },
   "nova-lite": {
     "label": "Amazon Nova Lite",
     "provider": "bedrock",
@@ -95,17 +107,6 @@
     "max_tokens": 1500,
     "input_usd_per_million": 0.11,
     "output_usd_per_million": 0.55,
-    "pricing_checked": "2026-11-11",
-    "pricing_max_input_tokens": 272000
-  },
-  "gpt-6.1-terra": {
-    "label": "OpenAI GPT-6.1 Terra \u2014 medium",
-    "provider": "bedrock",
-    "model": "us.openai.gpt-6.1-terra",
-    "region": "us-east-1",
-    "max_tokens": 1500,
-    "input_usd_per_million": 1.1,
-    "output_usd_per_million": 5.5,
     "pricing_checked": "2026-11-11",
     "pricing_max_input_tokens": 272000
   },

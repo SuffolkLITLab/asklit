@@ -11,7 +11,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import select
 
 from .models import User, Attachment, Bot, Organization, Conversation, RateBucket, Revision, Turn
-from .runtime import profile_for, selected_documents
+from .runtime import public_profiles, selected_documents
 from .schemas import AccessRequest, Message, StartChat
 from .access import (
     access_attempt,
@@ -107,7 +107,7 @@ def public_router(settings, store, runtime):
                     "label": p["label"],
                     "conversation_starters": p["conversation_starters"],
                 }
-                for p in config["profiles"]
+                for p in public_profiles(config)
             ],
         }
 
@@ -181,12 +181,15 @@ def public_router(settings, store, runtime):
             bot = public_bot(db, bot_id)
             grant = require_access(db, bot, body.access_token, settings)
             revision = db.get(Revision, bot.published_id)
-            profile_for(revision.config, body.profile)
+            visible = public_profiles(revision.config)
+            selected = body.profile or visible[0]["key"]
+            if not any(p["key"] == selected for p in visible):
+                raise HTTPException(404, "Prompt not found.")
             limit_session_creation(db, request, settings)
             conversation = Conversation(
                 bot_id=bot.id,
                 revision_id=revision.id,
-                profile=body.profile,
+                profile=selected,
                 access_version=bot.access_version,
                 access_grant=grant.token_hash if grant else None,
                 token_hash=digest(raw),

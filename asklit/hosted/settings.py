@@ -205,6 +205,16 @@ class Settings:
     def secure(self):
         return self.base_url.startswith("https://")
 
+    @property
+    def default_model_preset(self):
+        for key, preset in self.models.items():
+            if preset.get("default") and not preset.get("hidden", False):
+                return key
+        for key, preset in self.models.items():
+            if not preset.get("hidden", False):
+                return key
+        return next(iter(self.models))
+
     @classmethod
     def from_env(cls):
         from dotenv import load_dotenv

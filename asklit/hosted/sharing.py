@@ -51,7 +51,7 @@ def sharing_router(settings, store):
             "gallery_enabled": org.gallery_enabled,
             "paid_voice_enabled": org.paid_voice_enabled,
             "paid_voice_daily_calls": org.paid_voice_daily_calls,
-            "speech_configured": speech_configured(settings),
+            "speech_configured": voice_pilots.hosted_voice_configured(settings),
             "allowed_domains": org.allowed_domains,
             "microsoft_tenants": org.microsoft_tenants,
             "gallery_url": settings.base_url + "/" + slug,
@@ -105,7 +105,7 @@ def sharing_router(settings, store):
                 set_gallery(db, org, body)
                 if "accepts_requests" in body.model_fields_set:
                     org.accepts_requests = body.accepts_requests
-                if body.paid_voice_enabled and not org.paid_voice_enabled and not speech_configured(settings):
+                if body.paid_voice_enabled and not org.paid_voice_enabled and not voice_pilots.hosted_voice_configured(settings):
                     raise HTTPException(422, "The operator must configure paid speech services first.")
                 if "paid_voice_enabled" in body.model_fields_set:
                     org.paid_voice_enabled = body.paid_voice_enabled
@@ -155,6 +155,7 @@ def sharing_router(settings, store):
             if session.user_id != bot.owner_id:
                 choices["creator"] = [m for m in choices["creator"] if m in bot.creator_voice_grants]
             return {**voice_policy(org, settings, rules, owner, bot),
+                    "paid_voice_enabled": bool(org.paid_voice_enabled),
                     "pilot_choices": choices, "organization_voice_billing": org.organization_voice_billing,
                     "persona": rules["persona"], "providers": available_providers(settings)}
 

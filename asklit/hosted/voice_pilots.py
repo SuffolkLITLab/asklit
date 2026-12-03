@@ -100,9 +100,16 @@ def funding_source(org, source):
     return source
 
 
+def hosted_voice_configured(settings):
+    from .speech import speech_configured
+    return speech_configured(settings) or bool(settings.gemini_api_key) or bool(openai_key(settings))
+
+
 def available(org, settings, source="default", owner=None):
     source = funding_source(org, source)
     if source == "hosted":
+        if not org.paid_voice_enabled:
+            return []
         configured = {"google": settings.gemini_api_key, "openai": openai_key(settings),
                       "aws": settings.speech_region in REGIONS}
     else:

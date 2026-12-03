@@ -69,7 +69,7 @@
   </section>
   <section id="invitation" hidden class="sign-in"><h1 id="invitation-title">Organization invitation</h1><p id="invitation-description"></p><p id="invitation-error" role="alert"></p><button id="invitation-accept" hidden>Join organization</button><div class="actions">{% if google %}<a class="button" href="/auth/google/login">Continue with Google</a>{% endif %}{% if microsoft %}<a class="button secondary" href="/auth/microsoft/login">Continue with Microsoft</a>{% endif %}</div><button id="invitation-dismiss" class="quiet">Not now</button><button id="invitation-sign-in" class="secondary">Sign in with an existing account</button><form id="invitation-register" hidden><h2>Create an account</h2><label>Name<input id="invitation-name" maxlength="200" required autocomplete="name"></label><label>Email<input id="invitation-email" type="email" maxlength="320" required autocomplete="username"></label><label>Password<input id="invitation-password" type="password" minlength="12" maxlength="200" required autocomplete="new-password"></label><p class="muted">Use at least 12 characters. By creating an account, you agree to the <a href="/terms">terms of service</a> and acknowledge the <a href="/privacy">privacy policy</a>.</p><button>Create account and join</button></form></section>
   <section id="approval" hidden class="sign-in"><h1>Hosting approval required</h1><p>Hosting an AskLit on suffolklitlab.org requires approval and a small fee to recover hosting and AI usage costs.</p><p>Email <a href="mailto:litlab@suffolk.edu?subject=AskLit%20hosting%20approval">litlab@suffolk.edu</a> with your account email and what you plan to host. We’ll discuss the fee and usage allowance before enabling authoring.</p><div id="approval-galleries"></div><button id="approval-find-org" class="secondary">Join an organization</button><button id="check-approval" class="secondary">Check approval status</button></section>
-  <section id="service-admin" hidden><button class="quiet back">← Your AskLits</button><h1>Admin</h1><div><h2>Find a user</h2><p id="hosting-approvals" class="muted" {% if not require_author_approval %}hidden{% endif %}>Local account emails are not verified. Confirm the requester’s identity before approving hosting.</p><form id="approval-search" class="actions"><label>Search accounts<input id="approval-query" type="search" maxlength="320" placeholder="Name, email, or account ID"></label><label id="account-status-filter" {% if not require_author_approval %}hidden{% endif %}>Show<select id="approval-status"><option value="all">All active accounts</option><option value="pending">Pending approval</option><option value="approved">Approved accounts</option><option value="deleted">Deleted requests</option></select></label><button type="submit" class="secondary">Search</button></form><div id="approval-accounts" aria-live="polite"></div><div id="account-pages" class="actions" hidden><button id="accounts-prev" class="secondary">Previous</button><button id="accounts-next" class="secondary">Next</button></div></div><h2>Organizations</h2><div class="actions"><button id="admin-new-org">Add organization</button><label>Period<select id="admin-org-days"><option value="7">Last 7 days</option><option value="30" selected>Last 30 days</option><option value="90">Last 90 days</option></select></label></div><form id="admin-org-search" class="actions"><label>Show<select id="admin-org-status"><option value="active">Active organizations</option><option value="archived">Archived organizations</option><option value="all">All organizations</option></select></label><label>Search organizations<input id="admin-org-query" type="search" maxlength="200" placeholder="Name or link prefix"></label><button class="secondary">Search</button></form><div id="admin-organizations"></div><div class="actions"><button id="admin-org-prev" class="secondary">Previous</button><button id="admin-org-next" class="secondary">Next</button></div><h2>Service usage</h2><label>Period<select id="operator-usage-days"><option value="7">Last 7 days</option><option value="30" selected>Last 30 days</option><option value="90">Last 90 days</option></select></label><button id="refresh-operator-usage" class="secondary">Refresh usage</button><div id="operator-usage"></div></section>
+  <section id="service-admin" hidden><button class="quiet back">← Your AskLits</button><h1>Admin</h1><div><h2>Find a user</h2><p id="hosting-approvals" class="muted" {% if not require_author_approval %}hidden{% endif %}>Local account emails are not verified. Confirm the requester’s identity before approving hosting.</p><form id="approval-search" class="actions"><label>Search accounts<input id="approval-query" type="search" maxlength="320"></label><label id="account-status-filter" {% if not require_author_approval %}hidden{% endif %}>Show<select id="approval-status"><option value="all">All active accounts</option><option value="pending">Pending approval</option><option value="approved">Approved accounts</option><option value="deleted">Deleted requests</option></select></label><button type="submit" class="secondary">Search</button></form><div id="approval-accounts" aria-live="polite"></div><div id="account-pages" class="actions" hidden><button id="accounts-prev" class="secondary">Previous</button><button id="accounts-next" class="secondary">Next</button></div></div><h2>Organizations</h2><div class="actions"><button id="admin-new-org">Add organization</button><label>Period<select id="admin-org-days"><option value="7">Last 7 days</option><option value="30" selected>Last 30 days</option><option value="90">Last 90 days</option></select></label></div><form id="admin-org-search" class="actions"><label>Show<select id="admin-org-status"><option value="active">Active organizations</option><option value="archived">Archived organizations</option><option value="all">All organizations</option></select></label><label>Search organizations<input id="admin-org-query" type="search" maxlength="200"></label><button class="secondary">Search</button></form><div id="admin-organizations"></div><div class="actions"><button id="admin-org-prev" class="secondary">Previous</button><button id="admin-org-next" class="secondary">Next</button></div><h2>Service usage</h2><label>Period<select id="operator-usage-days"><option value="7">Last 7 days</option><option value="30" selected>Last 30 days</option><option value="90">Last 90 days</option></select></label><button id="refresh-operator-usage" class="secondary">Refresh usage</button><div id="operator-usage"></div></section>
   <section id="dashboard" hidden>
     <div class="heading"><h1>Your AskLits</h1><button id="new-bot">New AskLit</button></div>
     <div class="toolbar workspace-bar"><label class="sr-only" for="org">Organization</label><select id="org"></select>
@@ -87,11 +87,11 @@
       <label class="choice"><input id="organization-gallery" type="checkbox"><span>Enable this organization’s gallery</span></label>
       <p><a id="organization-gallery-link" target="_blank" rel="noopener"></a></p>
       <label class="choice"><input id="org-accepts-requests" type="checkbox"><span>List this organization in search and accept requests to join</span></label>
-      <label>Google Workspace domains<textarea id="organization-domains" rows="2" placeholder="school.edu, alumni.school.edu"></textarea></label>
-      <label>Microsoft tenant IDs<textarea id="organization-tenants" rows="2" placeholder="One tenant UUID per line"></textarea></label>
+      <label>Google Workspace domains<textarea id="organization-domains" rows="2"></textarea></label>
+      <label>Microsoft tenant IDs<textarea id="organization-tenants" rows="2"></textarea></label>
       <p class="muted">Members can sign in. These rules also admit accounts from the selected Google domains or Microsoft tenants.</p>
       <h2>Voice</h2><p class="muted">Browser voice is available to everyone.</p>
-      <label class="choice"><input id="organization-paid-voice" type="checkbox"><span>Allow paid transcription and read-aloud services</span></label>
+      <label class="choice"><input id="organization-paid-voice" type="checkbox"><span>Allow paid voice (STT–LLM–TTS and hosted voice-to-voice)</span></label>
       <p id="organization-voice-status" class="muted"></p>
       <label>Paid speech requests per day<input id="organization-voice-limit" type="number" min="1" max="5000" value="100"></label>
       <p class="muted">A spoken exchange usually uses two speech requests, plus a normal model answer.</p>
@@ -112,7 +112,7 @@
     <div class="heading"><div><h1 id="bot-heading"></h1><p id="save-status" role="status"></p></div>
       <div class="actions"><button id="save">Save</button><button id="publish" class="secondary">Publish</button><a id="open-asklit" target="_blank" rel="noopener" hidden>Open AskLit</a></div></div>
     <nav class="tabs" aria-label="Editor sections">
-      <button data-tab="knowledge">Knowledge bases</button><button data-tab="prompt">Instructions</button>
+      <button data-tab="knowledge">Knowledge bases</button><button data-tab="prompt">Instructions (prompts)</button><button data-tab="appearance">Appearance</button>
       <button data-tab="chat">Preview</button><button data-tab="evaluate">Evaluate</button><button data-tab="export">Settings</button>
     </nav>
     <div id="tab-knowledge" class="panel tab">
@@ -126,14 +126,11 @@
     </div>
     <div id="tab-prompt" class="panel tab" hidden>
       <p class="muted"><a href="https://assemblyline.suffolklitlab.org/docs/asklits/studio-sources#write-instructions" target="_blank" rel="noopener">Help with instructions and topics</a></p>
-      <div class="toolbar"><label>Prompt name <select id="profile"></select></label><button id="add-profile" class="quiet">Add prompt</button></div>
-      <label>Instructions the AskLit AI should follow (prompt)<textarea id="prompt" rows="12" maxlength="30000" aria-describedby="prompt-help" placeholder="Describe what your assistant should help with and how it should respond."></textarea></label>
+      <label for="profile">Prompt name</label>
+      <div class="toolbar prompt-toolbar"><select id="profile"></select><button id="add-profile" type="button" class="quiet">Add prompt</button><button id="prompt-examples" type="button" class="secondary">Start with an example</button></div>
+      <label>Instructions the AskLit AI should follow (prompt)<textarea id="prompt" rows="12" maxlength="30000" aria-describedby="prompt-help"></textarea></label>
       <p id="prompt-help" class="muted">This is the prompt to the AI. Describe its role, tasks, tone, and rules to guide how it responds.</p>
-      <section class="settings-section"><h3>What users see</h3>
-      <label>Information to share with the user<textarea id="student-instructions" rows="8" maxlength="30000" aria-describedby="student-instructions-help" placeholder="Describe the exercise, the user’s role, and what to do before starting."></textarea></label><p id="student-instructions-help" class="muted">Shown to users in the Instructions section above the chat. Use this for background, directions, or information they should read before starting.</p>
-      <label>Opening message to the user<textarea id="welcome" rows="3" maxlength="2000" aria-describedby="welcome-help"></textarea></label><p id="welcome-help" class="muted">The assistant’s greeting, shown before the user sends a message and spoken when a voice conversation starts. Use it to welcome the user and invite their first response.</p>
       <details><summary>Conversation starters for users</summary><p id="starters-help" class="muted">Pre-written messages users can click to start common interactions. Clicking a starter fills their message box so they can edit it and send. Write one message per line, in the user’s voice, such as “Help me understand my options.”</p><label>Suggested user messages<textarea id="starters" rows="3" aria-describedby="starters-help"></textarea></label></details>
-      </section>
       <details><summary>Prompt settings</summary>
         <div class="grid"><label>Prompt name <input id="profile-label" maxlength="200"></label><label>Key <input id="profile-key" pattern="[a-z0-9-]+"></label><label>Knowledge base <input id="profile-kb" pattern="[a-z0-9-]+"></label></div>
         <fieldset aria-describedby="file-selection-hint">
@@ -144,6 +141,42 @@
         </fieldset>
         <p id="knowledge-hint" class="muted" role="status"></p><button id="remove-profile" class="quiet">Remove prompt</button>
       </details>
+      <section class="settings-section"><h2>File uploads</h2>
+        <label class="choice"><input id="uploads-enabled" type="checkbox"><span>Allow files in chat</span></label>
+        <div id="upload-prompt-group" hidden>
+          <label>Prompt that the AI should apply to uploaded files<textarea id="upload-prompt" maxlength="4000" rows="3"></textarea></label>
+          <p class="muted">Up to 3 files, 5 MB each, 40 PDF pages, and 30,000 extracted characters per conversation. Changes apply after publishing.</p>
+        </div>
+      </section>
+    </div>
+    <div id="tab-appearance" class="panel tab" hidden>
+      <h2>Title &amp; gallery</h2>
+      <label>Title<input id="title" maxlength="200"></label>
+      <label>Gallery description<textarea id="description" rows="2" maxlength="500"></textarea></label>
+      <section class="settings-section"><h2>Prompts shown to participants</h2>
+        <label>Default prompt<select id="default-profile"></select></label>
+        <p class="muted">The prompt participants start with. Prompts not shown to participants remain saved in Instructions (prompts) for editing and evaluation.</p>
+        <label class="choice"><input id="multiple-prompts" type="checkbox"><span>Let participants choose between multiple prompts</span></label>
+        <fieldset id="visible-profiles-group" hidden>
+          <legend>Prompts visible to participants</legend>
+          <p class="muted">The default prompt is always included. Choose any additional prompts participants can switch to.</p>
+          <div id="visible-profiles" class="file-choices"></div>
+        </fieldset>
+      </section>
+      <section class="settings-section"><h2>What users see</h2>
+        <label>Information to share with the user<textarea id="student-instructions" rows="8" maxlength="30000" aria-describedby="student-instructions-help"></textarea></label><p id="student-instructions-help" class="muted">Shown to users in the Instructions section above the chat. Use this for background, directions, or information they should read before starting.</p>
+        <label>Opening message to the user<textarea id="welcome" rows="3" maxlength="2000" aria-describedby="welcome-help"></textarea></label><p id="welcome-help" class="muted">The assistant’s greeting, shown before the user sends a message and spoken when a voice conversation starts. Use it to welcome the user and invite their first response.</p>
+        <label class="choice"><input id="show-citations" type="checkbox" checked><span>Show citations and reference excerpts to participants</span></label>
+        <p class="muted">Hiding citations removes reference excerpts from chat responses. The model can still use or paraphrase knowledge-base content.</p>
+        <label>Footer<input id="footer" maxlength="1000"></label>
+      </section>
+      <section class="settings-section"><h2>Instructor notes</h2>
+        <p class="muted"><a href="https://assemblyline.suffolklitlab.org/docs/asklits/studio#instructor-notes" target="_blank" rel="noopener">Help with instructor notes</a></p>
+        <label>Private notes<textarea id="instructor-notes" rows="8" maxlength="30000"></textarea></label>
+        <label class="choice"><input id="instructor-shared" type="checkbox"><span>Let instructors view these notes with a separate password</span></label>
+        <label>Set or replace instructor password<input id="instructor-password" type="password" minlength="12" maxlength="200" autocomplete="new-password"></label>
+        <p class="muted">Notes are saved immediately with Save, separately from the published exercise. They are never sent to the model or included in workspace or Streamlit exports. Use at least 12 characters, or leave blank to keep an existing password. Anyone with this password can read the notes.</p>
+      </section>
     </div>
     <div id="tab-chat" class="panel tab" hidden>
       <p class="muted"><a href="https://assemblyline.suffolklitlab.org/docs/asklits/studio-evaluation#preview-a-conversation" target="_blank" rel="noopener">Help with previewing conversations</a></p>
@@ -153,20 +186,33 @@
       <div id="preview-starters" class="actions"></div>
       <div id="transcript" class="transcript" aria-live="polite"></div>
 
-      <div id="preview-files" class="attachment-list"></div><form id="preview"><label class="sr-only" for="question">Your message</label><div class="chat-composer"><textarea id="question" rows="2" maxlength="8000" placeholder="Ask a question…" required></textarea><button id="preview-attach" type="button" class="attach-button quiet" aria-label="Attach file" title="Attach file" hidden><svg viewBox="0 0 448 512" width="20" height="20" fill="currentColor" aria-hidden="true" focusable="false"><!--! Font Awesome Free 6.7.2 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2024 Fonticons, Inc. --><path d="M364.2 83.8c-24.4-24.4-64-24.4-88.4 0l-184 184c-42.1 42.1-42.1 110.3 0 152.4s110.3 42.1 152.4 0l152-152c10.9-10.9 28.7-10.9 39.6 0s10.9 28.7 0 39.6l-152 152c-64 64-167.6 64-231.6 0s-64-167.6 0-231.6l184-184c46.3-46.3 121.3-46.3 167.6 0s46.3 121.3 0 167.6l-176 176c-28.6 28.6-75 28.6-103.6 0s-28.6-75 0-103.6l144-144c10.9-10.9 28.7-10.9 39.6 0s10.9 28.7 0 39.6l-144 144c-6.7 6.7-6.7 17.7 0 24.4s17.7 6.7 24.4 0l176-176c24.4-24.4 24.4-64 0-88.4z"/></svg></button><input id="preview-file" type="file" hidden><button class="send-arrow" aria-label="Send" title="Send"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5m-6 6 6-6 6 6"/></svg></button></div><div class="actions"><button type="button" id="clear-preview" class="quiet">New conversation</button></div></form><section id="preview-voice-panel" class="voice-panel" aria-label="Voice controls">
+      <div id="preview-files" class="attachment-list"></div><form id="preview"><label class="sr-only" for="question">Your message</label><div class="chat-composer"><textarea id="question" rows="2" maxlength="8000" placeholder="Ask a question…" required></textarea><button id="preview-attach" type="button" class="attach-button quiet" aria-label="Attach file" title="Attach file" hidden><svg viewBox="0 0 448 512" width="20" height="20" fill="currentColor" aria-hidden="true" focusable="false"><!--! Font Awesome Free 6.7.2 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2024 Fonticons, Inc. --><path d="M364.2 83.8c-24.4-24.4-64-24.4-88.4 0l-184 184c-42.1 42.1-42.1 110.3 0 152.4s110.3 42.1 152.4 0l152-152c10.9-10.9 28.7-10.9 39.6 0s10.9 28.7 0 39.6l-152 152c-64 64-167.6 64-231.6 0s-64-167.6 0-231.6l184-184c46.3-46.3 121.3-46.3 167.6 0s46.3 121.3 0 167.6l-176 176c-28.6 28.6-75 28.6-103.6 0s-28.6-75 0-103.6l144-144c10.9-10.9 28.7-10.9 39.6 0s10.9 28.7 0 39.6l-144 144c-6.7 6.7-6.7 17.7 0 24.4s17.7 6.7 24.4 0l176-176c24.4-24.4 24.4-64 0-88.4z"/></svg></button><input id="preview-file" type="file" hidden><div class="composer-actions"><button id="preview-voice-toggle" type="button" class="secondary voice-launch"><svg width="16" height="16" fill="currentColor" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 384 512"><!--! Font Awesome Free 6.7.2 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2024 Fonticons, Inc. --><path d="M192 0C139 0 96 43 96 96l0 160c0 53 43 96 96 96s96-43 96-96l0-160c0-53-43-96-96-96zM64 216c0-13.3-10.7-24-24-24s-24 10.7-24 24l0 40c0 89.1 66.2 162.7 152 174.4l0 33.6-48 0c-13.3 0-24 10.7-24 24s10.7 24 24 24l72 0 72 0c13.3 0 24-10.7 24-24s-10.7-24-24-24l-48 0 0-33.6c85.8-11.7 152-85.3 152-174.4l0-40c0-13.3-10.7-24-24-24s-24 10.7-24 24l0 40c0 70.7-57.3 128-128 128s-128-57.3-128-128l0-40z"/></svg><span id="preview-voice-label">Start voice</span></button><button class="send-arrow" aria-label="Send" title="Send"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5m-6 6 6-6 6 6"/></svg></button></div></div><div class="actions"><button type="button" id="clear-preview" class="quiet">New conversation</button></div></form><section id="preview-voice-panel" class="voice-panel" aria-label="Voice controls">
 <div class="voice-activity" id="preview-voice-activity" role="status" aria-atomic="true"><svg class="voice-mic-off" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M9 5v-1a3 3 0 0 1 6 0v8M9 9v3a3 3 0 0 0 5 2M5 10v2a7 7 0 0 0 12 5M19 10v2M12 19v3m-4 0h8M3 3l18 18"/></svg><span class="voice-signal" aria-hidden="true"><i></i><i></i><i></i></span><span id="preview-voice-status"></span></div>
   <div class="actions">
-    <button id="preview-voice-toggle" type="button" class="secondary"><svg width="16" height="16" fill="currentColor" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 384 512"><!--! Font Awesome Free 6.7.2 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2024 Fonticons, Inc. --><path d="M192 0C139 0 96 43 96 96l0 160c0 53 43 96 96 96s96-43 96-96l0-160c0-53-43-96-96-96zM64 216c0-13.3-10.7-24-24-24s-24 10.7-24 24l0 40c0 89.1 66.2 162.7 152 174.4l0 33.6-48 0c-13.3 0-24 10.7-24 24s10.7 24 24 24l72 0 72 0c13.3 0 24-10.7 24-24s-10.7-24-24-24l-48 0 0-33.6c85.8-11.7 152-85.3 152-174.4l0-40c0-13.3-10.7-24-24-24s-24 10.7-24 24l0 40c0 70.7-57.3 128-128 128s-128-57.3-128-128l0-40z"/></svg><span id="preview-voice-label">Start voice</span></button>
     <button id="preview-voice-type" type="button" class="quiet" hidden>Switch to typing</button>
     <button id="preview-voice-play" type="button" class="quiet" disabled>Read reply</button>
     <button id="preview-voice-finish" type="button" class="quiet" hidden>Done speaking</button>
   </div>
-  <p id="preview-voice-hint" class="muted">Speak naturally. Messages send automatically, and the microphone listens again after each reply. Use End voice to end.</p>
+  <p id="preview-voice-hint" class="muted" hidden></p>
   <details><summary>Voice options</summary>
     <label>Language<select id="preview-voice-lang"><option value="">Browser language</option><option value="en-US">English</option><option value="es-US">Español</option><option value="pt-BR">Português</option><option value="fr-FR">Français</option><option value="zh-CN">中文</option><option value="ar-SA">العربية</option></select></label>
   </details>
-  <p class="muted voice-notice">Speech may be processed by your browser’s or organization’s provider. Replies use a computer-generated voice.</p>
 </section>
+      <section class="settings-section"><h3>Models</h3>
+        <div class="grid preview-models">
+          <label>Text model<select id="preview-model"></select></label>
+          <label>Voice<select id="preview-voice-mode">
+            <option value="off">Off</option>
+            <option value="browser">Browser</option>
+            <option value="stt-llm-tts" disabled>STT–LLM–TTS</option>
+            <optgroup label="Voice-to-voice">
+              {% for value, label in pilot_models %}<option value="voice:{{ value }}" disabled>{{ label }}</option>{% endfor %}
+            </optgroup>
+            <option value="" disabled hidden>Select a voice model</option>
+            <option value="legacy" disabled hidden>Mixed (legacy)</option>
+          </select></label>
+        </div>
+      </section>
     </div>
     <div id="tab-evaluate" class="panel tab" hidden>
       <p class="muted"><a href="https://assemblyline.suffolklitlab.org/docs/asklits/studio-evaluation" target="_blank" rel="noopener">Help with testing and evaluation</a></p>
@@ -182,9 +228,12 @@
       </details>
       <section class="settings-section">
         <h2>Run settings</h2>
-        <label>Evaluation<select id="evaluation-mode"><option value="single">Single run</option><option value="matrix">Model matrix</option></select></label>
+        <fieldset id="evaluation-mode" class="inline-choices"><legend>Evaluation</legend>
+          <label class="choice"><input type="radio" name="evaluation-mode" value="single" checked><span>Single run</span></label>
+          <label class="choice"><input type="radio" name="evaluation-mode" value="matrix"><span>Model matrix</span></label>
+        </fieldset>
         <div class="grid evaluation-choices"><fieldset><legend>Prompts</legend><div id="evaluation-prompts"></div></fieldset><fieldset><legend>Knowledge bases</legend><div id="evaluation-sources"></div></fieldset><fieldset><legend>Models</legend><div id="evaluation-models"></div></fieldset></div>
-        <details><summary>Grading & retrieval</summary><p class="muted">Expected answers accept exact text, <code>contains:</code>, <code>icontains:</code>, <code>contains-any:</code>, <code>contains-all:</code> or <code>llm-rubric:</code>.</p><label>Shared rubric rules<textarea id="rubrics" rows="3" placeholder="One rule per line"></textarea></label>
+        <details><summary>Grading & retrieval</summary><p class="muted">Expected answers accept exact text, <code>contains:</code>, <code>icontains:</code>, <code>contains-any:</code>, <code>contains-all:</code> or <code>llm-rubric:</code>.</p><label>Shared rubric rules<textarea id="rubrics" rows="3"></textarea></label>
           <div class="grid"><label>Judge model<select id="evaluation-judge"></select></label><label>Maximum reference passages<input id="evaluation-top-k" type="number" min="1" max="10" value="5"></label></div>
         </details>
         <p id="eval-cost" class="muted" role="status"></p><button id="run-evaluation">Run evaluation</button>
@@ -192,13 +241,11 @@
       <p id="evaluation-status" role="status"></p><div id="evaluation-results"></div>
     </div>
     <div id="tab-export" class="panel tab" hidden>
-      <h2>Assistant</h2><label>Title<input id="title" maxlength="200"></label>
-      <label>Gallery description<textarea id="description" rows="2" maxlength="500"></textarea></label>
-      <label class="choice"><input id="show-citations" type="checkbox" checked><span>Show citations and reference excerpts to participants</span></label>
-      <p class="muted">Hiding citations removes reference excerpts from chat responses. The model can still use or paraphrase knowledge-base content.</p>
-      <fieldset class="voice-settings"><legend>Voice for participants</legend>
+      <h2>Models</h2>
+      <label>Text model<select id="model"></select></label>
+      <fieldset class="voice-settings"><legend>Voice</legend>
         <p class="muted"><a href="https://assemblyline.suffolklitlab.org/docs/asklits/studio-voice" target="_blank" rel="noopener">Help with voice conversations</a></p>
-        <label class="choice"><input id="voice-enabled" type="checkbox" checked><span>Enable voice</span></label>
+        <label class="choice"><input id="voice-enabled" type="checkbox" checked><span>Enable voice for participants</span></label>
         <div id="voice-settings-body">
           <fieldset><legend>Voice mode</legend>
             <label class="choice"><input type="radio" name="voice-mode" value="browser" checked><span>Browser</span></label>
@@ -206,39 +253,35 @@
             <label class="choice"><input type="radio" name="voice-mode" value="voice-to-voice"><span>Voice-to-voice</span></label>
           </fieldset>
           <p id="voice-legacy-mix" class="muted" hidden>This AskLit uses older mixed browser and service settings. Select a mode to replace them.</p>
-          <div id="voice-pipeline-options" hidden>
-            <p id="voice-service-status" class="muted" hidden>Paid transcription and speech synthesis must be enabled for this organization.</p>
-            <label>Transcription provider<select id="voice-listen-provider"><option value="default">Organization default</option><option value="openai">OpenAI</option><option value="aws">Amazon Transcribe</option></select></label>
-            <label>Speech synthesis provider<select id="voice-speak-provider"><option value="default">Organization default</option><option value="openai">OpenAI</option><option value="aws">Amazon Polly</option></select></label>
-          </div>
           <div id="voice-live-options" hidden>
-            <label>Bill voice calls to<select id="voice-funding"><option value="default">Workspace default</option><option value="organization">Organization credentials</option><option value="creator">Creator’s personal credentials</option></select></label>
+            <p id="voice-live-status" class="muted" hidden>Paid voice must be enabled for this organization to use hosted voice models. You can also configure organization or personal provider keys under Voice billing.</p>
             <label>Voice model<select id="voice-model"><option value="">Select a voice model</option>{% for value, label in pilot_models %}<option value="{{ value }}" disabled>{{ label }}</option>{% endfor %}</select></label>
             <label id="voice-thinking-label" class="choice" hidden><input id="voice-thinking" type="checkbox"><span>Use Gemini extended thinking</span></label>
             <p id="voice-billing-status" class="muted" role="status"></p>
+            <details><summary>Voice billing</summary><label>Bill voice calls to<select id="voice-funding"><option value="default">Workspace default</option><option value="organization">Organization credentials</option><option value="creator">Creator’s personal credentials</option></select></label></details>
+          </div>
+          <div id="voice-pipeline-options" hidden>
+            <p id="voice-service-status" class="muted" hidden>Paid transcription and speech synthesis must be enabled for this organization.</p>
+            <details><summary>Speech providers</summary>
+              <label>Transcription provider<select id="voice-listen-provider"><option value="default">Organization default</option><option value="openai">OpenAI</option><option value="aws">Amazon Transcribe</option></select></label>
+              <label>Speech synthesis provider<select id="voice-speak-provider"><option value="default">Organization default</option><option value="openai">OpenAI</option><option value="aws">Amazon Polly</option></select></label>
+            </details>
           </div>
           <label>Voice<select id="voice-persona"><option value="neutral">Neutral / default</option><option value="feminine">Feminine</option><option value="masculine">Masculine</option></select></label>
+          <button id="clear-voice-cache" type="button" class="quiet">Clear voice cache</button>
         </div>
       </fieldset>
-      <details><summary>Instructor notes</summary><p class="muted"><a href="https://assemblyline.suffolklitlab.org/docs/asklits/studio#instructor-notes" target="_blank" rel="noopener">Help with instructor notes</a></p><label>Private notes<textarea id="instructor-notes" rows="8" maxlength="30000"></textarea></label><label class="choice"><input id="instructor-shared" type="checkbox"><span>Let instructors view these notes with a separate password</span></label><label>Set or replace instructor password<input id="instructor-password" type="password" minlength="12" maxlength="200" autocomplete="new-password" placeholder="Leave blank to keep the existing password"></label><p class="muted">Notes are saved immediately with Save, separately from the published exercise. They are never sent to the model or included in workspace or Streamlit exports. Use at least 12 characters. Anyone with this password can read the notes.</p></details>
-      <button id="clear-voice-cache" type="button" class="quiet">Clear voice cache</button>
-      <label>Model<select id="model"></select></label>
-      <details><summary>More settings</summary><label>Footer<input id="footer" maxlength="1000"></label><label>Maximum reference passages<input id="top-k" type="number" min="1" max="10"></label></details>
-      <section class="settings-section"><h2>File uploads</h2>
-        <label class="choice"><input id="uploads-enabled" type="checkbox"><span>Allow files in chat</span></label>
-        <label>Instructions for uploaded files<textarea id="upload-prompt" maxlength="4000" rows="3" placeholder="For example: Identify deadlines and explain unfamiliar terms in the uploaded document."></textarea></label>
-        <p class="muted">Up to 3 files, 5 MB each, 40 PDF pages, and 30,000 extracted characters per conversation. Changes apply after publishing.</p>
-      </section>
+      <section class="settings-section"><h2>Advanced knowledgebase settings</h2><label>Maximum reference passages<input id="top-k" type="number" min="1" max="10"></label></section>
       <section class="settings-section"><h2>Sharing</h2><p class="muted"><a href="https://assemblyline.suffolklitlab.org/docs/asklits/studio-publishing" target="_blank" rel="noopener">Help with publishing and access</a></p><p id="publication"></p>
         <label>Access<select id="sharing-mode"><option value="public">Public — listed in the gallery</option><option value="unlisted">Unlisted — anyone with the link</option><option value="password">Shared password</option><option value="organization">Organization sign-in</option></select></label>
         <label for="sharing-slug">AskLit link</label><div class="slug-editor"><span id="sharing-prefix"></span><input id="sharing-slug" aria-label="AskLit URL name" minlength="2" maxlength="80" pattern="[a-z0-9]+(-[a-z0-9]+)*" autocomplete="off"></div>
         <p class="muted" id="sharing-gallery-status"></p>
         <div class="actions"><button id="save-sharing" class="secondary">Save access & link</button><button id="copy-link" class="secondary">Copy link</button><a id="sharing-link" target="_blank" rel="noopener">Open AskLit</a></div>
         <div id="password-settings" hidden><h3>Shared passwords</h3><div id="password-list"></div>
-          <div class="grid"><label>Label<input id="password-label" maxlength="100" placeholder="Evening class"></label><label>Password or code<input id="password-value" type="password" maxlength="200" autocomplete="new-password"></label></div>
+          <div class="grid"><label>Label<input id="password-label" maxlength="100"></label><label>Password or code<input id="password-value" type="password" maxlength="200" autocomplete="new-password"></label></div>
           <button id="add-password" class="secondary">Add password</button><p class="muted">Passwords need at least four characters. Disable an entry to revoke its access.</p>
         </div>
-        <details><summary>Integration</summary><p>Bot ID: <code id="integration-bot-id"></code></p><button id="copy-bot-id" class="secondary">Copy bot ID</button></details>
+        <h3>Integration</h3><p>Bot ID: <code id="integration-bot-id"></code></p><div class="actions"><button id="copy-bot-id" class="secondary">Copy bot ID</button></div>
         <button id="unpublish" class="quiet">Unpublish</button>
         <details id="revision-history"><summary>Version history</summary><div id="revisions"></div></details>
       </section>
@@ -285,7 +328,7 @@
   <p id="delete-approval-error" role="alert"></p>
   <div class="actions"><button id="delete-approval-cancel" type="button" class="secondary">Cancel</button><button type="submit">Delete request</button></div>
 </form></dialog>
-<dialog id="admin-new-org-dialog" aria-labelledby="admin-new-org-title"><form id="admin-new-org-form"><h2 id="admin-new-org-title">Add organization</h2><label>Organization name<input id="admin-org-name" required maxlength="200"></label><label>Link prefix<input id="admin-org-slug" required minlength="2" maxlength="80" pattern="[a-z0-9]+(-[a-z0-9]+)*" placeholder="school-name"></label><p class="muted">AskLit links will start with /school-name/. Use lowercase letters, numbers, and dashes.</p><p id="admin-new-org-error" role="alert"></p><div class="actions"><button type="button" id="admin-new-org-cancel" class="secondary">Cancel</button><button>Add organization</button></div></form></dialog>
+<dialog id="admin-new-org-dialog" aria-labelledby="admin-new-org-title"><form id="admin-new-org-form"><h2 id="admin-new-org-title">Add organization</h2><label>Organization name<input id="admin-org-name" required maxlength="200"></label><label>Link prefix<input id="admin-org-slug" required minlength="2" maxlength="80" pattern="[a-z0-9]+(-[a-z0-9]+)*"></label><p class="muted">AskLit links will start with /school-name/. Use lowercase letters, numbers, and dashes.</p><p id="admin-new-org-error" role="alert"></p><div class="actions"><button type="button" id="admin-new-org-cancel" class="secondary">Cancel</button><button>Add organization</button></div></form></dialog>
 <dialog id="join-dialog" aria-labelledby="join-title">
   <h2 id="join-title">Join an organization</h2>
   <p>The organization owner reviews your request.</p>
@@ -297,9 +340,9 @@
 <label>Public link prefix<input id="admin-gallery-slug" required minlength="2" maxlength="80" pattern="[a-z0-9]+(-[a-z0-9]+)*"></label>
 <label class="choice"><input id="admin-gallery-enabled" type="checkbox">Enable gallery</label>
 <p><a id="admin-gallery-url" target="_blank" rel="noopener"></a></p><button>Save gallery settings</button></form>
-<form id="admin-paid-speech"><h3>Transcription and read-aloud services</h3>
-<p class="muted">Enables the separate transcription and read-aloud services used by STT–LLM–TTS mode. The voice-to-voice models below have their own permissions.</p>
-<label class="choice"><input id="admin-paid-voice" type="checkbox"><span>Allow paid transcription and read-aloud services</span></label>
+<form id="admin-paid-speech"><h3>Paid voice services</h3>
+<p class="muted">Enables paid transcription, read-aloud (STT–LLM–TTS), and hosted voice-to-voice models. Organization or personal provider keys can still be used independently.</p>
+<label class="choice"><input id="admin-paid-voice" type="checkbox"><span>Allow paid voice (STT–LLM–TTS and hosted voice-to-voice)</span></label>
 <label>Paid speech requests per day<input id="admin-voice-limit" type="number" min="1" max="5000" required></label>
 <p class="muted">A spoken exchange usually uses two speech requests, plus a normal model answer.</p>
 <p id="admin-speech-status" class="muted" role="status"></p><button>Save paid speech settings</button></form>
@@ -317,5 +360,10 @@
 <p id="registration-error" role="alert"></p><button id="registration-submit">Create account</button>
 </form></dialog>
 {% endif %}
+<dialog id="prompt-examples-dialog" aria-labelledby="prompt-examples-title">
+  <div class="dialog-header"><h2 id="prompt-examples-title">Start with an example</h2><button id="prompt-examples-close" type="button" class="quiet" aria-label="Close"><span aria-hidden="true">×</span> Close</button></div>
+  <p class="muted">Choose a starter template to fill in this prompt’s instructions, suggested user messages, and the AskLit’s opening greeting. You can edit everything afterward.</p>
+  <div id="prompt-examples-list" class="example-cards"></div>
+</dialog>
 {% include 'legal_footer.html' %}
 </body></html>

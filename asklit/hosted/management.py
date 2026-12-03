@@ -383,7 +383,7 @@ def management_router(settings, store, runtime):
             # Serialize creation with member moves before checking membership.
             db.get(Organization, body.org_id, with_for_update=True)
             membership(db, body.org_id, session.user_id)
-            preset = next(iter(settings.models))
+            preset = settings.default_model_preset
             bot = Bot(
                 org_id=body.org_id,
                 owner_id=session.user_id,
@@ -670,7 +670,7 @@ def management_router(settings, store, runtime):
             session = login_session(db, request, True)
             bot = accessible_bot(db, bot_id, session.user_id)
             if not bot.draft.get("uploads_enabled", False):
-                raise HTTPException(422, "Enable file uploads in Settings first.")
+                raise HTTPException(422, "Enable file uploads in Instructions (prompts) first.")
             reserve_upload(db, request, settings, bot.org_id, session.user_id)
         filename = filename_for(file.filename)
         value = convert_upload(file.file.read(MAX_BYTES + 1), filename)

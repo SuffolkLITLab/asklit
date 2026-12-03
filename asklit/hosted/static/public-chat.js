@@ -148,6 +148,26 @@ async function request(
   }
   return asBlob ? response.blob() : value;
 }
+const ASKLIT_OVERVIEW_URL = "https://assemblyline.suffolklitlab.org/docs/asklits/overview/";
+function renderFooter(container, text) {
+  const value = text || "";
+  const match = value.match(/Made with AskLit/i);
+  if (!match) {
+    container.textContent = value;
+    return;
+  }
+  const index = match.index;
+  const link = document.createElement("a");
+  link.href = ASKLIT_OVERVIEW_URL;
+  link.target = "_blank";
+  link.rel = "noopener noreferrer";
+  link.textContent = match[0];
+  container.replaceChildren(
+    document.createTextNode(value.slice(0, index)),
+    link,
+    document.createTextNode(value.slice(index + match[0].length)),
+  );
+}
 function showMetadata(data) {
   metadata = data;
   $("instructor-access").hidden = !data.instructor_notes_available;
@@ -168,7 +188,7 @@ function showMetadata(data) {
   $("student-instructions").hidden = !data.student_instructions;
   $("student-instructions-text").textContent = data.student_instructions || "";
   $("chat-opening").textContent = data.welcome;
-  $("chat-footer").textContent = data.footer;
+  renderFooter($("chat-footer"), data.footer);
   $("chat-profile").replaceChildren();
   for (const profile of data.profiles) {
     const option = document.createElement("option");

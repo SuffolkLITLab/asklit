@@ -10,6 +10,8 @@ from test_voice_pilots import save
 
 def test_opening_is_shared_by_preview_and_public_and_can_be_cleared(hosted, monkeypatch):
     _, store, _, client, user, _ = hosted
+    with store.transaction() as db:
+        db.get(Organization, "school").paid_voice_enabled = True
     bot = save(hosted, new_bot(hosted), voice_model=voice_pilots.NOVA, welcome="Are you ready?")
     publish(hosted, bot)
     public = f"/api/public/bots/{bot['id']}/voice/opening"
@@ -39,6 +41,8 @@ def test_opening_is_shared_by_preview_and_public_and_can_be_cleared(hosted, monk
 
 def test_opening_tracks_draft_publication_and_discards_cleared_generation(hosted, monkeypatch):
     _, store, _, client, user, _ = hosted
+    with store.transaction() as db:
+        db.get(Organization, "school").paid_voice_enabled = True
     bot = save(hosted, new_bot(hosted), voice_model=voice_pilots.NOVA, welcome="Hello")
     publish(hosted, bot)
     public = f"/api/public/bots/{bot['id']}/voice/opening"
@@ -92,6 +96,8 @@ def test_protected_opening_requires_access_even_when_already_cached(hosted, monk
     from asklit.hosted.models import Bot
 
     _, store, _, client, _, _ = hosted
+    with store.transaction() as db:
+        db.get(Organization, "school").paid_voice_enabled = True
     bot = save(hosted, new_bot(hosted), voice_model=voice_pilots.NOVA)
     publish(hosted, bot)
     monkeypatch.setattr(voice_pilots, "answer", lambda *args: {"voice_audio": "d2F2"})

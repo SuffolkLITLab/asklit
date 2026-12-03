@@ -87,6 +87,9 @@ class BotConfig(Strict):
     profiles: list[Profile] = Field(
         default_factory=lambda: [Profile()], min_length=1, max_length=20
     )
+    default_profile: str = Field(default="", max_length=100)
+    multiple_prompts: bool = False
+    visible_profiles: list[str] = Field(default_factory=list, max_length=20)
     scenarios: list[Scenario] = Field(default_factory=list, max_length=120)
     evaluation: EvaluationOptions = Field(default_factory=EvaluationOptions)
     rubrics: list[str] = Field(default_factory=list, max_length=10)
@@ -140,7 +143,7 @@ class Version(Strict):
 
 
 class StartChat(Strict):
-    profile: str = "default"
+    profile: str = Field(default="", max_length=100)
     access_token: str = Field(default="", max_length=200)
 
 

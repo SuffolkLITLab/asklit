@@ -1,6 +1,8 @@
 # Suffolk Fly.io deployment
 
-The hosted service is separate from the Streamlit app in `fly.toml`.
+The hosted service is separate from the legacy Streamlit application. The unused
+`asklit-scaffold-lab` Fly deployment was retired on December 3, 2026; it is no
+longer deployed by CI. The Streamlit source remains available for local use.
 
 - Studio and FastAPI: https://asklit.suffolklitlab.org
 - Static CourtFormsOnline/AskLit frontend: https://asklit-chat.fly.dev/asklit
@@ -15,7 +17,7 @@ volume is required. Model caches are disposable. Hosted migrations enforce RLS
 and remove browser-role grants on AskLit tables.
 
 Merging a pull request into `main` triggers `.github/workflows/deploy-fly.yml`.
-It deploys both the existing scaffolder and Studio. Studio deployment requires
+It deploys Studio and its worker. Studio deployment requires
 the hosted test suite to pass first; pull requests run these tests without
 production credentials. Deployment jobs only run from `main`, including manual
 runs. The Studio job stages
@@ -25,7 +27,8 @@ configured in Fly. Concurrent releases are serialized. `workflow_dispatch`
 allows a manual rerun. The static frontend remains in the CourtFormsOnline repository.
 
 GitHub Actions uses `FLY_STUDIO_API_TOKEN`, an app-scoped deploy token for
-`asklit-studio`, separate from the scaffolder's `FLY_API_TOKEN`. Renew this
+`asklit-studio`. The retired scaffolder's `FLY_API_TOKEN` is no longer used by
+this workflow. Renew this
 one-year token before November 11, 2027 using `fly tokens create deploy`, and
 replace the GitHub secret without committing or printing the token.
 
@@ -94,8 +97,7 @@ links remain on the backend; the static integration uses `/asklit?bot=BOT_ID`.
 Creating a new published bot does not require rebuilding the frontend.
 
 This deployment creates a fresh hosted database. Local development data and
-credentials are not copied into production. Existing CourtFormsOnline DNS and
-the separate Streamlit deployment are unaffected.
+credentials are not copied into production. Existing CourtFormsOnline DNS is unaffected.
 
 ## Local accounts
 

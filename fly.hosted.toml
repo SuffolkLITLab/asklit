@@ -10,7 +10,7 @@ primary_region = "iad"
 
 [env]
   ASKLIT_BASE_URL = "https://asklit.suffolklitlab.org"
-  ASKLIT_CORS_ORIGINS = "https://asklit-chat.fly.dev,https://courtformsonline.org,https://www.courtformsonline.org"
+  ASKLIT_CORS_ORIGINS = "https://courtformsonline.org,https://www.courtformsonline.org"
   ASKLIT_DEV_MODE = "false"
   ASKLIT_REQUIRE_AUTHOR_APPROVAL = "true"
   ASKLIT_DAILY_VOICE_BUDGET_USD = "5"

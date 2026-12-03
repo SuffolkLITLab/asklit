@@ -27,6 +27,7 @@ from .voice_stream import voice_response
 from .live_microphone import live_socket, require_live_model
 from .speech import reserve_speech, voice_policy, instructor_voice, add_public_speech_routes
 from .usage import meter
+from .voice_diagnostics import BrowserFailure, record
 from .uploads import (MAX_BYTES, MAX_CHARS, MAX_FILES, convert_upload, filename_for, reserve_upload, upload_metadata)
 
 
@@ -37,12 +38,13 @@ def public_bot(db, bot_id, *, lock=False):
     return bot
 
 
-def limit_session_creation(db, request, settings):
+def limit_session_creation(db, request, settings, namespace="sessions"):
     # Trust proxy headers only when uvicorn is explicitly configured for a trusted proxy.
     ip = request.client.host if request.client else "unknown"
     bucket = int(time.time() // 3600)
+    scope = f"{ip}:{bucket}" if namespace == "sessions" else f"{namespace}:{ip}:{bucket}"
     key = hmac.new(
-        settings.secret_key.encode(), f"{ip}:{bucket}".encode(), hashlib.sha256
+        settings.secret_key.encode(), scope.encode(), hashlib.sha256
     ).hexdigest()
     if db.bind.dialect.name == "postgresql":
         from sqlalchemy.dialects.postgresql import insert
@@ -154,6 +156,15 @@ def public_router(settings, store, runtime):
                 raise
             db.flush()
             return {"token": raw, "metadata": bot_metadata(db, bot, raw)}
+
+    @router.post("/bots/{bot_id}/voice/diagnostics")
+    def voice_diagnostic(bot_id: str, body: BrowserFailure, request: Request):
+        with store.transaction() as db:
+            bot = public_bot(db, bot_id)
+            require_access(db, bot, request.headers.get("authorization", "").removeprefix("Bearer "), settings)
+            limit_session_creation(db, request, settings, namespace="voice-diagnostics")
+        return {"diagnostic_id": record("browser_failure", target=bot_id, preview=False,
+                                       stage=body.stage, error=body.error)}
 
     @router.post("/bots/{bot_id}/voice/opening")
     def opening(bot_id: str, request: Request):

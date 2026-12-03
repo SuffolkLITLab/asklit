@@ -313,7 +313,8 @@ async function sendMessage(event, audio, live, spokenText) {
     if (live) retry = null;
     if (e.name === "AbortError") return;
     if ((audio || live) && chatVoice.fallback(e)) { retry = null; return; }
-    chatVoice.stop();
+    if (audio || live) chatVoice.reportFailure("turn", e);
+    chatVoice.stop((audio || live) ? e.message : "");
     if (e.status && !["turn_pending", "conversation_busy"].includes(e.code))
       retry = null;
     if ((e.status === 403 && !e.code?.startsWith("voice_")) || e.status === 404) {
@@ -386,6 +387,7 @@ async function paidVoiceRequest(path, body, token, asBlob = false) {
   finally { setBusy(previous); }
 }
 const chatVoice = mountVoicePanel("chat", {
+  reportDiagnostic: body => request(`/api/public/bots/${botId}/voice/diagnostics`, "POST", body, accessToken),
   opening: () => transcript.length ? "" : metadata?.welcome || "",
   getOpening: signal => AskLitVoice.fetchVoiceOpening(`/api/public/bots/${botId}/voice/opening`,
     { credentials: "omit", headers: accessToken ? { Authorization: "Bearer " + accessToken } : {} }, signal),

@@ -3,6 +3,8 @@ import asyncio
 import concurrent.futures
 import json
 import time
+import uuid
+from .voice_diagnostics import record, trace
 from contextlib import suppress
 
 import anyio
@@ -80,16 +82,27 @@ def require_live_model(microphone, selection):
 
 
 async def live_socket(socket, settings, schema, answer, target, *, preview=False):
+    diagnostic_id = uuid.uuid4().hex
+    started = time.monotonic()
+    stage = "origin"
+    def log(event, **fields):
+        record(event, diagnostic_id=diagnostic_id, target=target, preview=preview,
+               stage=stage, elapsed_ms=int((time.monotonic() - started) * 1000), **fields)
+
     origin = socket.headers.get("origin", "")
     scheme = "https" if socket.url.scheme == "wss" else "http"
     allowed = {settings.base_url.rstrip("/"), f"{scheme}://{socket.url.netloc}"}
     if not preview:
         allowed.update(settings.origins)
     if origin not in allowed:
+        log("socket_rejected", status=403)
         await socket.close(code=1008)
         return
     await socket.accept()
+    marker = trace.set(diagnostic_id)
     mic = LiveMicrophone()
+    stage = "header"
+    log("socket_accepted")
 
     async def receive_audio():
         # Keep watching for Stop/disconnect after the microphone is released.
@@ -99,6 +112,7 @@ async def live_socket(socket, settings, schema, answer, target, *, preview=False
                 async with asyncio.timeout_at(None if mic.ended else deadline):
                     frame = await socket.receive()
                 if frame["type"] == "websocket.disconnect":
+                    log("socket_disconnected", status=frame.get("code"))
                     break
                 if frame.get("bytes") is not None:
                     mic.feed(frame["bytes"])
@@ -106,6 +120,9 @@ async def live_socket(socket, settings, schema, answer, target, *, preview=False
                     mic.end()
                 else:
                     raise ValueError("Invalid microphone frame")
+        except (ValueError, TimeoutError) as exc:
+            log("microphone_failed", error=type(exc).__name__)
+            raise
         finally:
             mic.stop()
 
@@ -135,12 +152,17 @@ async def live_socket(socket, settings, schema, answer, target, *, preview=False
                            (b"authorization", b"Bearer " + credential.encode()))
             headers.append((b"accept", b"application/x-ndjson"))
             request = Request({**socket.scope, "type": "http", "scheme": scheme, "method": "POST", "headers": headers})
+            stage = "first_audio"
             first = await socket.receive()
             if first["type"] == "websocket.disconnect":
+                log("socket_disconnected")
                 return
             mic.feed(first.get("bytes") or b"")
         receiver = asyncio.create_task(receive_audio())
+        stage = "answer"
+        log("audio_received", model=mic.model)
         response = await anyio.to_thread.run_sync(answer, target, body, request, mic)
+        stage = "response"
         if isinstance(response, StreamingResponse):
             async for line in response.body_iterator:
                 if not mic.stopped.done():
@@ -149,18 +171,28 @@ async def live_socket(socket, settings, schema, answer, target, *, preview=False
                     except (WebSocketDisconnect, OSError):
                         mic.stop()
         elif isinstance(response, JSONResponse):
-            await socket.send_json({"status": response.status_code, **json.loads(response.body)})
+            if response.status_code >= 400:
+                log("socket_failed", status=response.status_code)
+            await socket.send_json({"status": response.status_code, "diagnostic_id": diagnostic_id, **json.loads(response.body)})
         else:
             await socket.send_json({"result": response})
-    except (WebSocketDisconnect, OSError):
-        pass
-    except (ValueError, KeyError, TimeoutError):
+    except (WebSocketDisconnect, OSError) as exc:
+        log("socket_disconnected", error=type(exc).__name__)
+    except (ValueError, KeyError, TimeoutError) as exc:
+        log("socket_failed", error=type(exc).__name__, status=422)
         with suppress(WebSocketDisconnect, RuntimeError, OSError):
-            await socket.send_json({"status": 422, "detail": "Invalid or expired live microphone turn."})
+            await socket.send_json({"status": 422, "diagnostic_id": diagnostic_id, "detail": "Invalid or expired live microphone turn."})
     except HTTPException as exc:
+        log("socket_failed", error=type(exc).__name__, status=exc.status_code)
         with suppress(WebSocketDisconnect, RuntimeError, OSError):
-            await socket.send_json({"status": exc.status_code, "detail": exc.detail, **({"code": exc.code} if hasattr(exc, "code") else {})})
+            await socket.send_json({"status": exc.status_code, "diagnostic_id": diagnostic_id, "detail": exc.detail, **({"code": exc.code} if hasattr(exc, "code") else {})})
+    except Exception as exc:
+        log("socket_failed", error=type(exc).__name__, status=500)
+        with suppress(WebSocketDisconnect, RuntimeError, OSError):
+            await socket.send_json({"status": 500, "diagnostic_id": diagnostic_id, "detail": "Voice was interrupted. Please try again."})
     finally:
+        log("socket_closed")
+        trace.reset(marker)
         mic.stop()
         if receiver:
             receiver.cancel()

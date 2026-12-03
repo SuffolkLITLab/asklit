@@ -16,7 +16,7 @@ export type VoiceHandle = {
   streamPlayback: () => ((pcm: Uint8Array) => void) | null;
   isActive: () => boolean;
   fallback: (error: unknown) => boolean;
-  stop: () => void;
+  stop: (reason?: string) => void;
   wait: () => void;
 };
 type Policy = { browser: boolean; paid: boolean; enabled?: boolean; voice_model?: string; live_input_rate?: number; listen_mode?: string; speak_mode?: string; persona?: string; voice_unavailable?: boolean };
@@ -46,7 +46,7 @@ const AskLitVoiceControls = forwardRef<VoiceHandle, Props>(
     const controller = useRef<ReturnType<typeof createVoiceController> | null>(
       null
     );
-    const [state, setState] = useState({ active: false, canFinish: false, browserFallback: false, stage: '' });
+    const [state, setState] = useState({ active: false, canFinish: false, browserFallback: false, stage: '', stopReason: '' });
     const live = !!props.policy.voice_model;
     const mode = live ? 'voice-to-voice' : props.policy.listen_mode || 'browser';
     const [lang, setLang] = useState('');
@@ -65,7 +65,7 @@ const AskLitVoiceControls = forwardRef<VoiceHandle, Props>(
         onError: (message: string) => {
           if (mounted) latest.current.onError(message);
         },
-        onState: (next: { active: boolean; stage: string; canFinish: boolean; browserFallback: boolean }) => {
+        onState: (next: { active: boolean; stage: string; stopReason: string; canFinish: boolean; browserFallback: boolean }) => {
           if (mounted) {
             setState(next);
             latest.current.onStage(next.stage);
@@ -112,7 +112,7 @@ const AskLitVoiceControls = forwardRef<VoiceHandle, Props>(
         reply: async (text, audio) => {
           await controller.current?.reply(text, [], audio);
         },
-        stop: () => controller.current?.stop(),
+        stop: reason => controller.current?.stop(reason),
         wait: () => controller.current?.wait(),
       }),
       []
@@ -130,12 +130,16 @@ const AskLitVoiceControls = forwardRef<VoiceHandle, Props>(
       controller.current?.stop();
       fn();
     };
+    const activity = (
+      <div className="voice-activity" data-phase={state.stopReason ? 'paused' : state.stage.replace('…', '').toLowerCase()} data-reason={state.stopReason} tabIndex={state.stopReason ? 0 : -1} aria-label={state.stopReason ? `Mic off. ${state.stopReason}` : state.stage} role="status" aria-atomic="true">
+          <svg className="voice-mic-off" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M9 5v-1a3 3 0 0 1 6 0v8M9 9v3a3 3 0 0 0 5 2M5 10v2a7 7 0 0 0 12 5M19 10v2M12 19v3m-4 0h8M3 3l18 18"/></svg>
+          <span className="voice-signal" aria-hidden="true"><i /><i /><i /></span>
+          <span>{state.stopReason ? 'Mic off' : state.stage === 'Responding…' ? 'Speaking…' : state.stage}</span>
+        </div>
+    );
     return (
       <section className={state.active ? "mt-3 voice-conversation" : "mt-3"} aria-label="Voice controls" hidden={props.policy.enabled === false}>
-        <div className="voice-activity" data-phase={state.stage.replace('…', '').toLowerCase()} role="status" aria-atomic="true">
-          <span className="voice-signal" aria-hidden="true"><i /><i /><i /></span>
-          <span>{state.stage === 'Responding…' ? 'Speaking…' : state.stage}</span>
-        </div>
+        {!state.stopReason && activity}
         <div className="d-flex align-items-center gap-2 flex-wrap">
           <button
             type="button"
@@ -160,8 +164,9 @@ const AskLitVoiceControls = forwardRef<VoiceHandle, Props>(
               <rect x="9" y="2" width="6" height="12" rx="3" />
               <path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3m-4 0h8" />
             </svg>
-            {state.active ? 'End voice' : 'Start voice'}
+            {state.active ? 'End voice' : state.stopReason ? 'Resume voice' : 'Start voice'}
           </button>
+          {state.stopReason && activity}
           <button
             type="button"
             className="btn btn-link"

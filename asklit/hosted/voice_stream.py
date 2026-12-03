@@ -2,6 +2,7 @@
 import asyncio
 import json
 import time
+from .voice_diagnostics import record
 
 import anyio
 from fastapi import HTTPException
@@ -40,9 +41,11 @@ def voice_response(request, selection, finish, check_access):
                         result = {k: v for k, v in result.items() if k != "voice_audio"}
                     final = {"result": result}
             except HTTPException as exc:
-                final = {"status": exc.status_code, "detail": exc.detail, **({"code": exc.code} if hasattr(exc, "code") else {})}
-            except Exception:
-                final = {"status": 502, "detail": "The voice reply was interrupted. Please try again."}
+                diagnostic_id = record("stream_failed", status=exc.status_code, error=type(exc).__name__)
+                final = {"diagnostic_id": diagnostic_id, "status": exc.status_code, "detail": exc.detail, **({"code": exc.code} if hasattr(exc, "code") else {})}
+            except Exception as exc:
+                diagnostic_id = record("stream_failed", status=502, error=type(exc).__name__)
+                final = {"diagnostic_id": diagnostic_id, "status": 502, "detail": "The voice reply was interrupted. Please try again."}
             await queue.put(final)
 
         async with anyio.create_task_group() as tasks:

@@ -1,5 +1,6 @@
 """FastAPI application factory. Run: uvicorn asklit.hosted.app:create_app --factory"""
 
+import logging
 from pathlib import Path
 from ipaddress import ip_address
 from urllib.parse import urlsplit
@@ -87,6 +88,9 @@ class BodyLimit:
 
 
 def create_app(settings=None, store=None, runtime=None):
+    # Uvicorn configures its own loggers only. Give application diagnostics a
+    # stderr handler as well, while respecting an operator-provided root setup.
+    logging.basicConfig(format="%(asctime)s %(levelname)s %(name)s %(message)s")
     settings = settings or Settings.from_env()
     store = store or Store(settings.database_url)
     runtime = runtime or Runtime(settings)

@@ -964,8 +964,9 @@ async function submitPreview(e, audio, live, spokenText) {
       userMessage.remove();
       usingBrowser = !!(audio || live) && previewVoice.fallback(error);
       if (usingBrowser) return;
-      previewVoice.stop();
+      previewVoice.stop((audio || live) && error.name !== "AbortError" ? error.message : "");
       if (error.name === "AbortError") return;
+      if (audio || live) previewVoice.reportFailure("turn", error);
       throw error;
     } finally {
       pending?.remove();
@@ -981,7 +982,7 @@ async function submitPreview(e, audio, live, spokenText) {
     previewVoice.setAnswer(result.answer, "", result.sources, result.voice_audio);
     await previewVoice.reply(result.answer, result.sources, result.voice_audio);
   });
-  } finally { if (!answered && !usingBrowser) previewVoice.stop(); previewVoice.setBusy(false); }
+  } finally { if (!answered && !usingBrowser && previewVoice.isActive()) previewVoice.stop(); previewVoice.setBusy(false); }
 };
 $("preview").onsubmit = e => submitPreview(e);
 bind("clear-preview", async () => {
@@ -1850,6 +1851,7 @@ bind("clear-voice-cache", async () => {
   notice("Voice cache cleared. The next voice start will generate a new opening.");
 });
 const previewVoice = mountVoicePanel("preview", {
+  reportDiagnostic: body => api(`/bots/${bot.id}/preview/voice/diagnostics`, "POST", body),
   opening: () => history.length ? "" : $("welcome").value,
   getOpening: signal => AskLitVoice.fetchVoiceOpening(`/api/bots/${bot.id}/preview/voice/opening`,
     { credentials: "same-origin", headers: { "X-CSRF-Token": me.csrf } }, signal),

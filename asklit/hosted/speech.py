@@ -130,6 +130,7 @@ def instructor_voice(config):
     """What the instructor chose for this AskLit. Voice is on by default with free browser modes; paid voice needs the instructor to choose Service."""
     config = config or {}
     return {"mode": config.get("voice_mode") or ("voice-to-voice" if config.get("voice_model") else None),
+            "extended_thinking": bool(config.get("voice_extended_thinking", False)),
             "funding": config.get("voice_funding", "default"), "model": config.get("voice_model"), "enabled": config.get("voice_enabled", True), "listen": config.get("voice_listen", "browser"),
             "speak": config.get("voice_speak", "browser"), "persona": config.get("voice_persona", "neutral"),
             "listen_provider": config.get("voice_listen_provider", "default"),
@@ -177,6 +178,9 @@ def voice_policy(org, settings, rules=None, owner=None, bot=None):
         funding = rules.get("funding", "default")
         policy["voice_model"] = rules["model"]
         policy["live_input_rate"] = live_input_rate(rules["model"])
+        if ((settings.gemini_native_turn_detection and rules["model"] == "gemini-3.8-live" and not rules.get("extended_thinking"))
+                or (settings.openai_native_turn_detection and rules["model"] == "gpt-realtime-2.1")):
+            policy["turn_detection"] = "provider"
         if not (rules["model"] in available(org, settings, funding, owner)
                 and (funding != "creator" or (bot and rules["model"] in bot.creator_voice_grants))):
             policy["voice_unavailable"] = True

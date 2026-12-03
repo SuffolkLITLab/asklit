@@ -17,6 +17,10 @@ class Settings:
     speech_base_url: str = "https://api.openai.com/v1"
     speech_api_key: str = field(default="", repr=False)
     gemini_api_key: str = field(default="", repr=False)
+    gemini_native_turn_detection: bool = True
+    gemini_vad_silence_ms: int = 800
+    openai_native_turn_detection: bool = True
+    openai_vad_mode: str = "server_vad"
     openai_realtime_key: str = field(default="", repr=False)
     speech_key_header: str = "Authorization"
     speech_stt_model: str = ""
@@ -75,6 +79,10 @@ class Settings:
 
     def __post_init__(self):
         import math
+        if self.openai_vad_mode not in ("server_vad", "semantic_vad"):
+            raise ValueError("OpenAI VAD mode must be server_vad or semantic_vad.")
+        if type(self.gemini_vad_silence_ms) is not int or not 100 <= self.gemini_vad_silence_ms <= 3000:
+            raise ValueError("Gemini VAD silence must be 100–3000 milliseconds.")
         if self.open_registration_until:
             try:
                 if date.fromisoformat(self.open_registration_until).isoformat() != self.open_registration_until:raise ValueError()
@@ -237,6 +245,10 @@ class Settings:
             speech_base_url=os.getenv("ASKLIT_SPEECH_BASE_URL", "https://api.openai.com/v1").rstrip("/"),
             speech_api_key=os.getenv("ASKLIT_SPEECH_API_KEY", ""),
             gemini_api_key=os.getenv("GEMINI_API_KEY", ""),
+            gemini_native_turn_detection=os.getenv("ASKLIT_GEMINI_NATIVE_TURN_DETECTION", "true").lower() == "true",
+            gemini_vad_silence_ms=int(os.getenv("ASKLIT_GEMINI_VAD_SILENCE_MS", "800")),
+            openai_native_turn_detection=os.getenv("ASKLIT_OPENAI_NATIVE_TURN_DETECTION", "true").lower() == "true",
+            openai_vad_mode=os.getenv("ASKLIT_OPENAI_VAD_MODE", "server_vad"),
             openai_realtime_key=os.getenv("OPENAI_API_KEY", ""),
             speech_key_header=os.getenv("ASKLIT_SPEECH_KEY_HEADER", "Authorization"),
             speech_stt_model=os.getenv("ASKLIT_SPEECH_STT_MODEL", ""),

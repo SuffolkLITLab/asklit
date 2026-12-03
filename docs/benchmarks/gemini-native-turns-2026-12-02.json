@@ -1,0 +1,271 @@
+{
+  "date": "2026-12-02",
+  "model": "gemini-3.8-live",
+  "method": "Real provider calls with paced synthetic PCM; latency ends at server first audio, excludes browser playback and connection startup. Latest successful run of each case/mode.",
+  "results": [
+    {
+      "case": "Joanna_complete_short",
+      "mode": "native_800",
+      "status": "succeeded",
+      "question": "What matters most to you?",
+      "answer_chars": 29,
+      "first_audio_from_input_s": 2.7761082840006566,
+      "latency_after_full_speech_s": 0.9938582840006567,
+      "elapsed_s": 5.2133767350005655,
+      "input_ended_before_audio": false
+    },
+    {
+      "case": "Joanna_complete_short",
+      "mode": "native_2500",
+      "status": "succeeded",
+      "question": "What matters most to you?",
+      "answer_chars": 31,
+      "first_audio_from_input_s": 4.48151930899985,
+      "latency_after_full_speech_s": 2.6992693089998503,
+      "elapsed_s": 6.833797338000295,
+      "input_ended_before_audio": false
+    },
+    {
+      "case": "Joanna_pause_2s",
+      "mode": "native_800",
+      "status": "succeeded",
+      "question": "I would like to understand.",
+      "answer_chars": 32,
+      "first_audio_from_input_s": 3.007851495000068,
+      "latency_after_full_speech_s": -3.630023504999932,
+      "elapsed_s": 5.398725760000161,
+      "input_ended_before_audio": false
+    },
+    {
+      "case": "Joanna_pause_2s",
+      "mode": "native_2500",
+      "status": "succeeded",
+      "question": "I would like to understand. What matters most to you in resolving this dispute?",
+      "answer_chars": 36,
+      "first_audio_from_input_s": 9.378699531000166,
+      "latency_after_full_speech_s": 2.7408245310001655,
+      "elapsed_s": 12.290080853999825,
+      "input_ended_before_audio": false
+    },
+    {
+      "case": "Joanna_complete_short",
+      "mode": "manual",
+      "status": "succeeded",
+      "question": "What matters most to you?",
+      "answer_chars": 29,
+      "first_audio_from_input_s": 3.3088200750007672,
+      "latency_after_full_speech_s": 1.5265700750007674,
+      "elapsed_s": 5.980103059999237,
+      "input_ended_before_audio": true
+    },
+    {
+      "case": "Joanna_pause_2s",
+      "mode": "manual",
+      "status": "succeeded",
+      "question": "I would like to understand.",
+      "answer_chars": 33,
+      "first_audio_from_input_s": 3.383874041001036,
+      "latency_after_full_speech_s": -3.2540009589989642,
+      "elapsed_s": 5.521010010001191,
+      "input_ended_before_audio": true
+    },
+    {
+      "case": "Joanna_complete_short",
+      "mode": "native_default",
+      "status": "succeeded",
+      "question": "What matters most to you?",
+      "answer_chars": 32,
+      "first_audio_from_input_s": 2.813316413999928,
+      "latency_after_full_speech_s": 1.0310664139999282,
+      "elapsed_s": 5.353082231998997,
+      "input_ended_before_audio": false
+    },
+    {
+      "case": "Joanna_pause_2s",
+      "mode": "native_default",
+      "status": "succeeded",
+      "question": "I would like to understand.",
+      "answer_chars": 32,
+      "first_audio_from_input_s": 3.2550682950004557,
+      "latency_after_full_speech_s": -3.3828067049995445,
+      "elapsed_s": 5.85893219099853,
+      "input_ended_before_audio": false
+    },
+    {
+      "case": "Joanna_pause_4s",
+      "mode": "manual",
+      "status": "succeeded",
+      "question": "I would like to understand.",
+      "answer_chars": 29,
+      "first_audio_from_input_s": 3.5498623849998694,
+      "latency_after_full_speech_s": -5.08801261500013,
+      "elapsed_s": 5.9433427969997865,
+      "input_ended_before_audio": true
+    },
+    {
+      "case": "Joanna_pause_4s",
+      "mode": "native_800",
+      "status": "succeeded",
+      "question": "I would like to understand.",
+      "answer_chars": 36,
+      "first_audio_from_input_s": 3.0076788290007244,
+      "latency_after_full_speech_s": -5.630196170999275,
+      "elapsed_s": 5.5366633770008775,
+      "input_ended_before_audio": false
+    },
+    {
+      "case": "Joanna_pause_4s",
+      "mode": "native_2500",
+      "status": "succeeded",
+      "question": "I would like to understand.",
+      "answer_chars": 34,
+      "first_audio_from_input_s": 4.738854003000597,
+      "latency_after_full_speech_s": -3.8990209969994023,
+      "elapsed_s": 6.880003010999644,
+      "input_ended_before_audio": false
+    },
+    {
+      "case": "Joanna_pause_4s",
+      "mode": "native_default",
+      "status": "succeeded",
+      "question": "I would like to understand.",
+      "answer_chars": 31,
+      "first_audio_from_input_s": 3.155655004999062,
+      "latency_after_full_speech_s": -5.482219995000937,
+      "elapsed_s": 5.298033682998721,
+      "input_ended_before_audio": false
+    },
+    {
+      "case": "Joanna_filled_pause",
+      "mode": "manual",
+      "status": "succeeded",
+      "question": "My main concern is",
+      "answer_chars": 32,
+      "first_audio_from_input_s": 3.080595903000358,
+      "latency_after_full_speech_s": -4.226341596999642,
+      "elapsed_s": 5.212907290999283,
+      "input_ended_before_audio": true
+    },
+    {
+      "case": "Joanna_filled_pause",
+      "mode": "native_800",
+      "status": "succeeded",
+      "question": "My main concern is",
+      "answer_chars": 31,
+      "first_audio_from_input_s": 2.7579882820009516,
+      "latency_after_full_speech_s": -4.5489492179990485,
+      "elapsed_s": 5.009643650000726,
+      "input_ended_before_audio": false
+    },
+    {
+      "case": "Joanna_filled_pause",
+      "mode": "native_2500",
+      "status": "succeeded",
+      "question": "My main concern is whether we can agree on a fair payment schedule.",
+      "answer_chars": 33,
+      "first_audio_from_input_s": 10.014549017998434,
+      "latency_after_full_speech_s": 2.7076115179984335,
+      "elapsed_s": 12.326236486998823,
+      "input_ended_before_audio": false
+    },
+    {
+      "case": "Joanna_filled_pause",
+      "mode": "native_default",
+      "status": "succeeded",
+      "question": "My main concern is",
+      "answer_chars": 32,
+      "first_audio_from_input_s": 2.781157721999989,
+      "latency_after_full_speech_s": -4.525779778000011,
+      "elapsed_s": 4.900560525999026,
+      "input_ended_before_audio": false
+    },
+    {
+      "case": "Matthew_complete_short",
+      "mode": "manual",
+      "status": "succeeded",
+      "question": "What matters most to you?",
+      "answer_chars": 30,
+      "first_audio_from_input_s": 3.162193836998995,
+      "latency_after_full_speech_s": 1.3995063369989948,
+      "elapsed_s": 5.56592126599935,
+      "input_ended_before_audio": true
+    },
+    {
+      "case": "Matthew_complete_short",
+      "mode": "native_800",
+      "status": "succeeded",
+      "question": "What matters most to you?",
+      "answer_chars": 30,
+      "first_audio_from_input_s": 2.8412775739998324,
+      "latency_after_full_speech_s": 1.0785900739998324,
+      "elapsed_s": 5.627731012000368,
+      "input_ended_before_audio": false
+    },
+    {
+      "case": "Matthew_complete_short",
+      "mode": "native_2500",
+      "status": "succeeded",
+      "question": "What matters most to you?",
+      "answer_chars": 38,
+      "first_audio_from_input_s": 4.572773333000441,
+      "latency_after_full_speech_s": 2.810085833000441,
+      "elapsed_s": 7.8441195389987115,
+      "input_ended_before_audio": false
+    },
+    {
+      "case": "Matthew_complete_short",
+      "mode": "native_default",
+      "status": "succeeded",
+      "question": "What matters most to you?",
+      "answer_chars": 35,
+      "first_audio_from_input_s": 2.8825023530007456,
+      "latency_after_full_speech_s": 1.1198148530007457,
+      "elapsed_s": 5.405349155000295,
+      "input_ended_before_audio": false
+    },
+    {
+      "case": "Matthew_pause_2s",
+      "mode": "manual",
+      "status": "succeeded",
+      "question": "I would like to understand.",
+      "answer_chars": 32,
+      "first_audio_from_input_s": 3.21623754599932,
+      "latency_after_full_speech_s": -3.0494499540006803,
+      "elapsed_s": 5.445356973999878,
+      "input_ended_before_audio": true
+    },
+    {
+      "case": "Matthew_pause_2s",
+      "mode": "native_800",
+      "status": "succeeded",
+      "question": "I would like to understand.",
+      "answer_chars": 32,
+      "first_audio_from_input_s": 3.014484541999991,
+      "latency_after_full_speech_s": -3.2512029580000092,
+      "elapsed_s": 5.125542769999811,
+      "input_ended_before_audio": false
+    },
+    {
+      "case": "Matthew_pause_2s",
+      "mode": "native_2500",
+      "status": "succeeded",
+      "question": "I would like to understand. What matters most to you in resolving this dispute?",
+      "answer_chars": 35,
+      "first_audio_from_input_s": 9.021234654999716,
+      "latency_after_full_speech_s": 2.755547154999716,
+      "elapsed_s": 11.734476633000668,
+      "input_ended_before_audio": false
+    },
+    {
+      "case": "Matthew_pause_2s",
+      "mode": "native_default",
+      "status": "succeeded",
+      "question": "I would like to understand.",
+      "answer_chars": 30,
+      "first_audio_from_input_s": 2.8438148950008326,
+      "latency_after_full_speech_s": -3.4218726049991677,
+      "elapsed_s": 4.813892485000906,
+      "input_ended_before_audio": false
+    }
+  ]
+}

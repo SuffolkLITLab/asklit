@@ -16,6 +16,7 @@ export type VoiceHandle = {
   streamPlayback: () => ((pcm: Uint8Array) => void) | null;
   isActive: () => boolean;
   fallback: (error: unknown) => boolean;
+  start: () => void;
   stop: (reason?: string) => void;
   wait: () => void;
 };
@@ -36,6 +37,7 @@ type Props = {
   onError: (message: string) => void;
   onStage: (stage: string) => void;
   onActive: (active: boolean) => void;
+  onPaused?: (paused: boolean) => void;
   onTyping: () => void;
 };
 
@@ -70,6 +72,7 @@ const AskLitVoiceControls = forwardRef<VoiceHandle, Props>(
             setState(next);
             latest.current.onStage(next.stage);
             latest.current.onActive(next.active);
+            latest.current.onPaused?.(!next.active && Boolean(next.stopReason));
           }
         },
       });
@@ -103,20 +106,6 @@ const AskLitVoiceControls = forwardRef<VoiceHandle, Props>(
     useEffect(() => {
       controller.current?.stop();
     }, [mode, props.policy.speak_mode, props.policy.voice_model, props.policy.enabled, props.policy.voice_unavailable]);
-    useImperativeHandle(
-      ref,
-      () => ({
-        streamPlayback: () => controller.current?.streamPlayback() ?? null,
-        fallback: error => controller.current?.fallback(error) ?? false,
-        isActive: () => !!controller.current?.isActive(),
-        reply: async (text, audio) => {
-          await controller.current?.reply(text, [], audio);
-        },
-        stop: reason => controller.current?.stop(reason),
-        wait: () => controller.current?.wait(),
-      }),
-      []
-    );
     const config = () => ({
       opening: props.opening,
       mode,
@@ -126,6 +115,23 @@ const AskLitVoiceControls = forwardRef<VoiceHandle, Props>(
       persona: props.policy.persona,
       lang: lang || navigator.language,
     });
+    const latestConfig = useRef(config);
+    latestConfig.current = config;
+    useImperativeHandle(
+      ref,
+      () => ({
+        streamPlayback: () => controller.current?.streamPlayback() ?? null,
+        fallback: error => controller.current?.fallback(error) ?? false,
+        isActive: () => !!controller.current?.isActive(),
+        reply: async (text, audio) => {
+          await controller.current?.reply(text, [], audio);
+        },
+        start: () => { void controller.current?.start(latestConfig.current()); },
+        stop: reason => controller.current?.stop(reason),
+        wait: () => controller.current?.wait(),
+      }),
+      []
+    );
     const change = (fn: () => void) => {
       controller.current?.stop();
       fn();
@@ -141,31 +147,28 @@ const AskLitVoiceControls = forwardRef<VoiceHandle, Props>(
       <section className={state.active ? "mt-3 voice-conversation" : "mt-3"} aria-label="Voice controls" hidden={props.policy.enabled === false}>
         {!state.stopReason && activity}
         <div className="d-flex align-items-center gap-2 flex-wrap">
-          <button
-            type="button"
-            className="btn btn-outline-secondary"
-            disabled={(props.busy || props.policy.voice_unavailable) && !state.active}
-            onClick={() =>
-              state.active
-                ? controller.current?.stop()
-                : void controller.current?.start(config())
-            }
-          >
-            <svg
-              width="16"
-              height="16"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              aria-hidden="true"
-              className="me-2"
+          {state.active && (
+            <button
+              type="button"
+              className="btn btn-outline-secondary"
+              onClick={() => controller.current?.stop()}
             >
-              <rect x="9" y="2" width="6" height="12" rx="3" />
-              <path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3m-4 0h8" />
-            </svg>
-            {state.active ? 'End voice' : state.stopReason ? 'Resume voice' : 'Start voice'}
-          </button>
+              <svg
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                aria-hidden="true"
+                className="me-2"
+              >
+                <rect x="9" y="2" width="6" height="12" rx="3" />
+                <path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3m-4 0h8" />
+              </svg>
+              End voice
+            </button>
+          )}
           {state.stopReason && activity}
           <button
             type="button"
@@ -197,7 +200,6 @@ const AskLitVoiceControls = forwardRef<VoiceHandle, Props>(
           controller.current?.stop();
           props.onTyping();
         }}>Switch to typing</button>}
-        <p className="small text-muted mt-2">Speak naturally. Messages send automatically, replies play aloud, and the microphone listens again after each reply.</p>
         <details className="mt-2" hidden={state.active || live || mode === 'service'}>
           <summary>Voice options</summary>
           {!live && mode !== 'service' && <label className="form-label mt-2">
@@ -217,10 +219,6 @@ const AskLitVoiceControls = forwardRef<VoiceHandle, Props>(
             </select>
           </label>}
         </details>
-        <p className="small text-muted mt-2">
-          Speech may be processed by your browser’s or organization’s provider.{' '}
-          Replies use a computer-generated voice.
-        </p>
       </section>
     );
   }

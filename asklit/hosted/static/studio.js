@@ -129,6 +129,12 @@ function readProfile() {
         });
     }
     bot.config.evaluation = readEvaluation();
+    if (bot.config.default_profile === oldKey)
+      bot.config.default_profile = $("profile-key").value;
+    if (Array.isArray(bot.config.visible_profiles))
+      bot.config.visible_profiles = bot.config.visible_profiles.map((k) =>
+        k === oldKey ? $("profile-key").value : k,
+      );
   }
   Object.assign(p, {
     key: $("profile-key").value,
@@ -139,6 +145,8 @@ function readProfile() {
     connected_files: selectedFiles(),
     files_enabled: $("all-files").checked || selectedFiles().length > 0,
   });
+  if (oldKey !== p.key && typeof renderAppearancePrompts === "function")
+    renderAppearancePrompts();
 }
 function renderProfile() {
   const p = bot.config.profiles[profileIndex];
@@ -216,11 +224,100 @@ $("all-files").addEventListener("change", () => {
 });
 const authorVoicePanel = $("voice-enabled").closest("fieldset");
 const voicePanelTemplate = authorVoicePanel.cloneNode(true);
-let readAuthorVoice;
+voicePanelTemplate.querySelector("#clear-voice-cache")?.remove();
+let readAuthorVoice, setAuthorVoicePolicy, syncPreviewVoicePolicy;
+function readVisibleProfiles() {
+  if (!$("multiple-prompts").checked) {
+    return (bot.config.visible_profiles || []).filter((k) =>
+      bot.config.profiles.some((p) => p.key === k),
+    );
+  }
+  return [
+    ...new Set([
+      $("default-profile").value,
+      ...[...$("visible-profiles").querySelectorAll("input:checked")].map(
+        (input) => input.value,
+      ),
+    ]),
+  ];
+}
+function renderAppearancePrompts() {
+  if (!bot || !bot.config.profiles.length) return;
+  const profiles = bot.config.profiles;
+  const defaultKey = profiles.some((p) => p.key === bot.config.default_profile)
+    ? bot.config.default_profile
+    : profiles[0].key;
+  bot.config.default_profile = defaultKey;
+  $("default-profile").replaceChildren();
+  profiles.forEach((p) => option($("default-profile"), p.key, p.label));
+  $("default-profile").value = defaultKey;
+  const multiple = $("multiple-prompts").checked;
+  $("visible-profiles-group").hidden = !multiple;
+  const existingVisible = (bot.config.visible_profiles || []).filter((k) =>
+    profiles.some((p) => p.key === k),
+  );
+  const selectedKeys = existingVisible.length
+    ? [...new Set([defaultKey, ...existingVisible])]
+    : multiple
+      ? profiles.map((p) => p.key)
+      : [defaultKey];
+  if (multiple && !existingVisible.length) {
+    bot.config.visible_profiles = [...selectedKeys];
+  }
+  const selectedSet = new Set(selectedKeys);
+  $("visible-profiles").replaceChildren();
+  for (const p of profiles) {
+    const label = el("label", undefined, "file-choice");
+    const input = el("input");
+    input.type = "checkbox";
+    input.value = p.key;
+    const isDefault = p.key === defaultKey;
+    input.checked = isDefault || selectedSet.has(p.key);
+    input.disabled = isDefault;
+    input.addEventListener("change", () => {
+      bot.config.visible_profiles = readVisibleProfiles();
+      markDirty();
+    });
+    label.append(input, el("span", isDefault ? `${p.label} (default)` : p.label));
+    $("visible-profiles").append(label);
+  }
+  if (multiple && profiles.length < 2) {
+    $("visible-profiles").append(
+      el("p", "Add another prompt in Instructions (prompts) to offer multiple choices.", "muted"),
+    );
+  }
+}
+$("default-profile").addEventListener("change", () => {
+  if (!bot) return;
+  bot.config.default_profile = $("default-profile").value;
+  if ($("multiple-prompts").checked) {
+    const existing = bot.config.visible_profiles || [];
+    if (!existing.includes(bot.config.default_profile)) {
+      bot.config.visible_profiles = [bot.config.default_profile, ...existing];
+    }
+  }
+  renderAppearancePrompts();
+  markDirty();
+});
+$("multiple-prompts").addEventListener("change", () => {
+  if (!bot) return;
+  bot.config.multiple_prompts = $("multiple-prompts").checked;
+  if (bot.config.multiple_prompts && !(bot.config.visible_profiles || []).length) {
+    bot.config.visible_profiles = bot.config.profiles.map((p) => p.key);
+  }
+  renderAppearancePrompts();
+  markDirty();
+});
+$("uploads-enabled").addEventListener("change", () => {
+  $("upload-prompt-group").hidden = !$("uploads-enabled").checked;
+});
 function readConfig() {
   readProfile();
   Object.assign(bot.config, {
     ...readAuthorVoice(),
+    default_profile: $("default-profile").value,
+    multiple_prompts: $("multiple-prompts").checked,
+    visible_profiles: readVisibleProfiles(),
     show_citations: $("show-citations").checked,
     student_instructions: $("student-instructions").value,
     title: $("title").value,
@@ -287,14 +384,17 @@ async function save() {
   $("bot-heading").textContent = bot.title;
   $("integration-bot-id").textContent = bot.id;
   $("save-status").textContent = "Saved";
-  previewVoice.setPolicy(await api(`/bots/${bot.id}/voice`));
   renderEvaluationOptions();
+  renderAppearancePrompts();
   $("preview-attach").hidden = !bot.config.uploads_enabled;
   if (!bot.config.uploads_enabled) {
     previewAttachments = [];
     renderPreviewFiles();
   }
   updateRunButton();
+  const voicePolicy = await api(`/bots/${bot.id}/voice`);
+  setAuthorVoicePolicy?.(voicePolicy);
+  previewVoice.setPolicy(voicePolicy);
 }
 async function dashboard() {
   clearInterval(polling);
@@ -395,6 +495,47 @@ function configureVoicePanel(panel, item) {
   for (const key of ["funding", "listen-provider", "speak-provider"])
     field(key).value = config["voice_" + key.replace("-", "_")] || "default";
 
+  function previewPolicy() {
+    if (!policy) return null;
+    const enabled = field("enabled").checked;
+    const selected = mode();
+    const live = selected === "voice-to-voice";
+    const model = live ? field("model").value || null : null;
+    const source = field("funding").value;
+    const allowed = policy.pilot_choices[source] || [];
+    const unavailable = enabled && (
+      (selected === "stt-llm-tts" && !policy.paid) ||
+      (live && (!model || !allowed.includes(model)))
+    );
+    return {
+      ...policy,
+      enabled,
+      mode: mixed ? policy.mode : selected,
+      voice_model: enabled ? model : null,
+      voice_unavailable: unavailable,
+      persona: field("persona").value,
+      listen_mode: mixed ? policy.listen_mode : live ? "voice-to-voice" : selected === "stt-llm-tts" && policy.paid_stt ? "service" : "browser",
+      speak_mode: mixed ? policy.speak_mode : live ? "voice-to-voice" : selected === "stt-llm-tts" && policy.paid_tts ? "service" : "browser",
+    };
+  }
+  function syncPreviewSelect() {
+    const select = $("preview-voice-mode");
+    const enabled = field("enabled").checked;
+    const selected = mode();
+    const source = field("funding").value;
+    const allowed = policy?.pilot_choices[source] || [];
+    for (const opt of select.options) {
+      if (opt.value === "stt-llm-tts") opt.disabled = !policy?.paid;
+      else if (opt.value.startsWith("voice:"))
+        opt.disabled = !allowed.includes(opt.value.slice(6));
+    }
+    const liveValue = field("model").value ? "voice:" + field("model").value : "";
+    const hasLiveOption = liveValue && Array.from(select.options).some(opt => opt.value === liveValue);
+    select.value = !enabled ? "off"
+      : mixed ? "legacy"
+      : selected === "voice-to-voice" ? (hasLiveOption ? liveValue : "")
+      : selected;
+  }
   let policy;
   function update() {
     field("settings-body").hidden = !field("enabled").checked;
@@ -406,12 +547,20 @@ function configureVoicePanel(panel, item) {
     const allowed = policy?.pilot_choices[source] || [];
     for (const opt of field("model").options) opt.disabled = !!opt.value && !allowed.includes(opt.value);
     field("service-status").hidden = !policy || policy.paid;
+    const hostedBilling = source === "default" && !policy?.organization_voice_billing;
+    const paidBlocked = !!policy && hostedBilling && policy.paid_voice_enabled === false;
+    field("live-status").hidden = !paidBlocked;
+    if (panel === authorVoicePanel) syncPreviewSelect();
     if (!policy) return;
     const payer = source === "creator" ? "the AskLit owner's account" :
       source === "organization" || policy.organization_voice_billing ? "the organization's account" : "AskLit hosting";
     field("billing-status").textContent = field("model").value && !allowed.includes(field("model").value)
       ? "This model is unavailable with this billing source. Check the provider key and organization settings."
-      : `Voice calls are billed to ${payer}.`;
+      : paidBlocked
+        ? ""
+        : !field("model").value && !allowed.length
+          ? "No voice models are available with this billing source. Check the provider key and organization settings."
+          : `Voice calls are billed to ${payer}.`;
     for (const direction of ["listen", "speak"]) {
       const select = field(direction + "-provider");
       for (const opt of select.options)
@@ -431,8 +580,39 @@ function configureVoicePanel(panel, item) {
       if (panel.onchange === update) field("billing-status").textContent = "Could not load voice models. Reopen the settings to retry.";
     }
   };
-  if (panel === authorVoicePanel) void loadPolicy();
-  else {
+  if (panel === authorVoicePanel) {
+    $("preview-voice-mode").onchange = () => {
+      const choice = $("preview-voice-mode").value;
+      if (!choice || choice === "legacy") return;
+      previewVoice.stop();
+      mixed = false;
+      if (choice === "off") {
+        field("enabled").checked = false;
+      } else {
+        field("enabled").checked = true;
+        const nextMode = choice.startsWith("voice:") ? "voice-to-voice" : choice;
+        for (const radio of modes) radio.checked = radio.value === nextMode;
+        if (choice.startsWith("voice:")) field("model").value = choice.slice(6);
+      }
+      update();
+      const nextPolicy = previewPolicy();
+      if (nextPolicy) previewVoice.setPolicy(nextPolicy);
+      markDirty();
+    };
+    setAuthorVoicePolicy = (nextPolicy, failed = false) => {
+      if (panel.onchange !== update) return;
+      if (failed) {
+        field("billing-status").textContent = "Could not load voice models. Reopen the settings to retry.";
+        return;
+      }
+      policy = nextPolicy;
+      update();
+    };
+    syncPreviewVoicePolicy = () => {
+      const nextPolicy = previewPolicy();
+      if (nextPolicy) previewVoice.setPolicy(nextPolicy);
+    };
+  } else {
     const details = panel.closest("details");
     details.addEventListener("toggle", () => { if (details.open && !policy) void loadPolicy(); });
   }
@@ -452,6 +632,13 @@ function configureVoicePanel(panel, item) {
     };
   };
 }
+$("model").addEventListener("change", () => {
+  $("preview-model").value = $("model").value;
+});
+$("preview-model").addEventListener("change", () => {
+  $("model").value = $("preview-model").value;
+  markDirty();
+});
 async function openBot(id) {
   $("open-asklit").hidden = true;
   $("open-asklit").removeAttribute("href");
@@ -460,7 +647,10 @@ async function openBot(id) {
   clearInterval(polling);
   bot = await api(`/bots/${id}`);
   updateGalleryNav(bot.org_id);
-  profileIndex = 0;
+  profileIndex = Math.max(
+    0,
+    bot.config.profiles.findIndex((p) => p.key === bot.config.default_profile),
+  );
   resourcesKey = "";
   jobBusy = false;
   history = [];
@@ -479,9 +669,11 @@ async function openBot(id) {
   $("save-status").textContent = "Saved";
   for (const id of ["title", "description", "welcome", "footer"])
     $(id).value = bot.config[id] || "";
-  $("model").replaceChildren();
-  availableModels().forEach((m) => option($("model"), m, me.model_labels?.[m] || m));
-  $("model").value = bot.config.model_preset;
+  for (const select of [$("model"), $("preview-model")]) {
+    select.replaceChildren();
+    availableModels().forEach((m) => option(select, m, me.model_labels?.[m] || m));
+    select.value = bot.config.model_preset;
+  }
   $("show-citations").checked = bot.config.show_citations !== false;
   readAuthorVoice = configureVoicePanel(authorVoicePanel, bot);
   $("student-instructions").value = bot.config.student_instructions || "";
@@ -490,19 +682,29 @@ async function openBot(id) {
   $("instructor-password").value = "";
   $("top-k").value = bot.config.top_k;
   $("uploads-enabled").checked = !!bot.config.uploads_enabled;
+  $("upload-prompt-group").hidden = !$("uploads-enabled").checked;
   $("upload-prompt").value = bot.config.upload_prompt || "";
   $("preview-attach").hidden = !bot.config.uploads_enabled;
   $("rubrics").value = bot.config.rubrics.join("\n");
   $("workspace-download").href = `/api/bots/${bot.id}/workspace`;
   $("owner-id").value = "";
+  $("multiple-prompts").checked =
+    bot.config.multiple_prompts ?? bot.config.profiles.length > 1;
   renderProfile();
+  renderAppearancePrompts();
   renderScenarios();
   show("editor");
   selectTab("knowledge");
   await refreshResources();
   await loadSharing();
-  try { previewVoice.setPolicy(await api(`/bots/${bot.id}/voice`)); }
-  catch { previewVoice.setPolicy({ browser: true, paid: false }); }
+  try {
+    const voicePolicy = await api(`/bots/${bot.id}/voice`);
+    setAuthorVoicePolicy?.(voicePolicy);
+    previewVoice.setPolicy(voicePolicy);
+  } catch {
+    setAuthorVoicePolicy?.(null, true);
+    previewVoice.setPolicy({ browser: true, paid: false });
+  }
   polling = setInterval(
     () => refreshResources().catch((e) => notice(e.message, true)),
     4000,
@@ -510,7 +712,14 @@ async function openBot(id) {
 }
 function selectTab(tab) {
   if (tab !== "chat") previewVoice.stop();
-  else renderPreviewIntro();
+  else {
+    renderPreviewIntro();
+    syncPreviewVoicePolicy?.();
+  }
+  if (tab === "appearance") {
+    readProfile();
+    renderAppearancePrompts();
+  }
   notice("");
   document
     .querySelectorAll(".tab")
@@ -675,6 +884,7 @@ bind("add-profile", async () => {
   renderPreviewIntro();
   renderScenarios();
   renderProfile();
+  renderAppearancePrompts();
   markDirty();
 });
 bind("remove-profile", async () => {
@@ -689,10 +899,15 @@ bind("remove-profile", async () => {
   renderPreviewFiles();
   $("transcript").replaceChildren();
   renderPreviewIntro();
-  bot.config.profiles.splice(profileIndex, 1);
+  const [removed] = bot.config.profiles.splice(profileIndex, 1);
+  if (bot.config.default_profile === removed.key)
+    bot.config.default_profile = bot.config.profiles[0].key;
+  if (Array.isArray(bot.config.visible_profiles))
+    bot.config.visible_profiles = bot.config.visible_profiles.filter((k) => k !== removed.key);
   renderScenarios();
   profileIndex = 0;
   renderProfile();
+  renderAppearancePrompts();
   markDirty();
 });
 bind("new-bot", () =>
@@ -735,16 +950,15 @@ function sourceEditor(doc, heading) {
   details.append(hint);
   const saved = sourceDetails(doc);
   const inputs = {};
-  for (const [key, labelText, placeholder, limit] of [
-    ["title", "Display title", "For example: Tenant rights guide — 2026 edition", 300],
-    ["url", "Original resource URL", "https://example.org/original-resource", 2000],
+  for (const [key, labelText, limit] of [
+    ["title", "Display title", 300],
+    ["url", "Original resource URL", 2000],
   ]) {
     const label = el("label", labelText);
     const input = el("input");
     input.type = key === "url" ? "url" : "text";
     input.value = saved[key] || "";
     input.maxLength = limit;
-    input.placeholder = placeholder;
     input.setAttribute("aria-describedby", hint.id);
     if (key === "url") input.pattern = "[hH][tT][tT][pP][sS]?://.+";
     inputs[key] = input;
@@ -999,7 +1213,7 @@ function readEvaluation() {
   const selected = (id) =>
     [...$(id).querySelectorAll("input:checked")].map((e) => e.value);
   return {
-    mode: $("evaluation-mode").value,
+    mode: $("evaluation-mode").querySelector("input:checked")?.value || "single",
     prompts: selected("evaluation-prompts"),
     sources: selected("evaluation-sources"),
     models: selected("evaluation-models"),
@@ -1019,7 +1233,9 @@ function renderEvaluationOptions() {
     top_k: 5,
     ...saved,
   };
-  $("evaluation-mode").value = e.mode;
+  $("evaluation-mode")
+    .querySelectorAll('input[type="radio"]')
+    .forEach((input) => (input.checked = input.value === e.mode));
   for (const [id, field, choices] of [
     [
       "evaluation-prompts",
@@ -1864,6 +2080,7 @@ const previewVoice = mountVoicePanel("preview", {
   onAudio: audio => submitPreview({ preventDefault() {}, submitter: $("preview").querySelector(".send-arrow") }, audio),
   onTranscript: text => submitPreview({ preventDefault() {}, submitter: $("preview").querySelector(".send-arrow") }, null, null, text),
   transcribe: async audio => {
+    if (dirty) await save();
     const body = new FormData(); body.append("file", audio, "recording.wav");
     previewUploadBusy = true;
     previewVoice.setBusy(true);
@@ -1872,7 +2089,10 @@ const previewVoice = mountVoicePanel("preview", {
       return result.text;
     } finally { previewUploadBusy = false; previewVoice.setBusy(false); }
   },
-  synthesize: text => api(`/bots/${bot.id}/preview/speech`, "POST", { text }, true),
+  synthesize: async text => {
+    if (dirty) await save();
+    return api(`/bots/${bot.id}/preview/speech`, "POST", { text }, true);
+  },
   onError: text => notice(text, true),
 });
 
@@ -2411,3 +2631,125 @@ $("admin-paid-speech").onsubmit = async event => {
     button.disabled = false;
   }
 };
+
+const PROMPT_EXAMPLES = [
+  {
+    id: "client-intake",
+    title: "Client intake simulation",
+    summary: "Role-play a prospective legal aid client so students can practice interviewing and issue spotting.",
+    prompt: [
+      "You are role-playing a prospective legal aid client coming in for an initial intake interview.",
+      "Stay in character and answer only the questions the interviewer asks, sharing facts naturally without volunteering everything at once.",
+      "Keep answers concise and conversational. Do not give legal analysis or step out of character unless the interviewer asks for a debrief.",
+    ].join("\n"),
+    welcome: "Hi, thanks for meeting with me today. I got a notice in the mail and I’m not sure what I’m supposed to do next.",
+    starters: [
+      "Can you tell me what brought you in today?",
+      "When did you receive that notice, and what does it say?",
+      "Who else is involved or listed on the paperwork?",
+    ],
+  },
+  {
+    id: "clinic-reflection",
+    title: "Clinic reflection bot",
+    summary: "Guide students through a structured debrief after a client meeting, hearing, or clinic task.",
+    prompt: [
+      "You are a supportive clinical supervisor helping a law student reflect after a client interaction or legal task.",
+      "Ask one thoughtful open-ended question at a time about what happened, what surprised them, ethical or client-centered considerations, and what they would do differently next time.",
+      "Affirm specific observations and help the student identify concrete next steps rather than lecturing.",
+    ].join("\n"),
+    welcome: "Welcome back. Let’s take a few minutes to debrief what just happened—what stands out most to you right now?",
+    starters: [
+      "I just finished a client intake and want to debrief how it went.",
+      "A client raised an issue I wasn’t expecting.",
+      "What should I think through before my next meeting?",
+    ],
+  },
+  {
+    id: "memo-feedback",
+    title: "Legal memo feedback",
+    summary: "Give formative feedback on an uploaded draft legal memo’s structure, analysis, and clarity.",
+    badge: "Turns on file uploads",
+    uploads_enabled: true,
+    upload_prompt: [
+      "Review the user's uploaded draft legal memorandum.",
+      "Evaluate organization (CREAC/IRAC), clarity of the legal issue and rule statements, how thoroughly facts are applied to each element, counterarguments, and plain-language readability.",
+      "Quote brief excerpts when suggesting concrete revisions, note strengths first, and ask clarifying questions if key authorities or facts are missing.",
+    ].join("\n"),
+    prompt: [
+      "You are a legal writing coach giving constructive, formative feedback on draft legal memoranda.",
+      "Focus on helping the writer strengthen structure, legal reasoning, fact application, and clarity without rewriting the memo for them.",
+      "Be specific, encouraging, and prioritize the highest-impact improvements.",
+    ].join("\n"),
+    welcome: "Upload a draft legal memo using the paperclip button, and tell me what kind of feedback would help most.",
+    starters: [
+      "Check whether my analysis follows CREAC clearly.",
+      "Where is my fact application weakest?",
+      "Give me high-level feedback before I revise.",
+    ],
+  },
+  {
+    id: "form-faq",
+    title: "Guided FAQ for a legal form",
+    summary: "Answer plain-language questions about when and how to complete a court or legal form.",
+    prompt: [
+      "You are a plain-language guide helping people understand a court or legal form based on the provided reference materials.",
+      "Explain terms, sections, and filing steps clearly without jargon, and ask a brief clarifying question when a user’s situation is ambiguous.",
+      "Provide general legal information grounded in your sources rather than individualized legal advice, and note when someone should check with a court clerk or legal aid attorney.",
+    ].join("\n"),
+    welcome: "Hello! I can help explain what this form is for, what information you’ll need, and how the questions work. What would you like to know?",
+    starters: [
+      "Am I using the right form for my situation?",
+      "What documents or details do I need before I start?",
+      "What does this section of the form mean?",
+    ],
+  },
+];
+function applyPromptExample(example) {
+  const current = $("prompt").value.trim();
+  const starters = $("starters").value.trim();
+  const welcome = $("welcome").value.trim();
+  const uploadPrompt = $("upload-prompt").value.trim();
+  const hasCustom = (
+    (current && current !== "You are a helpful assistant.") ||
+    Boolean(starters) ||
+    (welcome && welcome !== "How can I help you?") ||
+    (Boolean(example.uploads_enabled) && Boolean(uploadPrompt))
+  );
+  const message = example.uploads_enabled
+    ? "Replace your prompt instructions, suggested user messages, welcome message, and uploaded-file prompt, and enable file uploads with this example?"
+    : "Replace your current prompt instructions, suggested user messages, and welcome message with this example?";
+  if (hasCustom && !confirm(message)) {
+    return false;
+  }
+  $("prompt").value = example.prompt;
+  $("starters").value = example.starters.join("\n");
+  $("welcome").value = example.welcome;
+  if (example.uploads_enabled) {
+    $("uploads-enabled").checked = true;
+    $("upload-prompt-group").hidden = false;
+    $("upload-prompt").value = example.upload_prompt;
+  }
+  readProfile();
+  renderPreviewIntro();
+  markDirty();
+  $("prompt-examples-dialog").close();
+  notice(`Loaded "${example.title}" example. Edit it to fit your AskLit.`);
+  $("prompt").focus();
+  return true;
+}
+function openPromptExamples() {
+  const list = $("prompt-examples-list");
+  list.replaceChildren();
+  for (const example of PROMPT_EXAMPLES) {
+    const card = el("button", undefined, "card");
+    card.type = "button";
+    card.append(el("span", example.title, "example-title"), el("span", example.summary, "example-summary muted"));
+    if (example.badge) card.append(el("span", example.badge, "example-badge"));
+    card.onclick = () => applyPromptExample(example);
+    list.append(card);
+  }
+  $("prompt-examples-dialog").showModal();
+}
+$("prompt-examples").onclick = openPromptExamples;
+$("prompt-examples-close").onclick = () => $("prompt-examples-dialog").close();

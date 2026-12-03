@@ -1,7 +1,7 @@
 import json
 import pytest
 from asklit.hosted import voice_pilots as pilots
-from test_voice_pilots import save, conversation, microphone_turn
+from test_voice_pilots import enable_paid_voice, save, conversation, microphone_turn
 
 from test_api import new_bot, publish
 
@@ -77,6 +77,7 @@ def test_live_failure_has_correlated_reference_without_credentials(hosted, caplo
 def test_gemini_rejections_are_safe_and_release_turn(hosted, monkeypatch, caplog, preview, phase, status, code, category):
     settings, store, _, client, user, _ = hosted
     settings.gemini_api_key = 'private-api-key'
+    enable_paid_voice(store)
     bot = save(hosted, new_bot(hosted), voice_model=pilots.GEMINI)
     publish(hosted, bot)
     path, headers = conversation(hosted, bot)

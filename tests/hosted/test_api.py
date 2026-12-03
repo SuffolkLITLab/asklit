@@ -526,3 +526,253 @@ def test_conversation_can_be_deleted_after_unpublishing(hosted):
         headers={"Authorization": "Bearer " + conversation["token"]},
     )
     assert result.status_code == 200
+
+
+def test_new_bot_uses_configured_default_model_preset(hosted):
+    hosted[0].models.update(
+        {
+            "first": {"model": "first-model"},
+            "preferred": {"model": "preferred-model", "default": True},
+        }
+    )
+    bot = new_bot(hosted)
+    assert bot["config"]["model_preset"] == "preferred"
+
+
+def test_studio_editor_tab_order_and_section_layout(hosted):
+    from html.parser import HTMLParser
+
+    class StudioParser(HTMLParser):
+        def __init__(self):
+            super().__init__()
+            self.stack = []
+            self.nav_tabs = []
+            self.in_tab_nav = False
+            self.current_tab_button = None
+            self.tab_ids = {}
+            self.voice_fieldset_ids = set()
+            self.preview_voice_panel_ids = set()
+            self.preview_form_ids = set()
+            self.all_ids = []
+
+        VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"}
+
+        def handle_starttag(self, tag, attrs):
+            attr = dict(attrs)
+            elem_id = attr.get("id")
+            if elem_id:
+                self.all_ids.append(elem_id)
+            if tag not in self.VOID:
+                self.stack.append((tag, attr))
+            if tag == "nav" and "tabs" in attr.get("class", "").split():
+                self.in_tab_nav = True
+            elif self.in_tab_nav and tag == "button" and "data-tab" in attr:
+                self.current_tab_button = []
+            if elem_id:
+                for parent_tag, parent_attr in self.stack:
+                    pid = parent_attr.get("id", "")
+                    if pid.startswith("tab-"):
+                        self.tab_ids.setdefault(pid, []).append(elem_id)
+                    if parent_tag == "fieldset" and "voice-settings" in parent_attr.get("class", "").split():
+                        self.voice_fieldset_ids.add(elem_id)
+                    if pid == "preview-voice-panel":
+                        self.preview_voice_panel_ids.add(elem_id)
+                    if pid == "preview":
+                        self.preview_form_ids.add(elem_id)
+
+        def handle_data(self, data):
+            if self.current_tab_button is not None:
+                self.current_tab_button.append(data)
+
+        def handle_endtag(self, tag):
+            if self.current_tab_button is not None and tag == "button":
+                self.nav_tabs.append("".join(self.current_tab_button).strip())
+                self.current_tab_button = None
+            elif self.in_tab_nav and tag == "nav":
+                self.in_tab_nav = False
+            if self.stack:
+                self.stack.pop()
+
+    response = hosted[3].get("/")
+    assert response.status_code == 200
+    parser = StudioParser()
+    parser.feed(response.text)
+
+    assert len(parser.all_ids) == len(set(parser.all_ids))
+    assert parser.nav_tabs == [
+        "Knowledge bases",
+        "Instructions (prompts)",
+        "Appearance",
+        "Preview",
+        "Evaluate",
+        "Settings",
+    ]
+    prompt_ids = parser.tab_ids["tab-prompt"]
+    for required in ("prompt", "prompt-examples", "starters", "uploads-enabled", "upload-prompt"):
+        assert required in prompt_ids
+    assert "prompt-examples-dialog" in parser.all_ids
+    assert "student-instructions" not in prompt_ids
+    assert "welcome" not in prompt_ids
+
+    appearance_ids = parser.tab_ids["tab-appearance"]
+    for required in (
+        "title",
+        "description",
+        "default-profile",
+        "multiple-prompts",
+        "visible-profiles",
+        "student-instructions",
+        "welcome",
+        "show-citations",
+        "footer",
+        "instructor-notes",
+        "instructor-shared",
+        "instructor-password",
+    ):
+        assert required in appearance_ids
+
+    export_ids = parser.tab_ids["tab-export"]
+    assert export_ids.index("model") < export_ids.index("sharing-mode")
+    assert export_ids.index("voice-model") < export_ids.index("sharing-mode")
+    assert export_ids.index("voice-model") < export_ids.index("voice-funding")
+    assert "clear-voice-cache" in export_ids
+    assert "clear-voice-cache" in parser.voice_fieldset_ids
+    assert "More settings" not in response.text
+    assert "Advanced knowledgebase settings" in response.text
+
+    chat_ids = parser.tab_ids["tab-chat"]
+    assert "preview-model" in chat_ids
+    assert "preview-voice-mode" in chat_ids
+    assert chat_ids.index("preview-voice-panel") < chat_ids.index("preview-model")
+    assert chat_ids.index("preview-voice-panel") < chat_ids.index("preview-voice-mode")
+    assert "preview-model" not in parser.preview_voice_panel_ids
+    assert "preview-voice-mode" not in parser.preview_voice_panel_ids
+    assert "preview-voice-toggle" in parser.preview_form_ids
+    assert "preview-voice-toggle" not in parser.preview_voice_panel_ids
+    assert "Speak naturally" not in response.text
+    assert "Speech may be processed" not in response.text
+
+    from pathlib import Path
+    public_html = Path("asklit/hosted/templates/public_chat.html").read_text()
+    assert "Speak naturally" not in public_html
+    assert "Speech may be processed" not in public_html
+    assert '<div class="composer-actions"><button id="chat-voice-toggle"' in public_html
+    assert 'id="chat-submit"' in public_html.split('<div class="composer-actions">', 1)[1].split("</div>", 1)[0]
+
+
+def test_default_prompt_and_visible_prompt_selection(hosted):
+    from asklit.hosted.runtime import public_profiles
+
+    bot = new_bot(hosted)
+    c = hosted[3]
+    profiles = [
+        {
+            "key": "old",
+            "label": "Abandoned prompt",
+            "knowledgebase": "default",
+            "prompt": "OLD_SYSTEM_PROMPT",
+            "conversation_starters": [],
+            "connected_files": [],
+        },
+        {
+            "key": "live",
+            "label": "Live prompt",
+            "knowledgebase": "default",
+            "prompt": "LIVE_SYSTEM_PROMPT",
+            "conversation_starters": [],
+            "connected_files": [],
+        },
+        {
+            "key": "extra",
+            "label": "Extra option",
+            "knowledgebase": "default",
+            "prompt": "EXTRA_SYSTEM_PROMPT",
+            "conversation_starters": [],
+            "connected_files": [],
+        },
+    ]
+
+    # Invalid default_profile or visible_profiles are rejected.
+    bad_default = {**bot["config"], "profiles": profiles, "default_profile": "missing"}
+    assert c.put(f"/api/bots/{bot['id']}", json={"version": bot["version"], "config": bad_default}).status_code == 422
+    bad_visible = {**bot["config"], "profiles": profiles, "visible_profiles": ["missing"]}
+    assert c.put(f"/api/bots/{bot['id']}", json={"version": bot["version"], "config": bad_visible}).status_code == 422
+
+    # 1. Single default prompt: only "live" is exposed publicly; "old" stays previewable.
+    config = {
+        **bot["config"],
+        "profiles": profiles,
+        "default_profile": "live",
+        "multiple_prompts": False,
+        "visible_profiles": ["extra", "live"],
+    }
+    saved = c.put(f"/api/bots/{bot['id']}", json={"version": bot["version"], "config": config})
+    assert saved.status_code == 200, saved.text
+    bot = saved.json()
+    publish(hosted, bot)
+
+    meta = c.get(f"/api/public/bots/{bot['id']}").json()
+    assert [p["key"] for p in meta["profiles"]] == ["live"]
+
+    default_conv = c.post(f"/api/public/bots/{bot['id']}/conversations", json={})
+    assert default_conv.status_code == 200, default_conv.text
+    conv_data = default_conv.json()
+    reply = c.post(
+        f"/api/public/conversations/{conv_data['id']}/messages",
+        json={"message": "Hi", "request_id": "one"},
+        headers={"Authorization": "Bearer " + conv_data["token"]},
+    )
+    assert reply.status_code == 200
+    assert "LIVE_SYSTEM_PROMPT" in hosted[5][-1][0]["content"]
+
+    assert c.post(f"/api/public/bots/{bot['id']}/conversations", json={"profile": "old"}).status_code == 404
+    assert c.post(f"/api/public/bots/{bot['id']}/conversations", json={"profile": "extra"}).status_code == 404
+    assert c.post(f"/api/bots/{bot['id']}/preview", json={"message": "Hi", "profile": "old"}).status_code == 200
+
+    # 2. Multiple prompts enabled: default prompt comes first, hidden prompt stays 404.
+    bot["config"]["multiple_prompts"] = True
+    saved = c.put(f"/api/bots/{bot['id']}", json={"version": bot["version"], "config": bot["config"]})
+    assert saved.status_code == 200, saved.text
+    bot = saved.json()
+    publish(hosted, bot)
+
+    meta = c.get(f"/api/public/bots/{bot['id']}").json()
+    assert [p["key"] for p in meta["profiles"]] == ["live", "extra"]
+    assert c.post(f"/api/public/bots/{bot['id']}/conversations", json={"profile": "live"}).status_code == 200
+    assert c.post(f"/api/public/bots/{bot['id']}/conversations", json={"profile": "extra"}).status_code == 200
+    assert c.post(f"/api/public/bots/{bot['id']}/conversations", json={"profile": "old"}).status_code == 404
+
+    # 3. YAML export + import preserves all prompts and visibility settings.
+    exported = c.get(f"/api/bots/{bot['id']}/workspace")
+    assert exported.status_code == 200
+    other = new_bot(hosted)
+    imported = c.post(
+        f"/api/bots/{other['id']}/workspace",
+        json={"version": other["version"], "yaml": exported.text},
+    )
+    assert imported.status_code == 200, imported.text
+    restored = imported.json()["bot"]["config"]
+    assert [p["key"] for p in restored["profiles"]] == ["old", "live", "extra"]
+    assert restored["default_profile"] == "live"
+    assert restored["multiple_prompts"] is True
+    assert restored["visible_profiles"] == ["extra", "live"]
+
+    # 4. Legacy revisions saved before multiple_prompts existed keep exposing all profiles.
+    legacy = {"profiles": profiles[:2]}
+    assert [p["key"] for p in public_profiles(legacy)] == ["old", "live"]
+
+    # 5. Exporting/importing a legacy multi-prompt config or YAML without multiple_prompts preserves all prompts.
+    from asklit.hosted.portability import read_workspace, workspace_yaml
+    no_flag_config = {
+        k: v
+        for k, v in bot["config"].items()
+        if k not in ("multiple_prompts", "visible_profiles", "default_profile")
+    }
+    no_flag_config["profiles"] = profiles[:2]
+    exported_legacy = workspace_yaml(no_flag_config, hosted[0], [])
+    assert "multiple_prompts: true" in exported_legacy.lower()
+    stripped_yaml = "\n".join(
+        line for line in exported_legacy.splitlines() if "multiple_prompts" not in line
+    )
+    imported_legacy, _ = read_workspace(stripped_yaml, hosted[0])
+    assert imported_legacy["multiple_prompts"] is True

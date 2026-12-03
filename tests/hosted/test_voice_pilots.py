@@ -24,6 +24,11 @@ def save(hosted, bot, **changes):
     return result.json()
 
 
+def enable_paid_voice(store, org_id="school"):
+    with store.transaction() as db:
+        db.get(Organization, org_id).paid_voice_enabled = True
+
+
 def conversation(hosted, bot):
     public = "/api/public/bots/" + bot["id"]
     conv = hosted[3].post(public + "/conversations", json={}).json()
@@ -126,6 +131,7 @@ def test_personal_voice_requires_owner_consent_after_transfer(hosted):
 def test_disabled_during_inference_preserves_conversation(hosted, monkeypatch):
     settings, store = hosted[:2]
     settings.openai_realtime_key = "fake"
+    enable_paid_voice(store)
     bot = save(hosted, new_bot(hosted), voice_model=pilots.OPENAI)
     publish(hosted, bot)
     async def revoke(*args, **kwargs):
@@ -355,6 +361,7 @@ def test_direct_microphone_turn_routes_and_keeps_only_transcript(hosted, monkeyp
 
     settings, store, _, client, user, _ = hosted
     settings.gemini_api_key = "test"
+    enable_paid_voice(store)
     bot = save(hosted, new_bot(hosted), voice_mode="voice-to-voice", voice_model=pilots.GEMINI)
     publish(hosted, bot)
     path, headers = conversation(hosted, bot)
@@ -390,6 +397,7 @@ def test_public_voice_stream_checks_access_before_audio_and_replays_transcript(h
     from asklit.hosted.models import Document
     settings, store, _, client, _, _ = hosted
     settings.gemini_api_key = settings.openai_realtime_key = "test"
+    enable_paid_voice(store)
     bot = save(hosted, new_bot(hosted), voice_model=pilot, top_k=1)
     with store.transaction() as db:
         db.add(Document(bot_id=bot["id"], filename="Intake.txt", knowledgebase="default", status="ready",
@@ -491,6 +499,7 @@ def test_live_microphone_streams_before_end_and_releases_turn_on_stop(hosted, mo
 
     settings, store, _, client, _, _ = hosted
     settings.gemini_api_key = settings.openai_realtime_key = "test"
+    enable_paid_voice(store)
     bot = save(hosted, new_bot(hosted), voice_model=pilot)
     publish(hosted, bot)
     path, headers = conversation(hosted, bot)
@@ -547,6 +556,7 @@ def test_live_microphone_rejects_unauthorized_and_changed_voice(hosted):
     from starlette.websockets import WebSocketDisconnect
     settings, store, _, client, _, _ = hosted
     settings.gemini_api_key = "test"
+    enable_paid_voice(store)
     bot = save(hosted, new_bot(hosted), voice_model=pilots.GEMINI)
     publish(hosted, bot)
     path, headers = conversation(hosted, bot)
@@ -565,6 +575,7 @@ def test_live_microphone_rejects_unauthorized_and_changed_voice(hosted):
 @pytest.mark.parametrize("dollar_budget", [False, True])
 def test_live_quota_handoff_leaves_conversation_available_for_text(hosted, dollar_budget):
     settings, store, _, client, _, _ = hosted
+    enable_paid_voice(store)
     bot = save(hosted, new_bot(hosted), voice_model=pilots.NOVA)
     publish(hosted, bot)
     path, headers = conversation(hosted, bot)
@@ -783,3 +794,58 @@ def test_openai_native_capability_requires_its_own_flag(hosted, enabled):
     settings.openai_native_turn_detection = enabled
     org = SimpleNamespace(paid_voice_enabled=False, organization_voice_billing=False, disabled_voice_pilots=[])
     assert (voice_policy(org, settings, instructor_voice({'voice_model': pilots.OPENAI})).get('turn_detection') == 'provider') is enabled
+
+
+def test_hosted_voice_pilots_require_paid_voice_while_byo_keys_work(hosted, monkeypatch):
+    settings, store, _, client, user, _ = hosted
+    settings.gemini_api_key = "hosted-gemini"
+    user("owner").put("/api/voice-keys/school/google", json={"api_key": "org-gemini"})
+    user("alice").put("/api/voice-keys/me/google", json={"api_key": "user-gemini"})
+
+    async def provider(settings, model, messages, persona, key, recording):
+        return {"voice_audio": "synthetic", "answer": "Spoken reply"}
+
+    monkeypatch.setattr(pilots, "gemini_turn", provider)
+
+    # With paid_voice_enabled=False, hosted billing is blocked while BYO keys remain available.
+    bot = save(hosted, new_bot(hosted), voice_model=pilots.GEMINI, voice_funding="default")
+    publish(hosted, bot)
+    policy = user("alice").get(f"/api/bots/{bot['id']}/voice").json()
+    assert policy["paid_voice_enabled"] is False
+    assert policy["pilot_choices"]["default"] == []
+    assert pilots.GEMINI in policy["pilot_choices"]["organization"]
+    assert pilots.GEMINI in policy["pilot_choices"]["creator"]
+    assert policy["voice_unavailable"] is True
+    assert user("alice").post(f"/api/bots/{bot['id']}/preview", json=microphone_turn()).status_code == 403
+    path, headers = conversation(hosted, bot)
+    assert client.post(path + "/messages", headers=headers, json={**microphone_turn(), "request_id": "denied"}).status_code == 403
+
+    for source in ("organization", "creator"):
+        byo = save(hosted, bot, voice_model=pilots.GEMINI, voice_funding=source)
+        bot = byo
+        assert user("alice").post(f"/api/bots/{bot['id']}/preview", json=microphone_turn()).status_code == 200
+
+    # Enabling paid_voice_enabled unlocks hosted Voice-to-voice models.
+    enable_paid_voice(store)
+    hosted_bot = save(hosted, bot, voice_model=pilots.GEMINI, voice_funding="default")
+    publish(hosted, hosted_bot)
+    policy = user("alice").get(f"/api/bots/{hosted_bot['id']}/voice").json()
+    assert policy["paid_voice_enabled"] is True
+    assert pilots.GEMINI in policy["pilot_choices"]["default"]
+    assert not policy.get("voice_unavailable")
+    assert user("alice").post(f"/api/bots/{hosted_bot['id']}/preview", json=microphone_turn()).status_code == 200
+
+
+def test_operator_can_enable_paid_voice_when_only_live_voice_key_configured(hosted):
+    from test_approval_requests import operator
+    settings, _, _, _, user, _ = hosted
+    settings.speech_stt_provider = settings.speech_tts_provider = "compatible"
+    settings.speech_api_key = ""
+    settings.gemini_api_key = "hosted-gemini"
+    op = operator(hosted)
+    path = "/api/operator/organizations/school/speech"
+    assert op.get(path).json()["speech_configured"] is True
+    updated = op.put(path, json={"paid_voice_enabled": True, "paid_voice_daily_calls": 100})
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["paid_voice_enabled"] is True
+    assert user("owner").get("/api/organizations/school/sharing").json()["speech_configured"] is True

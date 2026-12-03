@@ -57,7 +57,15 @@ def workspace_yaml(config, settings, docs):
     source = scaffold_config(config, settings, docs)
     source["hosted_source_details"] = config.get("source_details", [])
     source["hosted_evaluation"] = config.get("evaluation", {})
-    source["hosted_presentation"] = {"show_citations": config.get("show_citations", True), "student_instructions": config.get("student_instructions", "")}
+    source["hosted_presentation"] = {
+        "show_citations": config.get("show_citations", True),
+        "student_instructions": config.get("student_instructions", ""),
+        "default_profile": config.get("default_profile", ""),
+        "multiple_prompts": config.get(
+            "multiple_prompts", len(config.get("profiles") or []) > 1
+        ),
+        "visible_profiles": config.get("visible_profiles", []),
+    }
     return export_workspace_yaml(
         source,
         scaffold_scenarios(config["scenarios"]),
@@ -73,14 +81,18 @@ def read_workspace(value, settings):
     presentation = source.get("hosted_presentation") or {}
     if not isinstance(presentation, dict):
         raise ValueError("Presentation settings must be a mapping.")
+    default_multiple = len(source["prompt_profiles"]) > 1
     config = BotConfig(
         source_details=source.get("hosted_source_details", []),
         show_citations=presentation.get("show_citations", True),
         student_instructions=presentation.get("student_instructions", ""),
         title=source.get("app", {}).get("title", "Imported AskLit"),
         welcome=source.get("app", {}).get("welcome_message", "How can I help you?"),
-        model_preset=next(iter(settings.models)),
+        model_preset=settings.default_model_preset,
         profiles=source["prompt_profiles"],
+        default_profile=presentation.get("default_profile", ""),
+        multiple_prompts=bool(presentation.get("multiple_prompts", default_multiple)),
+        visible_profiles=list(presentation.get("visible_profiles", [])),
         scenarios=[scenario_from_scaffold(s) for s in imported["evaluation_scenarios"]],
         rubrics=imported["evaluation_rubrics"],
         evaluation=source.get("hosted_evaluation", {}),

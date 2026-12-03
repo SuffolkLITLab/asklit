@@ -56,7 +56,7 @@ def main():
         )
         page.get_by_role("button", name="Upload").click()
         expect(page.locator("#documents")).to_contain_text("Ready", timeout=180000)
-        page.get_by_role("button", name="Instructions").click()
+        page.get_by_role("button", name="Instructions (prompts)", exact=True).click()
         page.locator("#prompt").fill(
             "Answer only from the provided synthetic source. When asked the filing color, reply with just the color word, no punctuation."
         )
@@ -96,7 +96,7 @@ def main():
             assert "data/app.sqlite3" in bundle.namelist()
             assert "prompts/default.yml" in bundle.namelist()
         # Change the draft; a new public conversation must still use the publication.
-        page.get_by_role("button", name="Instructions").click()
+        page.get_by_role("button", name="Instructions (prompts)", exact=True).click()
         page.locator("#prompt").fill("Reply orange to every question.")
         page.get_by_role("button", name="Save", exact=True).click()
         expect(page.locator("#save-status")).to_contain_text("Saved")

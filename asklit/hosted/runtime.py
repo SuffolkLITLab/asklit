@@ -39,6 +39,12 @@ def validate_config(value, settings):
     keys = [p["key"] for p in config["profiles"]]
     if len(keys) != len(set(keys)):
         raise HTTPException(422, "Prompt keys must be unique.")
+    config["visible_profiles"] = list(dict.fromkeys(config["visible_profiles"]))
+    key_set = set(keys)
+    if config["default_profile"] and config["default_profile"] not in key_set:
+        raise HTTPException(422, "Select an existing default prompt.")
+    if any(k not in key_set for k in config["visible_profiles"]):
+        raise HTTPException(422, "Visible prompts must match existing prompts.")
     if any(
         len(x) > 2000 for p in config["profiles"] for x in p["conversation_starters"]
     ):
@@ -67,6 +73,23 @@ def profile_for(config, key):
         if profile["key"] == key:
             return profile
     raise HTTPException(404, "Prompt not found.")
+
+
+def public_profiles(config):
+    profiles = config["profiles"]
+    by_key = {p["key"]: p for p in profiles}
+    default = by_key.get(config.get("default_profile") or "") or profiles[0]
+    # Older revisions saved before multiple_prompts existed exposed all profiles.
+    multiple = config.get("multiple_prompts")
+    if multiple is None:
+        multiple = len(profiles) > 1
+    if not multiple:
+        return [default]
+    visible = config.get("visible_profiles") or []
+    if visible:
+        extras = [by_key[k] for k in dict.fromkeys(visible) if k in by_key and k != default["key"]]
+        return [default, *extras]
+    return [default, *[p for p in profiles if p["key"] != default["key"]]]
 
 
 def selected_documents(db, bot_id, document_ids=None):

@@ -9,7 +9,7 @@ from sqlalchemy.exc import IntegrityError
 from .contributors import DEFAULT_ID
 from .schemas import GallerySettings
 from .sharing import set_gallery
-from .speech import speech_configured
+from .voice_pilots import hosted_voice_configured
 from .models import Organization, OrganizationAlias, Membership, User, Invitation
 from .local_accounts import username
 from .security import audit, digest, token
@@ -101,7 +101,7 @@ def admin_organizations_router(settings, store):
         return {
             'paid_voice_enabled': org.paid_voice_enabled,
             'paid_voice_daily_calls': org.paid_voice_daily_calls,
-            'speech_configured': speech_configured(settings),
+            'speech_configured': hosted_voice_configured(settings),
         }
 
     @router.get('/organizations/{org_id}/speech')
@@ -120,7 +120,7 @@ def admin_organizations_router(settings, store):
             org = db.scalar(select(Organization).where(Organization.id == org_id).with_for_update())
             if not org or org.archived:
                 raise HTTPException(404, 'Active organization not found.')
-            if body.paid_voice_enabled and not org.paid_voice_enabled and not speech_configured(settings):
+            if body.paid_voice_enabled and not org.paid_voice_enabled and not hosted_voice_configured(settings):
                 raise HTTPException(422, 'The operator must configure paid speech services first.')
             org.paid_voice_enabled = body.paid_voice_enabled
             org.paid_voice_daily_calls = body.paid_voice_daily_calls

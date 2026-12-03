@@ -67,3 +67,29 @@ def test_native_voice_defaults_and_environment_rollback(monkeypatch, override, e
     assert direct.gemini_native_turn_detection and direct.openai_native_turn_detection
     assert settings.gemini_vad_silence_ms == 800
     assert settings.openai_vad_mode == 'server_vad'
+
+
+def test_bedrock_models_defaults_to_gpt_6_1_terra():
+    import json
+    from pathlib import Path
+
+    models = json.loads(Path("docs/bedrock-models.json").read_text())
+    assert next(iter(models)) == "gpt-6.1-terra"
+    settings = Settings(database_url="sqlite://", secret_key="test", models=models)
+    assert settings.default_model_preset == "gpt-6.1-terra"
+
+
+def test_default_model_preset_prefers_non_hidden_default():
+    models = {
+        "hidden-default": {"model": "m0", "hidden": True, "default": True},
+        "first": {"model": "m1"},
+        "chosen": {"model": "m2", "default": True},
+    }
+    assert Settings(database_url="sqlite://", secret_key="test", models=models).default_model_preset == "chosen"
+    fallback_models = {
+        "hidden": {"model": "m0", "hidden": True},
+        "visible": {"model": "m1"},
+    }
+    assert Settings(database_url="sqlite://", secret_key="test", models=fallback_models).default_model_preset == "visible"
+    all_hidden = {"hidden": {"model": "m0", "hidden": True}}
+    assert Settings(database_url="sqlite://", secret_key="test", models=all_hidden).default_model_preset == "hidden"

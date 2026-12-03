@@ -62,6 +62,7 @@ export default function AskLitChat({
   const lastVoiceAnswer = useRef<{ text: string; id: string; audio?: string }>({ text: '', id: '' });
   const [voiceStage, setVoiceStage] = useState('');
   const [voiceActive, setVoiceActive] = useState(false);
+  const [voicePaused, setVoicePaused] = useState(false);
   const questionInput = useRef<HTMLTextAreaElement>(null);
   const [voiceAnswer, setVoiceAnswer] = useState('');
   const [attachments, setAttachments] = useState<Attachment[]>([]);
@@ -746,8 +747,8 @@ export default function AskLitChat({
                   rows={2}
                   placeholder="Ask a question…"
                   style={{
-                    paddingRight: 64,
-                    paddingBottom: metadata.uploads?.enabled ? 56 : undefined,
+                    paddingRight: 16,
+                    paddingBottom: 56,
                     borderRadius: 16,
                     resize: 'vertical',
                   }}
@@ -806,33 +807,60 @@ export default function AskLitChat({
                   </button>
                 </>
               )}
-              <button
-                className="btn btn-primary rounded-circle position-absolute"
-                style={{
-                  right: 12,
-                  bottom: 12,
-                  width: 40,
-                  height: 40,
-                  padding: 8,
-                }}
-                aria-label="Send"
-                title="Send"
-                disabled={busy || !question.trim()}
+              <div
+                className="position-absolute d-flex align-items-center gap-2"
+                style={{ right: 12, bottom: 12 }}
               >
-                <svg
-                  viewBox="0 0 24 24"
-                  width="22"
-                  height="22"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  aria-hidden="true"
+                {metadata.voice?.enabled !== false && (
+                  <button
+                    type="button"
+                    className="btn btn-outline-secondary rounded-pill d-inline-flex align-items-center"
+                    style={{ height: 40 }}
+                    disabled={busy || voiceActive || metadata.voice?.voice_unavailable}
+                    onClick={() => voice.current?.start()}
+                  >
+                    <svg
+                      width="16"
+                      height="16"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      aria-hidden="true"
+                      className="me-2"
+                    >
+                      <rect x="9" y="2" width="6" height="12" rx="3" />
+                      <path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3m-4 0h8" />
+                    </svg>
+                    {voicePaused ? 'Resume voice' : 'Start voice'}
+                  </button>
+                )}
+                <button
+                  className="btn btn-primary rounded-circle"
+                  style={{
+                    width: 40,
+                    height: 40,
+                    padding: 8,
+                  }}
+                  aria-label="Send"
+                  title="Send"
+                  disabled={busy || !question.trim()}
                 >
-                  <path d="M12 19V5m-6 6 6-6 6 6" />
-                </svg>
-              </button>
+                  <svg
+                    viewBox="0 0 24 24"
+                    width="22"
+                    height="22"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M12 19V5m-6 6 6-6 6 6" />
+                  </svg>
+                </button>
+              </div>
             </div>
             <div className="d-flex gap-2">
               <button
@@ -870,6 +898,7 @@ export default function AskLitChat({
             }, signal)}
             onStage={setVoiceStage}
             onActive={setVoiceActive}
+            onPaused={setVoicePaused}
             onTyping={() => requestAnimationFrame(() => questionInput.current?.focus())}
             onError={setError}
             onLive={turn => send({ preventDefault() {} } as FormEvent, "", undefined, turn)}
@@ -886,7 +915,26 @@ export default function AskLitChat({
               model with your questions and retained with this conversation.
             </p>
           )}
-          <p className="small text-muted mt-3 mb-0">{metadata.footer}</p>
+          <p className="small text-muted mt-3 mb-0">
+            {(() => {
+              const value = metadata.footer || '';
+              const match = value.match(/Made with AskLit/i);
+              if (!match || match.index === undefined) return value;
+              return (
+                <>
+                  {value.slice(0, match.index)}
+                  <a
+                    href="https://assemblyline.suffolklitlab.org/docs/asklits/overview/"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    {match[0]}
+                  </a>
+                  {value.slice(match.index + match[0].length)}
+                </>
+              );
+            })()}
+          </p>
         </>
       )}
     </section>

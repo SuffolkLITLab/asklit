@@ -1,7 +1,10 @@
 /* Small DOM adapter; the voice lifecycle is shared with the static React client. */
 function mountVoicePanel(prefix, options) {
   const node = suffix => document.getElementById(prefix + "-voice-" + suffix);
-  const activityHome = node("activity").parentNode;
+  const toggle = node("toggle");
+  const toggleHome = toggle.parentNode;
+  const toggleNext = toggle.nextSibling;
+  const panelActions = node("type").parentNode;
   let answer = "", answerSources = [], answerId = "", answerAudio = null, busy = false, unavailable = false, active = false, persona = "neutral";
   let policy = {}, browserFallback = false;
   let diagnosticCount = 0, lastDiagnostic = "", lastDiagnosticTime = 0;
@@ -31,6 +34,7 @@ function mountVoicePanel(prefix, options) {
     onError: options.onError,
     onDiagnostic: reportFailure,
     onState: state => {
+      const hadFocus = document.activeElement === toggle;
       active = state.active;
       const form = document.getElementById(prefix === "chat" ? "chat-send" : "preview");
       form.hidden = active;
@@ -45,10 +49,15 @@ function mountVoicePanel(prefix, options) {
         hint();
       }
       node("label").textContent = active ? "End voice" : state.stopReason ? "Resume voice" : "Start voice";
-      node("toggle").disabled = (busy || unavailable) && !active;
+      toggle.disabled = (busy || unavailable) && !active;
+      if (active && toggle.parentNode !== panelActions) {
+        panelActions.prepend(toggle);
+        if (hadFocus) toggle.focus();
+      } else if (!active && toggle.parentNode !== toggleHome) {
+        toggleHome.insertBefore(toggle, toggleNext);
+        if (hadFocus) toggle.focus();
+      }
       const activity = node("activity");
-      if (state.stopReason) node("toggle").after(activity);
-      else if (activity.parentNode !== activityHome) activityHome.prepend(activity);
       activity.dataset.phase = state.stopReason ? "paused" : state.stage.replace("…", "").toLowerCase();
       activity.dataset.reason = state.stopReason || "";
       activity.tabIndex = state.stopReason ? 0 : -1;
@@ -72,8 +81,10 @@ function mountVoicePanel(prefix, options) {
   node("play").onclick = () => void voice.read(answer, config(), answerSources, answerAudio);
   node("finish").onclick = () => voice.finish();
   function hint() {
-    node("hint").textContent = unavailable ? "Voice is currently unavailable. You can type your question." :
-      "Speak naturally. Messages send automatically, replies play aloud, and the microphone listens again after each reply.";
+    const el = node("hint");
+    if (!el) return;
+    el.textContent = unavailable ? "Voice is currently unavailable. You can type your question." : "";
+    el.hidden = !unavailable;
   }
   for (const key of ["lang"]) node(key).onchange = () => { voice.stop(); hint(); };
   const poll = setInterval(async () => {
@@ -88,6 +99,7 @@ function mountVoicePanel(prefix, options) {
     unavailable = !!policy.voice_unavailable;
     if (unavailable || policy.enabled === false) voice.stop();
     persona = policy.persona || "neutral";
+    toggle.hidden = policy.enabled === false;
     document.getElementById(prefix + "-voice-panel").hidden = policy.enabled === false;
     node("toggle").disabled = (busy || unavailable) && !active;
     node("lang").closest("details").hidden = active || live() || policy.listen_mode === "service";

@@ -5,7 +5,7 @@ The hosted service is separate from the legacy Streamlit application. The unused
 longer deployed by CI. The Streamlit source remains available for local use.
 
 - Studio and FastAPI: https://asklit.suffolklitlab.org
-- Static CourtFormsOnline/AskLit frontend: https://asklit-chat.fly.dev/asklit
+- CourtFormsOnline integration: served by CourtFormsOnline, calling Studio directly
 - Fly organization: `suffolk-lit-lab`
 - Supabase project: `asklit-prod` (`ydmubnmfjdiroigycbro`, US East 1)
 - Private object bucket: `asklit-private`
@@ -82,19 +82,16 @@ https://asklit.suffolklitlab.org/auth/google/callback
 https://asklit.suffolklitlab.org/auth/microsoft/callback
 ```
 
-The Next.js frontend lives in the sibling `courtformsonline.org` repository.
-Its `Dockerfile.asklit` builds `output: 'export'` and serves only generated files
-with unprivileged nginx. No frontend runtime secrets or Node server are needed.
+The Next.js integration lives in the sibling `courtformsonline.org` repository.
+CourtFormsOnline serves its chat component through its own static hosting, and
+that component calls `https://asklit.suffolklitlab.org` directly. No separate chat
+VM is required. The duplicate `asklit-chat` Fly app was retired on December 3,
+2026; links to its former `asklit-chat.fly.dev` hostname no longer work.
 
-```sh
-cd ../courtformsonline.org
-fly deploy --config fly.asklit.toml --remote-only --ha=false
-```
-
-The API URL is a public build argument. The backend CORS list allows this Fly
-frontend and the existing CourtFormsOnline HTTPS origins. Stable hosted AskLit
-links remain on the backend; the static integration uses `/asklit?bot=BOT_ID`.
-Creating a new published bot does not require rebuilding the frontend.
+The API URL is a public build argument. The backend CORS list allows the
+CourtFormsOnline HTTPS origins. Stable hosted AskLit links remain on Studio;
+the CourtFormsOnline integration uses `/asklit?bot=BOT_ID`. Creating a new
+published bot does not require rebuilding the frontend.
 
 This deployment creates a fresh hosted database. Local development data and
 credentials are not copied into production. Existing CourtFormsOnline DNS is unaffected.

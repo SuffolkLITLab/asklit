@@ -2267,7 +2267,9 @@ async function manageAccountBots(user, orgId) {
       publish.textContent = item.published_id ? "Unpublish" : "Publish saved draft";
     }
     renderStatus();
-    section.append(heading, status, details, updatePublication, publish, error);
+    const buttons = el("div", undefined, "actions");
+    buttons.append(updatePublication, publish);
+    section.append(heading, status, details, buttons, error);
     list.append(section);
   }
   $("account-bots-dialog").showModal();
@@ -2412,7 +2414,13 @@ async function adminOrganizations() {
   const thead = el("thead");thead.append(head);table.append(thead);
   for (const org of data.organizations) {
     const row = el("tr");row.append(el("td", `${org.name}${org.slug ? " /" + org.slug + "/" : ""}`),el("td", `${org.members}${me.approval_required ? " (" + org.approved_members + " approved)" : ""}`),el("td", String(org.requests)),el("td", `$${org.estimated_cost_usd.toFixed(4)}${org.unknown_cost_requests ? " + unknown costs" : ""}`));
-    const controls = el("td");controls.append(action("Manage organization", () => openAdminSchool(org)));controls.append(action(org.archived ? "Restore" : "Archive", () => orgLifecycle(org, org.archived ? "restore" : "archive")));if(org.archived) controls.append(action("Delete permanently", () => orgLifecycle(org, "delete")));row.append(controls);body.append(row);
+    const controls = el("td");
+    const actions = el("div", undefined, "actions");
+    actions.append(action("Manage organization", () => openAdminSchool(org)), action(org.archived ? "Restore" : "Archive", () => orgLifecycle(org, org.archived ? "restore" : "archive")));
+    if (org.archived) actions.append(action("Delete permanently", () => orgLifecycle(org, "delete")));
+    controls.append(actions);
+    row.append(controls);
+    body.append(row);
   }
   table.append(body);const wrap=el("div",undefined,"usage-table");wrap.append(table);target.append(wrap);
   $("admin-org-prev").disabled=adminOrgPage===1;$("admin-org-next").disabled=!data.has_more;
@@ -2432,7 +2440,8 @@ async function refreshAdminSchool() {
   $("admin-gallery-url").textContent = org.gallery_url;
   $("admin-gallery-url").href = org.gallery_url;
   for (const member of members) {
-    const row = el("p", `${member.name} · ${member.email} · ${member.role}${me.approval_required ? " · " + (member.approved ? "Approved" : "Pending approval") : ""} `);
+    const row = el("div", undefined, "actions");
+    row.append(el("span", `${member.name} · ${member.email} · ${member.role}${me.approval_required ? " · " + (member.approved ? "Approved" : "Pending approval") : ""}`));
     row.append(action("Manage AskLits", () => manageAccountBots(member)));
     row.append(action("Move to organization", async () => {
       const label = el("label", "Destination organization");

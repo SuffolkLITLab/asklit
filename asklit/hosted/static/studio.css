@@ -97,6 +97,18 @@ p {
 .heading {
   justify-content: space-between;
 }
+.actions + .actions,
+.actions + button,
+.actions + .button {
+  margin-top: 0.75rem;
+}
+.sign-in > button,
+.sign-in > .actions {
+  margin-top: 0.75rem;
+}
+details .actions {
+  margin-top: 0.75rem;
+}
 .toolbar {
   margin: 0 0 1.5rem;
 }

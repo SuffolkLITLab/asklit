@@ -143,7 +143,9 @@ def test_disabled_during_inference_preserves_conversation(hosted, monkeypatch):
 
 @pytest.mark.parametrize("extended", [False, True])
 @pytest.mark.parametrize("with_documents", [False, True])
-def test_gemini_wire_model_and_turn_completion(hosted, monkeypatch, extended, with_documents):
+@pytest.mark.parametrize("native_enabled", [False, True])
+def test_gemini_wire_model_and_turn_completion(hosted, monkeypatch, extended, with_documents, native_enabled):
+    hosted[0].gemini_native_turn_detection = native_enabled
     frames = [{"goAway": {"timeLeft": "60s"}}]
     sent = []
     audio = {"modelTurn": {"parts": [{"inlineData": {"mimeType": "audio/pcm;rate=24000", "data": "AAA="}}]},
@@ -177,6 +179,7 @@ def test_gemini_wire_model_and_turn_completion(hosted, monkeypatch, extended, wi
     assert setup["model"] == "models/" + model
     assert setup["generationConfig"].get("thinkingConfig") == ({"thinkingLevel": "HIGH"} if extended else None)
     if recording:
+        assert setup["realtimeInputConfig"]["automaticActivityDetection"]["disabled"] is True
         assert recording.question == "What should I do first?"
         assert played == (["AAA=", "AAA="] if extended else ["AAA="])
         assert "Get a compass" in sent[-1]["clientContent"]["turns"][0]["parts"][0]["text"]
@@ -423,7 +426,9 @@ def test_public_voice_stream_checks_access_before_audio_and_replays_transcript(h
 
 
 @pytest.mark.parametrize("transcript_first", [False, True])
-def test_gpt_transcribes_only_the_microphone_item_while_streaming(hosted, monkeypatch, transcript_first):
+@pytest.mark.parametrize("native_enabled", [False, True])
+def test_gpt_transcribes_only_the_microphone_item_while_streaming(hosted, monkeypatch, transcript_first, native_enabled):
+    hosted[0].openai_native_turn_detection = native_enabled
     requests, played = [], []
     rec = pilots.VoiceRecording(microphone_turn()["voice_input"], None, False)
     rec.on_audio = played.append
@@ -448,6 +453,7 @@ def test_gpt_transcribes_only_the_microphone_item_while_streaming(hosted, monkey
     monkeypatch.setattr(pilots, "connect", lambda *a, **kw: Socket())
     result = asyncio.run(pilots.openai_turn(hosted[0], pilots.OPENAI, [
         {"role": "system", "content": "Instructions"}, {"role": "user", "content": ""}], "neutral", {"api_key": "test"}, rec))
+    assert requests[0]["session"]["audio"]["input"]["turn_detection"] is None
     assert requests[-1]["response"]["conversation"] == "none"
     assert requests[-1]["response"]["input"] == [{"type": "item_reference", "id": "microphone"}]
     assert rec.question == "Where first?" and result["answer"] == "Go left. Then upstairs."
@@ -578,3 +584,202 @@ def test_live_quota_handoff_leaves_conversation_available_for_text(hosted, dolla
         assert db.scalars(select(UsageEvent)).first() is None
     response = client.post(path + "/messages", headers=headers, json={"request_id": "browser", "message": "Hello"})
     assert response.status_code == 200
+
+
+@pytest.mark.parametrize('ending', ['provider', 'explicit', 'send_error', 'receive_error', 'cancelled'])
+@pytest.mark.parametrize('documents', [False, True])
+def test_gemini_native_concurrent_input_cleanup_and_grounding(hosted, monkeypatch, ending, documents):
+    settings = hosted[0]
+    settings.gemini_native_turn_detection = True
+    settings.gemini_vad_silence_ms = 2500
+    sent, closed, played = [], [], []
+
+    async def run():
+        input_sent = asyncio.Event()
+        class Microphone:
+            async def blocks(self):
+                try:
+                    yield b'\0\0' * 100
+                    if ending == 'send_error':
+                        raise ValueError('Microphone failed')
+                    if ending != 'explicit':
+                        await asyncio.Event().wait()
+                finally:
+                    closed.append('microphone')
+        recording = pilots.VoiceRecording(Microphone(), lambda q: 'Reference material', documents)
+        recording.on_audio = played.append
+        class Socket:
+            async def __aenter__(self): return self
+            async def __aexit__(self, *args): closed.append('socket')
+            async def send(self, data):
+                item = json.loads(data)
+                sent.append(item)
+                if 'audio' in item.get('realtimeInput', {}): input_sent.set()
+            async def recv(self): return '{"setupComplete":{}}'
+            async def __aiter__(self):
+                await input_sent.wait()
+                if ending in ('send_error', 'cancelled'): await asyncio.Event().wait()
+                if ending == 'receive_error': raise ValueError('Connection failed')
+                if documents:
+                    yield json.dumps({'toolCall': {'functionCalls': [{'id': 'lookup', 'name': pilots.SEARCH,
+                                                                      'args': {'question': 'Full question'}}]}})
+                yield json.dumps({'serverContent': {'inputTranscription': {'text': 'Full question'},
+                    'modelTurn': {'parts': [{'inlineData': {'mimeType': 'audio/pcm;rate=24000', 'data': 'AAA='}}]},
+                    'outputTranscription': {'text': 'Answer'}, 'turnComplete': True}})
+        monkeypatch.setattr(pilots, 'connect', lambda *a, **kw: Socket())
+        task = asyncio.create_task(pilots.gemini_turn(settings, pilots.GEMINI,
+            [{'role': 'system', 'content': 'Instructions'}, {'role': 'user', 'content': ''}],
+            'neutral', {'api_key': 'test'}, recording))
+        if ending == 'cancelled':
+            await input_sent.wait()
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError): await task
+            return
+        result = await asyncio.wait_for(task, 1)
+        assert result['answer'] == 'Answer'
+        assert recording.question == 'Full question'
+        assert played == ['AAA=']
+        if documents:
+            assert recording.references == 'Reference material'
+            assert any('toolResponse' in item for item in sent)
+    if ending.endswith('error'):
+        with pytest.raises(ValueError, match='failed'): asyncio.run(run())
+    else:
+        asyncio.run(run())
+    assert sorted(closed) == ['microphone', 'socket']
+    config = sent[0]['setup']['realtimeInputConfig']
+    assert config['automaticActivityDetection']['disabled'] is False
+    assert config['automaticActivityDetection']['silenceDurationMs'] == 2500
+    realtime = [item['realtimeInput'] for item in sent if 'realtimeInput' in item]
+    assert not any('activityStart' in item or 'activityEnd' in item for item in realtime)
+    assert any(item.get('audioStreamEnd') for item in realtime) == (ending == 'explicit')
+
+
+@pytest.mark.parametrize('enabled,model,extended,expected', [
+    (False, pilots.GEMINI, False, False), (True, pilots.GEMINI, False, True),
+    (True, pilots.GEMINI, True, False), (True, pilots.NOVA, False, False),
+    (True, pilots.OPENAI, False, False),
+])
+def test_gemini_native_capability_has_independent_rollback_and_excludes_extended(hosted, enabled, model, extended, expected):
+    from types import SimpleNamespace
+    from asklit.hosted.speech import instructor_voice, voice_policy
+    settings = hosted[0]
+    settings.gemini_native_turn_detection = enabled
+    settings.openai_native_turn_detection = False
+    org = SimpleNamespace(paid_voice_enabled=False, organization_voice_billing=False, disabled_voice_pilots=[])
+    rules = instructor_voice({'voice_model': model, 'voice_extended_thinking': extended})
+    assert (voice_policy(org, settings, rules).get('turn_detection') == 'provider') is expected
+
+
+@pytest.mark.parametrize('mode', ['server_vad', 'semantic_vad'])
+@pytest.mark.parametrize('documents', [False, True])
+@pytest.mark.parametrize('ending', ['provider', 'explicit', 'commit_race'])
+def test_openai_native_streams_before_input_end_and_preserves_grounding(hosted, monkeypatch, mode, documents, ending):
+    settings = hosted[0]
+    settings.openai_native_turn_detection = True
+    settings.openai_vad_mode = mode
+    sent, closed, played = [], [], []
+
+    async def run():
+        input_sent = asyncio.Event()
+        class Microphone:
+            async def blocks(self):
+                try:
+                    yield b'\0\0' * 2400
+                    if ending == 'provider': await asyncio.Event().wait()
+                finally:
+                    closed.append('microphone')
+        rec = pilots.VoiceRecording(Microphone(), lambda q: 'Grounding reference', documents)
+        rec.on_audio = played.append
+        def done(output, purpose=None):
+            return {'type': 'response.done', 'response': {'status': 'completed', 'metadata': {'purpose': purpose},
+                'output': output, 'usage': {'input_tokens': 3, 'output_tokens': 4, 'output_token_details': {'audio_tokens': 0}}}}
+        class Socket:
+            async def __aenter__(self): return self
+            async def __aexit__(self, *args): closed.append('socket')
+            async def send(self, raw):
+                event = json.loads(raw)
+                sent.append(event)
+                if event['type'] == 'input_audio_buffer.append': input_sent.set()
+            async def __aiter__(self):
+                await input_sent.wait()
+                if ending == 'provider': yield json.dumps({'type': 'input_audio_buffer.speech_stopped'})
+                yield json.dumps({'type': 'input_audio_buffer.committed', 'item_id': 'mic'})
+                if ending == 'commit_race':
+                    yield json.dumps({'type': 'input_audio_buffer.committed', 'item_id': 'mic'})
+                    yield json.dumps({'type': 'error', 'error': {'code': 'input_audio_buffer_commit_empty'}})
+                main = [x for x in sent if x['type'] == 'response.create' and x.get('response', {}).get('conversation') != 'none']
+                assert len(main) == 1
+                if documents:
+                    assert main[0]['response']['tool_choice']['name'] == pilots.SEARCH
+                    assert played == []
+                    yield json.dumps(done([{'type': 'function_call', 'name': pilots.SEARCH, 'call_id': 'lookup',
+                                            'arguments': json.dumps({'question': 'Where first?'})}]))
+                    assert rec.references == 'Grounding reference'
+                    assert any(x.get('item', {}).get('output') == 'Grounding reference' for x in sent)
+                yield json.dumps({'type': 'response.output_audio.delta', 'delta': 'AAA='})
+                yield json.dumps(done([{'type': 'message', 'content': [{'type': 'output_audio', 'transcript': 'Go upstairs.'}]}]))
+                if not documents:
+                    yield json.dumps(done([{'type': 'message', 'content': [{'type': 'output_text', 'text': 'Where first?'}]}], 'user_transcript'))
+        monkeypatch.setattr(pilots, 'connect', lambda *a, **kw: Socket())
+        result = await asyncio.wait_for(pilots.openai_turn(settings, pilots.OPENAI,
+            [{'role': 'system', 'content': 'Instructions'}, {'role': 'user', 'content': ''}],
+            'neutral', {'api_key': 'test'}, rec), 1)
+        assert result['answer'] == 'Go upstairs.' and rec.question == 'Where first?'
+        assert played == ['AAA=']
+        assert result['usage']['input_tokens'] == 6
+        transcription = [x for x in sent if x.get('response', {}).get('conversation') == 'none']
+        assert len(transcription) == (0 if documents else 1)
+    asyncio.run(run())
+    assert sorted(closed) == ['microphone', 'socket']
+    detection = sent[0]['session']['audio']['input']['turn_detection']
+    assert detection == {'type': mode, 'create_response': False, 'interrupt_response': False,
+                         **({'eagerness': 'high'} if mode == 'semantic_vad' else {'silence_duration_ms': 500})}
+    assert sum(x['type'] == 'input_audio_buffer.commit' for x in sent) == (ending != 'provider')
+
+
+@pytest.mark.parametrize('failure', ['sender', 'receiver', 'cancel', 'empty_commit'])
+def test_openai_native_cleans_up_input_and_receiver_on_failure(hosted, monkeypatch, failure):
+    hosted[0].openai_native_turn_detection = True
+    closed = []
+    async def run():
+        input_sent = asyncio.Event()
+        class Microphone:
+            async def blocks(self):
+                try:
+                    yield b'\0\0' * 2400
+                    if failure == 'sender': raise ValueError('Input failed')
+                    await asyncio.Event().wait()
+                finally: closed.append('microphone')
+        class Socket:
+            async def __aenter__(self): return self
+            async def __aexit__(self, *args): closed.append('socket')
+            async def send(self, raw):
+                if json.loads(raw)['type'] == 'input_audio_buffer.append': input_sent.set()
+            async def __aiter__(self):
+                await input_sent.wait()
+                if failure in ('sender', 'cancel'): await asyncio.Event().wait()
+                if failure == 'receiver': raise ValueError('Connection failed')
+                yield json.dumps({'type': 'error', 'error': {'code': 'input_audio_buffer_commit_empty'}})
+        monkeypatch.setattr(pilots, 'connect', lambda *a, **kw: Socket())
+        task = asyncio.create_task(pilots.openai_turn(hosted[0], pilots.OPENAI,
+            [{'role': 'system', 'content': 'Instructions'}, {'role': 'user', 'content': ''}],
+            'neutral', {'api_key': 'test'}, pilots.VoiceRecording(Microphone(), None, False)))
+        if failure == 'cancel':
+            await input_sent.wait()
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError): await task
+        else:
+            with pytest.raises(ValueError): await asyncio.wait_for(task, 1)
+    asyncio.run(run())
+    assert sorted(closed) == ['microphone', 'socket']
+
+
+@pytest.mark.parametrize('enabled', [False, True])
+def test_openai_native_capability_requires_its_own_flag(hosted, enabled):
+    from types import SimpleNamespace
+    from asklit.hosted.speech import instructor_voice, voice_policy
+    settings = hosted[0]
+    settings.openai_native_turn_detection = enabled
+    org = SimpleNamespace(paid_voice_enabled=False, organization_voice_billing=False, disabled_voice_pilots=[])
+    assert (voice_policy(org, settings, instructor_voice({'voice_model': pilots.OPENAI})).get('turn_detection') == 'provider') is enabled

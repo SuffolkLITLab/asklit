@@ -645,6 +645,28 @@ Gemini 3.8 Live offers an Extended Thinking checkbox. It defaults off. When enab
 `amazon.nova-2-5-sonic`. GPT-Realtime uses `gpt-realtime-2.1`. Chat and preview open a WebSocket for each spoken turn and forward microphone samples as they arrive (16 kHz for Nova and Gemini, 24 kHz for GPT). The connection starts on detected speech and closes on Stop, disconnect, or turn completion. Hosting proxies must allow WebSocket upgrades on the messages/live and preview/live routes. Clients using the recording upload endpoint can still submit a completed turn. All pilots include conversation history and profile instructions. All three providers receive the connected passages up front when the entire set fits the configured passage limit and 16,000 characters. Larger collections use lookup for the spoken question before AskLit plays the answer. Nova uses a fresh session for the grounded reply. Gemini extended thinking receives the references in a follow-up, as does standard Gemini if it skips the lookup. GPT Realtime transcribes the microphone item in parallel with the answer when the references are ready or no documents are connected. Usage includes both responses. Public chat and Studio preview stream the spoken answer while its transcript finishes.
 Audio plays when the reply is complete. Typed turns continue to use the selected chat model.
 
+Standard Gemini microphone conversations use native turn detection by default.
+Set `ASKLIT_GEMINI_NATIVE_TURN_DETECTION=false` to restore manual detection. The native path sends and receives
+audio concurrently and lets Gemini detect the end of speech. The server advertises
+this capability so the browser keeps streaming through silence. Set
+`ASKLIT_GEMINI_VAD_SILENCE_MS` to 100–3000 milliseconds (default: 800) to tune the
+provider's silence threshold. A longer threshold delays normal replies and still
+cannot guarantee preservation of thinking pauses. The 2.5-second setting is not
+recommended as a general default. Done speaking, Stop, and the 30-second input
+limit remain active. This path still uses one exchange per provider connection;
+it does not implement interruption/barge-in. Extended Thinking, uploaded recordings,
+and Nova retain their existing behavior. See the [benchmark](gemini-native-turn-benchmark.md).
+
+OpenAI Realtime microphone conversations also use native turn detection by default.
+Set `ASKLIT_OPENAI_NATIVE_TURN_DETECTION=false` to restore manual detection. Select
+`ASKLIT_OPENAI_VAD_MODE=server_vad` (the default, 500 ms silence) or `semantic_vad` (high eagerness).
+The browser defers its silence cutoff to OpenAI, while the server reads events
+concurrently with audio input. AskLit requests exactly one response when OpenAI
+commits the turn, preserving mandatory document lookup and the separate input
+transcript. Done speaking can still commit a turn explicitly. This remains one
+exchange per connection, without barge-in; uploaded recordings keep manual turn
+handling. See the [OpenAI benchmark](openai-native-turn-benchmark.md).
+
 All three pilots are allowed for new and existing schools. Service administrators can change
 individual models under **Admin → Organizations**. School owners and admins can use
 **Workspace → Members & settings**. The switches apply to published conversations and draft previews.

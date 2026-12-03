@@ -2,14 +2,14 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { createVoiceController } = require('../../asklit/hosted/static/voice.js');
 
-function microphone(t, allowFailure = false) {
+function microphone(t, allowFailure = false, policyOverrides = {}) {
   let port, clock = 0, captures = 0, releases = 0, turns = 0, checks = 0, authorize;
   const states = [], fullStates = [], errors = [];
   let onVisibility;
   const document = { hidden: false, addEventListener: (_, fn) => { onVisibility = fn; }, removeEventListener() {} };
   const track = { stop: () => releases++ };
   const graphNode = () => ({ connect() {}, disconnect() {} });
-  const policy = { voice_model: 'amazon-nova-2.5-sonic' };
+  const policy = { voice_model: 'amazon-nova-2.5-sonic', ...policyOverrides };
   const voice = createVoiceController({
     env: {
       document,
@@ -298,3 +298,20 @@ test('switching tabs leaves an explicit mic-off state', async t => {
   mic.voice.stop();
   assert.equal(mic.fullStates.at(-1).stopReason, '');
 });
+
+for (const model of ['gemini-3.8-live', 'gpt-realtime-2.1']) for (const native of [false, true]) {
+  test(`${model} provider detection ${native ? 'keeps pauses open until Done' : 'retains the existing cutoff'}`, async t => {
+    const mic = microphone(t, false, { voice_model: model, live_input_rate: model === 'gpt-realtime-2.1' ? 24000 : 16000,
+      ...(native ? { turn_detection: 'provider' } : {}) });
+    await mic.start();
+    mic.frame(0.2);
+    for (let i = 0; i < 32; i++) mic.frame();
+    assert.equal(mic.states.at(-1), native ? 'Listening…' : 'Thinking…');
+    if (native) {
+      mic.frame(0.2);
+      await mic.voice.finish();
+      assert.equal(mic.states.at(-1), 'Thinking…');
+    }
+    assert.deepEqual(mic.counts(), [1, 0, 1]);
+  });
+}

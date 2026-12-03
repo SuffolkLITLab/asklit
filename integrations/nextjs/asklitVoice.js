@@ -349,6 +349,7 @@
         config.voiceModel = policy.voice_model;
         config.liveInputRate = policy.live_input_rate || (policy.voice_model === 'amazon-nova-2.5-sonic' ? 16000 : 0);
         config.liveMicrophone = !!config.liveInputRate && !!options.onLive;
+        config.providerTurnDetection = config.liveMicrophone && ["gemini-3.8-live", "gpt-realtime-2.1"].includes(policy.voice_model) && policy.turn_detection === "provider";
         return true;
       }
       const service = (direction === 'speak' ? config.speakMode : config.listenMode) === 'service';
@@ -630,7 +631,7 @@
         const pause = config.mode !== 'voice-to-voice' ? 1.4 : voiced < 3 ? 0.72 : 0.95;
         if (!heard && frames / ctx.sampleRate >= 30)
           fail('No speech was detected. Try again.');
-        else if ((heard && silent > pause) ||
+        else if ((heard && silent > pause && !config.providerTurnDetection) ||
                  (!config.liveMicrophone && frames / ctx.sampleRate >= 30))
           void finish();
       }

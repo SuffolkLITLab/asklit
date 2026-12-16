@@ -68,6 +68,104 @@ window.AskLitChecks = (() => {
     return section;
   }
 
+  function activeFields(rule, answers, requested) {
+    const matches = ([key, value]) => Array.isArray(value) ? value.includes(answers[key]) : answers[key] === value;
+    return rule.fields.filter((field) =>
+      (!field.on_demand || requested.has(field.key)) &&
+      Object.entries(field.when || {}).every(matches) &&
+      (!field.when_any || Object.entries(field.when_any).some(matches)));
+  }
+
+  function selectControl(labelText, values, value) {
+    const label = node("label", labelText);
+    const select = node("select");
+    select.setAttribute("aria-label", labelText);
+    select.required = true;
+    for (const [key, text] of [["", "Choose one"], ...values]) {
+      const option = node("option", text);
+      option.value = key;
+      select.append(option);
+    }
+    select.value = value ?? "";
+    label.append(select);
+    return {label, select};
+  }
+
+  function incomeEditor(form, original) {
+    const group = node("fieldset");
+    group.append(node("legend", "Income sources"));
+    const noneLabel = node("label", "No countable income");
+    noneLabel.className = "choice";
+    const none = node("input");
+    none.type = "checkbox";
+    none.checked = original === "none";
+    noneLabel.prepend(none);
+    const lines = node("fieldset");
+    lines.className = "rule-income-lines";
+    lines.hidden = lines.disabled = none.checked;
+    const entries = node("div");
+    const rows = [];
+    const types = [["earned", "Earned (work)"], ["unearned", "Unearned (other income)"]];
+    const frequencies = [["weekly", "Every week"], ["every two weeks", "Every two weeks"],
+      ["twice monthly", "Twice a month"], ["monthly", "Once a month"]];
+    const add = button("Add an income source", () => appendRow().amount.focus());
+    lines.append(entries, add);
+    none.addEventListener("change", () => { lines.hidden = lines.disabled = none.checked; });
+    group.append(noneLabel, lines);
+    form.append(group);
+
+    function refreshButtons() {
+      add.disabled = rows.length >= 12;
+      rows.forEach((row, index) => {
+        row.legend.textContent = "Source " + (index + 1);
+        row.remove.hidden = rows.length === 1;
+        row.remove.setAttribute("aria-label", "Remove income source " + (index + 1));
+      });
+    }
+
+    function appendRow(kind, amount, frequency) {
+      const row = node("fieldset");
+      row.className = "rule-income-source";
+      const legend = node("legend");
+      const type = selectControl("Income type", types, kind);
+      const period = selectControl("How often", frequencies, frequency);
+      const amountLabel = node("label", "Gross amount each time");
+      const input = node("input");
+      input.type = "number";
+      input.inputMode = "decimal";
+      input.min = "0";
+      input.max = "1000000";
+      input.step = "0.01";
+      input.required = true;
+      input.value = amount ?? "";
+      amountLabel.append(input);
+      const remove = button("Remove", () => {
+        const index = rows.findIndex((item) => item.element === row);
+        if (index < 0) return;
+        rows.splice(index, 1);
+        row.remove();
+        refreshButtons();
+        (add.disabled ? rows.at(-1).amount : add).focus();
+      }, "quiet");
+      row.append(legend, type.label, amountLabel, period.label, remove);
+      const state = {element: row, kind: type.select, amount: input, period: period.select, remove, legend};
+      rows.push(state);
+      entries.append(row);
+      refreshButtons();
+      return state;
+    }
+
+    if (original && original !== "none") {
+      for (const entry of original.split("; ")) {
+        const item = /^(earned|unearned) (\d+(?:\.\d+)?) (weekly|every two weeks|twice monthly|monthly)$/.exec(entry);
+        if (item) appendRow(...item.slice(1));
+      }
+    }
+    if (!rows.length) appendRow();
+    return () => none.checked ? "none" :
+      rows.map(({kind, amount, period}) => `${kind.value} ${amount.value} ${period.value}`).join("; ");
+  }
+
   function mount(root, rules, snapshot, send, identity, voiceOptions = null, force = false) {
     if (!force && mounted.get(root)?.identity === identity) return;
     mounted.get(root)?.destroy();
@@ -93,6 +191,8 @@ window.AskLitChecks = (() => {
     let suggestions = {};
     let step = 0;
     let mode = "cards";
+    const requested = new Set();
+    const visible = (candidate = answers) => activeFields(selection, candidate, requested);
     const shown = () => root.contains(card);
     function heading(text) {
       const title = node("h3", text);
@@ -105,6 +205,7 @@ window.AskLitChecks = (() => {
       destroy();
       answers = {};
       suggestions = {};
+      requested.clear();
       step = 0;
       card.replaceChildren();
       const title = heading(rules.length === 1 ? selection.title : "Choose a check");
@@ -206,7 +307,7 @@ window.AskLitChecks = (() => {
       let waiting = false;
       let lastReply = "";
       const active = () => root.contains(form);
-      const missing = () => selection.fields.find((f) => !Object.hasOwn(answers, f.key));
+      const missing = () => visible().find((f) => !Object.hasOwn(answers, f.key));
       const present = (value) => typeof value === "boolean" ? value ? "Yes" : "No" : String(value);
       function addTurn(who, value) {
         const line = node("p");
@@ -223,7 +324,12 @@ window.AskLitChecks = (() => {
       }
       function next() {
         const field = missing();
-        if (field) reply(field.question);
+        if (field) {
+          reply(field.question);
+          if (field.format === "income_sources") {
+            reply("For example: earned 600 weekly; unearned 200 monthly. Say “none” if you have no countable income.");
+          }
+        }
         else {
           reply("All answers are confirmed. Type or say “run the check,” or use the button below.");
           confirm.textContent = "Run the check";
@@ -236,6 +342,8 @@ window.AskLitChecks = (() => {
         const entries = Object.keys(pending);
         if (entries.length) {
           Object.assign(answers, pending);
+          const activeKeys = new Set(visible().map((field) => field.key));
+          answers = Object.fromEntries(Object.entries(answers).filter(([key]) => activeKeys.has(key)));
           pending = {};
           confirm.hidden = true;
           if (missing()) { next(); input.focus(); return; }
@@ -296,9 +404,11 @@ window.AskLitChecks = (() => {
           });
           if (!active()) return;
           pending = proposed.facts;
-          const fields = selection.fields.filter((f) => Object.hasOwn(pending, f.key));
+          const future = visible({...answers, ...pending});
+          const fields = future.filter((f) => Object.hasOwn(pending, f.key));
+          pending = Object.fromEntries(fields.map(({key}) => [key, pending[key]]));
           if (fields.length) {
-            const complete = selection.fields.every((f) => Object.hasOwn(pending, f.key) || Object.hasOwn(answers, f.key));
+            const complete = future.every((f) => Object.hasOwn(pending, f.key) || Object.hasOwn(answers, f.key));
             const values = fields.map((f) => `${f.label}: ${present(pending[f.key])}`).join("; ");
             reply(`I heard: ${values}. Is that right?` + (complete ? " If yes, I’ll run the check." : ""));
             confirm.textContent = complete ? "Confirm and run" : "Yes, that’s right";
@@ -325,9 +435,11 @@ window.AskLitChecks = (() => {
     function question(message = "") {
       destroy();
       card.replaceChildren();
-      const field = selection.fields[step];
+      const fields = visible();
+      const field = fields[step];
       const title = heading(field.question);
-      const position = node("p", `Question ${step + 1} of ${selection.fields.length}`);
+      const conditionallyShown = selection.fields.some((f) => f.when || f.when_any);
+      const position = node("p", conditionallyShown ? `Question ${step + 1}` : `Question ${step + 1} of ${fields.length}`);
       const form = node("form");
       const label = node("label", field.label);
       const hasAnswer = Object.hasOwn(answers, field.key);
@@ -336,7 +448,13 @@ window.AskLitChecks = (() => {
       let readAnswer;
       if (message) card.append(node("p", message));
       card.append(position);
-      if (field.type === "boolean") {
+      if (field.format === "income_sources") {
+        readAnswer = incomeEditor(form, value);
+      } else if (field.choices) {
+        const choice = selectControl(field.label, field.choices, value);
+        form.append(choice.label);
+        readAnswer = () => choice.select.value;
+      } else if (field.type === "boolean") {
         const choices = node("fieldset");
         choices.className = "rule-check-choices";
         choices.append(node("legend", field.label));
@@ -358,9 +476,9 @@ window.AskLitChecks = (() => {
         input.type = field.format === "date" ? "date" : field.type;
         input.required = true;
         if (field.type === "number") {
-          input.step = "any";
-          input.inputMode = "decimal";
-          input.min = -1e12;
+          input.step = field.whole ? "1" : "any";
+          input.inputMode = field.whole ? "numeric" : "decimal";
+          input.min = field.whole ? 1 : -1e12;
           input.max = 1e12;
         } else {
           input.maxLength = 160;
@@ -374,7 +492,9 @@ window.AskLitChecks = (() => {
       if (hasSuggestion) form.append(node("p", "Suggested from what you wrote. Change it if it’s wrong."));
       const actions = node("div");
       actions.className = "actions";
-      actions.append(node("button", step === selection.fields.length - 1 ? "Check my answers" : "Next"));
+      actions.append(node("button", step === fields.length - 1 &&
+        !selection.fields.some((f) => Object.hasOwn(f.when || {}, field.key) ||
+                                     Object.hasOwn(f.when_any || {}, field.key)) ? "Check my answers" : "Next"));
       actions.append(button(step === 0 ? "Start over" : "Back", () => {
         if (step === 0) start(true);
         else { step--; question(); }
@@ -385,7 +505,9 @@ window.AskLitChecks = (() => {
       form.onsubmit = (event) => {
         event.preventDefault();
         answers[field.key] = readAnswer();
-        if (step === selection.fields.length - 1) run();
+        const activeKeys = new Set(visible().map((item) => item.key));
+        answers = Object.fromEntries(Object.entries(answers).filter(([key]) => activeKeys.has(key)));
+        if (step >= visible().length - 1) run();
         else { step++; question(); }
       };
       title.focus();
@@ -396,7 +518,8 @@ window.AskLitChecks = (() => {
       card.replaceChildren();
       const title = heading("Checking your answers…");
       title.focus();
-      const results = {...answers};
+      const fields = visible();
+      const results = Object.fromEntries(fields.map((field) => [field.key, answers[field.key]]));
       let result;
       try {
         result = await send({action:"run", key:selection.key, snapshot, confirmed:true, facts:results});
@@ -408,13 +531,23 @@ window.AskLitChecks = (() => {
         return;
       }
       if (!root.contains(title)) return;
+      if (result.requires_field && !requested.has(result.requires_field)) {
+        requested.add(result.requires_field);
+        const index = visible().findIndex((field) => field.key === result.requires_field);
+        if (index !== -1) {
+          const message = "This estimate also needs to check countable assets.";
+          if (mode === "conversation") conversation(message);
+          else { step = index; question(message); }
+          return;
+        }
+      }
       title.textContent = result.rule.title;
       const explanation = node("p", result.answer);
       explanation.className = "rule-check-answer";
       const review = node("details");
       review.append(node("summary", "Answers we used"));
       const list = node("dl");
-      for (const field of selection.fields) {
+      for (const field of fields) {
         const value = results[field.key];
         list.append(node("dt", field.label),
           node("dd", typeof value === "boolean" ? value ? "Yes" : "No" : String(value)));
@@ -431,8 +564,17 @@ window.AskLitChecks = (() => {
         const citation = node("p");
         citation.append(source);
         card.append(citation);
-      } else {
-        card.append(ruleSummary(result.rule));
+      }
+      if (!result.source_url || result.rule.groups.length) card.append(ruleSummary(result.rule));
+      if (result.calculation?.length) {
+        const breakdown = node("details");
+        breakdown.append(node("summary", "How we estimated it"));
+        const figures = node("dl");
+        for (const {label, value} of result.calculation) {
+          figures.append(node("dt", label), node("dd", value));
+        }
+        breakdown.append(figures);
+        card.append(breakdown);
       }
       card.append(review,
         button("Change an answer", () => {

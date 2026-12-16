@@ -11,6 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, model_validator
 
 from .rule_engine import first_match
 from .built_in_checks import BUILT_IN_CHECKS
+from .snap_intake import canonical_income
 
 RULE_LIMIT = 8
 LIBRARY_LIMIT = 40
@@ -208,7 +209,7 @@ class ScreenSuggest(ScreenRequest):
 class ScreenRun(ScreenRequest):
     action: Literal["run"]
     confirmed: Literal[True]
-    facts: dict[Key, Scalar] = Field(max_length=8)
+    facts: dict[Key, Annotated[str, Field(max_length=3000)] | bool | int | float] = Field(max_length=20)
 
 
 ScreenInput = Annotated[ScreenSuggest | ScreenRun, Field(discriminator="action")]
@@ -245,18 +246,47 @@ def run_screen(rule, facts):
     }
 
 
+def specialized_fact(field, raw):
+    if not isinstance(raw, str):
+        return None
+    if field.get("format") == "date":
+        return canonical_date(raw)
+    if field.get("format") == "income_sources":
+        try:
+            return canonical_income(raw)
+        except ValueError:
+            return None
+    if field.get("format") == "amount_or_unknown":
+        if raw.casefold() in {"not sure", "unknown", "i don't know"}:
+            return "not sure"
+        if raw.casefold() in {"none", "zero"}:
+            return "0"
+        if re.fullmatch(r"[$]?[0-9][0-9,.]*", raw):
+            return raw
+        return None
+    if field.get("choices"):
+        text = raw.casefold()
+        by_label = {term.casefold(): key for key, label in field["choices"] for term in (key, label)}
+        if field["key"] == "utilities":
+            by_label.update({"heat": "heating", "heat or ac": "heating", "other": "nonheating", "phone only": "phone"})
+        return by_label.get(text)
+    return None
+
+
 def direct_screen_fact(rule, focus, description):
     """Interpret a bare number or yes/no against the currently asked question."""
     field = next((f for f in rule["fields"] if f["key"] == focus), None)
     if not field:
         return {}
     raw = description.strip().rstrip(".!?").strip()
-    if field.get("format") == "date":
-        value = canonical_date(raw)
+    if field.get("format") or field.get("choices"):
+        value = specialized_fact(field, raw)
     elif field["type"] in {"number", "boolean"}:
         value = parse_fact(raw, field["type"], [raw])
     else:
         return {}
+    if field.get("format") == "income_sources" and isinstance(value, str):
+        return {focus: value}
     return {focus: value} if valid_fact(field["type"], value) else {}
 
 
@@ -287,8 +317,8 @@ def suggest_screen_facts(call, preset, rule, description, focus=None):
     for field in rule["fields"]:
         key = field["key"]
         value = parse_fact(obj["facts"].get(key), field["type"], [description])
-        if field.get("format") == "date" and value is not None:
-            value = canonical_date(value)
+        if value is not None and (field.get("format") or field.get("choices")):
+            value = specialized_fact(field, value)
         if valid_fact(field["type"], value):
             suggested[key] = value
     return suggested

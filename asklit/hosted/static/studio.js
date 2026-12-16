@@ -313,6 +313,7 @@ $("uploads-enabled").addEventListener("change", () => {
 });
 $("builtin-poverty").addEventListener("change", markDirty);
 $("builtin-deadline").addEventListener("change", markDirty);
+$("builtin-snap").addEventListener("change", markDirty);
 $("insert-today-token").onclick = () => {
   const prompt = $("prompt");
   prompt.setRangeText("{{today}}", prompt.selectionStart, prompt.selectionEnd, "end");
@@ -338,6 +339,7 @@ function readConfig() {
     built_in_checks: [
       $("builtin-poverty").checked && "federal_poverty_guideline",
       $("builtin-deadline").checked && "fictional_two_year_deadline",
+      $("builtin-snap").checked && "massachusetts_snap_estimate",
     ].filter(Boolean),
     upload_prompt: $("upload-prompt").value,
     rubrics: lines($("rubrics").value),
@@ -664,6 +666,7 @@ async function openBot(id) {
   setRulesTab(Boolean(bot.config.rules?.length));
   $("builtin-poverty").checked = bot.config.built_in_checks?.includes("federal_poverty_guideline") ?? false;
   $("builtin-deadline").checked = bot.config.built_in_checks?.includes("fictional_two_year_deadline") ?? false;
+  $("builtin-snap").checked = bot.config.built_in_checks?.includes("massachusetts_snap_estimate") ?? false;
   mountPreviewRuleChecks();
   updateGalleryNav(bot.org_id);
   profileIndex = Math.max(

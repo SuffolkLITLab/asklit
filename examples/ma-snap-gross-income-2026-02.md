@@ -4,7 +4,13 @@ This importable `DecisionRule` JSON is a **test fixture**, not a replacement for
 
 The [Massachusetts DTA categorical gross monthly income table](https://www.mass.gov/doc/gross-monthly-categorical-eligibility-income-standards-as-referenced-at-106-cmr-364976/download) is effective February 1, 2026. The sample covers household sizes 1–8 and uses an inclusive upper bound. Above that bound, the result describes the guideline, not whether the person qualifies. It gives an out-of-scope result for households with a member age 60+ or receiving disability benefits; [different rules may apply](https://www.mass.gov/info-details/how-to-calculate-snap-benefits). The thresholds are static and must be checked before reuse. MLRI's benefit estimator is a different calculation, currently effective October 1, 2026.
 
-## What the table does not model
+The draft also offers the **Massachusetts SNAP benefit estimate (test)**
+under Instructions → Built-in checks. Unlike this minimal decision table,
+it collects typed, countable income streams and deductions, calculates
+monthly facts, and checks them against the October 2026 edition. See
+[the estimator notes](ma-snap-estimate-2026-10.md).
+
+## What this original table does not model
 
 - **Computed facts:** Accepts the already-known monthly gross countable total. The rule cannot safely infer weekly/biweekly/monthly frequency, average irregular pay, add income streams, distinguish countable income, compute an additional-member limit, or apply deductions and SNAP allotment formulas.
 - **Conditional intake:** Cannot collect a household roster, determine mandatory household members, or ask or skip follow-ups based on membership and prior answers. All declared inputs are required even when an early branch would suffice. No eligibility finding for categorical exceptions, net-income standards, asset rules, nonfinancial rules, or expedited SNAP. The example supports only the particular gross guideline shown.

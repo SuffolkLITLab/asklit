@@ -72,7 +72,7 @@ class SourceDetails(Strict):
 
 class BotConfig(Strict):
     rules: list[DecisionRule] = Field(default_factory=list, max_length=RULE_LIMIT)
-    built_in_checks: list[Literal["federal_poverty_guideline", "fictional_two_year_deadline"]] = Field(default_factory=list, max_length=2)
+    built_in_checks: list[Literal["federal_poverty_guideline", "fictional_two_year_deadline", "massachusetts_snap_estimate"]] = Field(default_factory=list, max_length=3)
 
     source_details: list[SourceDetails] = Field(default_factory=list, max_length=100)
     show_citations: bool = True

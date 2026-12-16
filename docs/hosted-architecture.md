@@ -137,3 +137,11 @@ or `{{today:America/New_York}}` for a specified IANA time zone. The value uses
 ISO date format. No model or external clock service determines the date.
 Participant messages and retrieved documents are not interpolated. Use an
 explicit local time zone when a deadline can turn on a date boundary.
+
+
+The optional Massachusetts SNAP example goes beyond fixed-answer rows. An
+intake adapter collects and confirms facts, then normalizes each countable
+income stream. Small typed arithmetic functions compute monthly gross and
+net values; a separate first-match table decides whether to estimate or
+flag a review. This is a limited FEEL-style split between expressions and
+decisions, not a general FEEL interpreter. See the [example](../examples/ma-snap-estimate-2026-10.md).

@@ -971,3 +971,7 @@ footer nav { margin-top: 1rem; font-size: .875rem; }
 .rule-check-transcript p { margin: .5rem 0; }
 
 .rule-check-transcript .rule-check-user { background: #edf2fa; padding: .4rem .65rem; border-radius: .4rem; }
+
+.rule-income-lines { padding: 0; border: 0; }
+.rule-income-source { margin: .5rem 0; min-width: 0; }
+.rule-check-card .choice input[type="checkbox"] { width: auto; display: inline-block; }

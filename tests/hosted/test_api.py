@@ -612,7 +612,7 @@ def test_studio_editor_tab_order_and_section_layout(hosted):
     prompt_ids = parser.tab_ids["tab-prompt"]
     for required in ("prompt", "prompt-examples", "starters", "uploads-enabled", "upload-prompt"):
         assert required in prompt_ids
-    assert {"open-rules", "builtin-poverty", "builtin-deadline", "insert-today-token"} <= set(prompt_ids)
+    assert {"open-rules", "builtin-poverty", "builtin-deadline", "builtin-snap", "insert-today-token"} <= set(prompt_ids)
     assert "preview-rule-check" in parser.tab_ids["tab-chat"]
     assert "prompt-examples-dialog" in parser.all_ids
     assert "student-instructions" not in prompt_ids

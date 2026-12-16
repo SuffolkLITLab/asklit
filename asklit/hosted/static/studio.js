@@ -384,6 +384,7 @@ async function save() {
   $("bot-heading").textContent = bot.title;
   $("integration-bot-id").textContent = bot.id;
   $("save-status").textContent = "Saved";
+  if (!$("tab-rules").hidden) renderRules();
   renderEvaluationOptions();
   renderAppearancePrompts();
   $("preview-attach").hidden = !bot.config.uploads_enabled;
@@ -729,6 +730,7 @@ function selectTab(tab) {
     .forEach((e) =>
       e.setAttribute("aria-current", String(e.dataset.tab === tab)),
     );
+  if (tab === "rules") renderRules();
 }
 document
   .querySelectorAll("[data-tab]")

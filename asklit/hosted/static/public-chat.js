@@ -185,7 +185,9 @@ function showMetadata(data) {
   );
   $("chat-content").hidden = data.locked;
   AskLitChecks.mount($("public-rule-check"), data.rule_checks || [], data.rule_snapshot,
-    (body) => request(`/api/public/bots/${botId}/rule-check`, "POST", body, accessToken),
+    (body) => request(body instanceof FormData
+      ? `/api/public/bots/${botId}/snap-evidence/${data.rule_snapshot}`
+      : `/api/public/bots/${botId}/rule-check`, "POST", body, accessToken),
     String(data.rule_snapshot) + ":" + accessToken,
     data.voice?.enabled !== false && data.voice?.browser !== false &&
       data.voice?.listen_mode !== "service" && data.voice?.speak_mode !== "service"

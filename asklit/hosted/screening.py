@@ -15,12 +15,16 @@ def screen(store, settings, runtime, body, authorize, *, audience, throttle=None
         bot, config, snapshot = authorize(db)
         if body.snapshot != str(snapshot):
             raise HTTPException(409, "This check changed. Reload the page and start again.")
-        tool = selected_tools(config, settings, bot.org_id, db.get(Organization, bot.org_id)).get(body.key)
+        org = db.get(Organization, bot.org_id)
+        tool = selected_tools(config, settings, bot.org_id, org).get(body.key)
+        directory = org.resource_directory if tool and tool.requires_directory else None
         rule = tool.card() if tool else next((r for r in available_checks(config) if r["key"] == body.key), None)
         if rule is None:
             raise HTTPException(404, "This check is not available.")
         checking = not isinstance(body, ScreenSuggest)
         built_in = BUILT_IN_CHECKS.get(rule["key"])
+        if not checking and rule.get("manual_only"):
+            raise HTTPException(422, "This check takes answers directly without AI suggestions.")
         if checking:
             if throttle and (tool or rule["key"] == POVERTY or rule.get("computed_facts")):
                 throttle(db)
@@ -36,7 +40,8 @@ def screen(store, settings, runtime, body, authorize, *, audience, throttle=None
             reserve_calls(db, bot.org_id, settings, audience=audience)
     if checking:
         if tool:
-            return confirmed_result(tool.run, body.facts)
+            args = (body.facts, directory) if tool.requires_directory else (body.facts,)
+            return confirmed_result(tool.run, *args)
         return (confirmed_result(built_in[1], body.facts) if built_in
                 else confirmed_result(run_screen, rule, body.facts))
     try:

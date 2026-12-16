@@ -313,7 +313,11 @@ $("uploads-enabled").addEventListener("change", () => {
 });
 $("builtin-poverty").addEventListener("change", markDirty);
 $("builtin-deadline").addEventListener("change", markDirty);
-$("builtin-snap").addEventListener("change", markDirty);
+$("builtin-snap").addEventListener("change", () => {
+  $("snap-paystub-option").hidden = !$("builtin-snap").checked;
+  markDirty();
+});
+$("snap-paystub").addEventListener("change", markDirty);
 $("insert-today-token").onclick = () => {
   const prompt = $("prompt");
   prompt.setRangeText("{{today}}", prompt.selectionStart, prompt.selectionEnd, "end");
@@ -358,6 +362,7 @@ function readConfig() {
     model_preset: $("model").value,
     top_k: Number($("top-k").value),
     uploads_enabled: $("uploads-enabled").checked,
+    snap_paystub_suggestions: $("builtin-snap").checked && $("snap-paystub").checked,
     built_in_checks: [
       $("builtin-poverty").checked && "federal_poverty_guideline",
       $("builtin-deadline").checked && "fictional_two_year_deadline",
@@ -692,6 +697,8 @@ async function openBot(id) {
   $("builtin-poverty").checked = bot.config.built_in_checks?.includes("federal_poverty_guideline") ?? false;
   $("builtin-deadline").checked = bot.config.built_in_checks?.includes("fictional_two_year_deadline") ?? false;
   $("builtin-snap").checked = bot.config.built_in_checks?.includes("massachusetts_snap_estimate") ?? false;
+  $("snap-paystub").checked = bot.config.snap_paystub_suggestions ?? false;
+  $("snap-paystub-option").hidden = !$("builtin-snap").checked;
   $("approved-tools").open = !!bot.config.registered_tools?.length;
   renderApprovedTools();
   mountPreviewRuleChecks();
@@ -1185,7 +1192,7 @@ $("upload").onsubmit = (e) => {
 function mountPreviewRuleChecks() {
   const {id, version, config} = bot;
   AskLitChecks.mount($("preview-rule-check"), bot.rule_checks || [], String(version),
-    (body) => api(`/bots/${id}/rule-check`, "POST", body), id + ":" + version,
+    (body) => api(body instanceof FormData ? `/bots/${id}/snap-evidence/${version}` : `/bots/${id}/rule-check`, "POST", body), id + ":" + version,
     config.voice_enabled !== false && config.voice_mode !== "stt-llm-tts" &&
       config.voice_listen !== "service" && config.voice_speak !== "service"
       ? {lang: () => $("preview-voice-lang").value, beforeStart: () => previewVoice.stop()}
@@ -2523,15 +2530,52 @@ function approvalButton(label, initiallyApproved, path) {
   update();
   return button;
 }
+$("admin-resource-upload").onsubmit = async (event) => {
+  event.preventDefault();
+  const id = adminSchool?.id;
+  const input = $("admin-resource-file");
+  const form = $("admin-resource-upload");
+  const file = input.files[0];
+  const status = $("admin-resource-status");
+  if (!id || !file) return;
+  if (!file.name.toLowerCase().endsWith(".csv") || file.size > 2 * 1024 * 1024) {
+    status.textContent = "Choose a CSV file up to 2 MB.";
+    return;
+  }
+  if (!confirm("Replace this organization’s entire resource directory? Use only information meant for the public.")) return;
+  const button = form.querySelector("button");
+  button.disabled = true;
+  status.textContent = "Saving directory…";
+  try {
+    const response = await fetch(`/api/operator/organizations/${encodeURIComponent(id)}/resource-directory`, {
+      method: "PUT",
+      headers: {"Content-Type": "text/csv", "X-CSRF-Token": me.csrf},
+      body: file,
+    });
+    const body = await response.json();
+    if (adminSchool?.id !== id) return;
+    status.textContent = response.ok ? `${body.count} resources saved.` :
+      typeof body.detail === "string" ? body.detail : "Could not save the directory.";
+    if (response.ok) input.value = "";
+  } catch {
+    if (adminSchool?.id === id) status.textContent = "Could not save the directory.";
+  } finally {
+    button.disabled = false;
+  }
+};
 async function refreshAdminSchool() {
   const org = adminSchool;
   const base = `/operator/organizations/${org.id}`;
-  const [members, invites, usage, speech, tools] = await Promise.all([
+  const [members, invites, usage, speech, tools, directory] = await Promise.all([
     api(base + "/members"), api(base + "/invitations"), api(base + `/usage?days=${$("admin-org-days").value}`),
     api(base + "/speech"), org.can_manage_tools ? api(base + "/tool-grants") : null,
+    org.can_manage_tools ? api(base + "/resource-directory") : null,
     org.archived ? null : loadPilotControls("admin-voice-pilots", org.id),
   ]);
   if (adminSchool?.id !== org.id) return;
+  $("admin-resource-directory").hidden = !directory;
+  $("admin-resource-status").textContent = directory ? `${directory.count} resources saved.` : "";
+  $("admin-resource-file").value = "";
   $("admin-tool-grants").hidden = !tools;
   $("admin-tool-grants-status").textContent = "";
   const toolList = $("admin-tool-grants-list");

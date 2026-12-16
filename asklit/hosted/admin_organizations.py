@@ -15,7 +15,8 @@ from .models import Organization, OrganizationAlias, Membership, User, Invitatio
 from .local_accounts import username
 from .security import audit, digest, token
 from .usage import platform_operator, usage_report
-from .tool_registry import REGISTRY, available_tools, may_share_rules
+from .tool_registry import REGISTRY, granted_tools, may_share_rules
+from .resource_directory import CSV_BYTES, parse_csv
 
 
 class NewOrganization(BaseModel):
@@ -150,9 +151,39 @@ def admin_organizations_router(settings, store):
         return org
 
     def tool_view(org):
-        approved = available_tools(settings, org.id, org)
+        approved = granted_tools(settings, org.id, org)
         return [{"key": key, "title": tool.title, "description": tool.description,
                  "approved": key in approved} for key, tool in REGISTRY.items()]
+
+    @router.get("/organizations/{org_id}/resource-directory")
+    def resource_directory(org_id: str, request: Request):
+        with store.transaction() as db:
+            platform_operator(db, request)
+            org = active_tool_org(db, org_id)
+            return {"count": len(org.resource_directory or [])}
+
+    @router.put("/organizations/{org_id}/resource-directory")
+    async def save_resource_directory(org_id: str, request: Request):
+        with store.transaction() as db:
+            platform_operator(db, request, True)
+            active_tool_org(db, org_id)
+        if request.headers.get("content-type", "").split(";", 1)[0].strip() != "text/csv":
+            raise HTTPException(415, "Upload a CSV exported from your spreadsheet.")
+        raw = bytearray()
+        async for chunk in request.stream():
+            if len(raw) + len(chunk) > CSV_BYTES:
+                raise HTTPException(413, "Choose a CSV file up to 2 MB.")
+            raw.extend(chunk)
+        try:
+            rows = parse_csv(bytes(raw))
+        except ValueError as error:
+            raise HTTPException(422, str(error)) from None
+        with store.transaction() as db:
+            actor = platform_operator(db, request, True)
+            org = active_tool_org(db, org_id, lock=True)
+            org.resource_directory = rows
+            audit(db, actor.id, org.id, "resource_directory.replace", str(len(rows)))
+        return {"count": len(rows)}
 
     @router.get("/organizations/{org_id}/tool-grants")
     def get_tool_grants(org_id: str, request: Request):
@@ -167,7 +198,7 @@ def admin_organizations_router(settings, store):
             org = active_tool_org(db, org_id, lock=True)
             if key not in REGISTRY:
                 raise HTTPException(404, "Installed tool not found.")
-            approved = set(available_tools(settings, org_id, org))
+            approved = set(granted_tools(settings, org_id, org))
             if body.approved:
                 approved.add(key)
             else:

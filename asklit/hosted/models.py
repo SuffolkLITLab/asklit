@@ -73,6 +73,7 @@ class DeletedOrganizationSpend(Base):
 
 
 class Organization(Base):
+    resource_directory: Mapped[list | None] = mapped_column(JSON(none_as_null=True), nullable=True, deferred=True)
     registered_tool_grants: Mapped[list | None] = mapped_column(JSON(none_as_null=True), nullable=True, deferred=True)
     decision_rules: Mapped[list] = mapped_column(JSON, default=list, server_default="[]", deferred=True)
     __tablename__ = "hosted_organizations"

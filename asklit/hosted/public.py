@@ -15,6 +15,7 @@ from .runtime import public_profiles, selected_documents
 from .schemas import AccessRequest, Message, StartChat
 from .rules import ScreenInput, rule_cards
 from .screening import screen
+from .tool_registry import selected_tools
 from .access import (
     access_attempt,
     conversation_allowed,
@@ -97,7 +98,7 @@ def public_router(settings, store, runtime):
         return {
             **common,
             "uploads": upload_metadata(config),
-            "rule_checks": rule_cards(config),
+            "rule_checks": rule_cards(config, selected_tools(config, settings, bot.org_id).values()),
             "rule_snapshot": bot.published_id,
             "voice": voice_policy(db.get(Organization, bot.org_id), settings, instructor_voice(config), db.get(User, bot.owner_id), bot),
             "title": config["title"],

@@ -240,10 +240,10 @@ def available_checks(config):
     return custom
 
 
-def rule_cards(config):
+def rule_cards(config, tools=()):
     return [
         {"key": rule["key"], "title": rule["title"], "fields": rule["fields"]}
-        for rule in available_checks(config)
+        for rule in [*available_checks(config), *(tool.card() for tool in tools)]
     ]
 
 

@@ -143,6 +143,11 @@
         <label class="choice"><input id="builtin-snap" type="checkbox"><span>Massachusetts SNAP benefit estimate (test)</span></label>
         <p class="muted">Uses the October 2026 edition. Estimates a full month, not eligibility.</p>
       </details>
+      <details id="approved-tools" hidden><summary>Approved tools</summary>
+        <p class="muted">Choose the tools participants can run in this AskLIT.</p>
+        <p id="approved-tools-revoked" class="muted" hidden>Tools no longer approved for this organization will be removed when you save.</p>
+        <div id="approved-tool-choices"></div>
+      </details>
       <details><summary>Conversation starters for users</summary><p id="starters-help" class="muted">Pre-written messages users can click to start common interactions. Clicking a starter fills their message box so they can edit it and send. Write one message per line, in the user’s voice, such as “Help me understand my options.”</p><label>Suggested user messages<textarea id="starters" rows="3" aria-describedby="starters-help"></textarea></label></details>
       <details><summary>Prompt settings</summary>
         <div class="grid"><label>Prompt name <input id="profile-label" maxlength="200"></label><label>Key <input id="profile-key" pattern="[a-z0-9-]+"></label><label>Knowledge base <input id="profile-kb" pattern="[a-z0-9-]+"></label></div>

@@ -174,3 +174,46 @@ For local hosted development and tests, install Node.js 24 and run
 `npm ci --prefix asklit/hosted/feel_runtime --ignore-scripts`. The hosted
 Dockerfile and CI install the pinned dependencies. The worker receives only a
 bounded JSON request and has no app credentials or custom callbacks.
+
+### Approved tools and organization sharing
+
+There are three separate paths:
+
+| Who | What they can do |
+| --- | --- |
+| Deployment operator | Register and deploy a reviewed, versioned Python callable and approve it for named organizations. |
+| AskLIT author | Write deterministic decision tables and FEEL expressions. In **Instructions (prompts) → Approved tools**, attach one of the packaged tools approved for their organization. |
+| Participant | Supply and confirm answers to an attached check on the AskLIT they can access. They cannot supply code, select a callable, or run an unapproved tool. |
+
+The shipped built-in checks remain separate options. New operator tools are
+registered in [the source registry](../asklit/hosted/tool_registry.py);
+deployment config chooses registry IDs, never modules, Python strings or
+URLs. A tool should have a stable versioned key, a public question schema,
+a bounded deterministic callable that validates its inputs, and tests. The
+example adds calendar days to a date; it does not calculate a legal deadline.
+Do not register a callable that exposes credentials, performs external writes,
+or relies on caller-controlled URLs. This registry is not an isolation
+sandbox for untrusted Python; only reviewed deployment code belongs in it.
+
+Configure approvals using immutable organization and user IDs, not names:
+
+```env
+ASKLIT_ORG_TOOL_GRANTS='{"example-org-id":["calendar_days_v1"]}'
+ASKLIT_ORG_FEEL_PUBLISHERS='{"example-org-id":["approved-author-id"]}'
+```
+
+Both maps default to empty. The default Contributed workspace cannot get
+operator tools or publish to an organization library. A named AskLIT owner
+with an explicit publisher grant can add a new decision table to their own
+organization’s library. Only organization admins can replace an existing
+entry. Other authors in that organization can make independent copies;
+these don't change when the library entry changes. A publisher grant
+controls future publication, not copies already made.
+
+Tools must be attached in Studio and published as part of the AskLIT
+revision. The authorization is checked again when showing or running a
+check. After the updated settings reach the running app, removing a tool
+grant disables it even on an existing published AskLIT, without republishing
+the bot. An exported workspace does not carry those attachments to a
+different organization or deployment. FEEL cannot call registry tools
+as subroutines, and the model cannot invoke them on its own.

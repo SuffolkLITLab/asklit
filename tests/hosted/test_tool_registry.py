@@ -1,0 +1,117 @@
+
+import pytest
+
+from asklit.hosted.contributors import DEFAULT_ID, contributor_workspace
+from asklit.hosted.models import Membership
+from asklit.hosted.tool_registry import KEY, REGISTRY, read_grants
+from test_decision_rules import create, library, sample, save
+
+
+def attach(client, bot, keys):
+    return client.put(f"/api/bots/{bot['id']}", json={
+        "version": bot["version"], "config": {**bot["config"], "registered_tools": keys},
+    })
+
+
+def test_grant_controls_preview_public_restore_and_export(hosted):
+    settings, _, _, c, as_user, calls = hosted
+    settings.org_tool_grants = {"school": {KEY}}
+    as_user("alice")
+    bot = create(c)
+    assert bot["available_tools"] == [REGISTRY[KEY].summary()]
+    route = f"/api/bots/{bot['id']}"
+    public = f"/api/public/bots/{bot['id']}"
+    assert attach(c, bot, ["unregistered_v1"]).status_code == 422
+    assert attach(c, bot, [KEY, KEY]).status_code == 422
+    assert KEY not in str(bot["rule_checks"])
+    attached = attach(c, bot, [KEY])
+    assert attached.status_code == 200, attached.text
+    bot = attached.json()
+    assert [card["key"] for card in bot["rule_checks"]] == [KEY]
+    body = {"action": "run", "confirmed": True, "key": KEY, "snapshot": str(bot["version"]),
+            "facts": {"start_date": "2024-02-28", "days": 1}}
+    result = c.post(route + "/rule-check", json=body)
+    assert result.status_code == 200, result.text
+    assert "2024-02-29" in result.json()["answer"]
+    assert KEY not in c.get(route + "/workspace").text
+    assert c.post(route + "/export").status_code == 422
+    published = c.post(route + "/publish", json={"version": bot["version"]})
+    assert published.status_code == 200, published.text
+    rev = published.json()["revision_id"]
+    c.cookies.clear()
+    assert [card["key"] for card in c.get(public).json()["rule_checks"]] == [KEY]
+    body["snapshot"] = rev
+    assert c.post(public + "/rule-check", json={**body, "confirmed": False}).status_code == 422
+    result = c.post(public + "/rule-check", json=body)
+    assert result.status_code == 200, result.text
+    assert "2024-02-29" in result.json()["answer"]
+    assert not calls
+
+    settings.org_tool_grants.clear()
+    assert c.get(public).json()["rule_checks"] == []
+    assert c.post(public + "/rule-check", json=body).status_code == 404
+    as_user("alice")
+    assert c.get(route).json()["available_tools"] == []
+    assert c.post(route + "/rule-check", json={**body, "snapshot": str(bot["version"])}).status_code == 404
+    assert c.post(route + "/publish", json={"version": bot["version"]}).status_code == 403
+    assert c.post(route + f"/revisions/{rev}/activate").status_code == 403
+    assert attach(c, bot, [KEY]).status_code == 403
+    assert attach(c, bot, []).status_code == 200
+
+
+def test_cross_org_and_default_are_not_grantable_by_authors(hosted):
+    settings, store, _, c, as_user, _ = hosted
+    settings.org_tool_grants = {"school": {KEY}, DEFAULT_ID: {KEY}}
+    with store.transaction() as db:
+        contributor_workspace(db)
+        db.add(Membership(org_id=DEFAULT_ID, user_id="alice", role="member"))
+    as_user("outsider")
+    other = create(c, "other")
+    assert other["available_tools"] == []
+    assert attach(c, other, [KEY]).status_code == 403
+    as_user("alice")
+    default = create(c, DEFAULT_ID)
+    assert default["available_tools"] == []
+    assert attach(c, default, [KEY]).status_code == 403
+    settings.org_feel_publishers = {DEFAULT_ID: {"alice"}}
+    assert c.get(library(default)).json() == {"can_publish": False, "rules": []}
+
+
+def test_approved_author_can_create_but_not_replace_a_library_rule(hosted):
+    settings, _, _, c, as_user, _ = hosted
+    settings.org_feel_publishers = {"school": {"alice", "outsider"}}
+    as_user("alice")
+    author_rule = sample()
+    bot = save(c, create(c), author_rule)
+    path = library(bot)
+    params = {"version": bot["version"], "key": author_rule["key"]}
+    assert c.get(path).json()["can_publish"] is True
+    assert c.post(path, json=params).status_code == 200
+    assert c.post(path, json=params).status_code == 409
+    as_user("owner")
+    assert c.post(path, json=params).status_code == 200
+    as_user("bob")
+    assert c.get(path).status_code == 404
+    bob_bot = create(c)
+    assert c.get(library(bob_bot)).json() == {"can_publish": False, "rules": [author_rule]}
+    as_user("outsider")
+    assert c.get(library(create(c, "other"))).json() == {"can_publish": True, "rules": []}
+    as_user("alice")
+    settings.org_feel_publishers.clear()
+    assert c.post(path, json=params).status_code == 404
+
+
+@pytest.mark.parametrize("bad", ["[]", '{"school":true}', '{"school":["unknown_v1"]}',
+    '{"school":["calendar_days_v1","calendar_days_v1"]}', '{"school":[],"school":[]}'])
+def test_bad_tool_grant_configuration_fails_closed(bad):
+    with pytest.raises(ValueError, match="TEST_GRANTS"):
+        read_grants(bad, "TEST_GRANTS", REGISTRY)
+
+
+@pytest.mark.parametrize("facts", [
+    {"start_date": "2023-02-29", "days": 1}, {"start_date": "2024-02-28", "days": True},
+    {"start_date": "2024-02-28", "days": 1.5}, {"start_date": "9999-12-31", "days": 1},
+])
+def test_calendar_rejects_invalid_inputs(facts):
+    with pytest.raises(ValueError):
+        REGISTRY[KEY].run(facts)

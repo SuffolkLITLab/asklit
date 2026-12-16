@@ -1,0 +1,103 @@
+"""Reviewed, deployment-owned tool registry; never imports code named by users."""
+import json
+from dataclasses import dataclass
+from datetime import timedelta
+from types import MappingProxyType
+from typing import Callable
+
+from .contributors import DEFAULT_ID
+from .deadline_example import _date
+
+
+@dataclass(frozen=True)
+class Tool:
+    key: str
+    title: str
+    description: str
+    card: Callable
+    run: Callable
+
+    def summary(self):
+        return {"key": self.key, "title": self.title, "description": self.description}
+
+
+KEY = "calendar_days_v1"
+TITLE = "Add calendar days"
+
+
+def _calendar_card():
+    return {"key": KEY, "title": TITLE, "fields": [
+        {"key": "start_date", "label": "Starting date", "type": "text", "format": "date",
+         "question": "What date should we start from? Enter YYYY-MM-DD."},
+        {"key": "days", "label": "Calendar days to add", "type": "number",
+         "question": "How many calendar days should we add (0 to 366)?"},
+    ]}
+
+
+def _calendar_run(facts):
+    if set(facts) != {"start_date", "days"}:
+        raise ValueError("Provide the start date and number of days.")
+    start = _date(facts["start_date"], "start date")
+    days = facts["days"]
+    if type(days) not in (int, float) or not 0 <= days <= 366 or int(days) != days:
+        raise ValueError("Enter a whole number of calendar days from 0 to 366.")
+    try:
+        finish = start + timedelta(days=int(days))
+    except OverflowError:
+        raise ValueError("Choose a date within the supported calendar.") from None
+    return {
+        "status": "matched", "answer": f"The resulting date is {finish.isoformat()}. This is calendar math, not a legal deadline.",
+        "rule": {"title": TITLE, "kind": "calculated", "groups": [[
+            {"label": "Starting date", "op": "equals", "value": start.isoformat()},
+            {"label": "Calendar days added", "op": "equals", "value": int(days)},
+            {"label": "Resulting date", "op": "equals", "value": finish.isoformat()},
+        ]]},
+    }
+
+
+REGISTRY = MappingProxyType({
+    KEY: Tool(KEY, TITLE, "Add whole calendar days to a date. Not a legal deadline.", _calendar_card, _calendar_run),
+})
+
+
+def read_grants(value, name, allowed=None):
+    def unique_map(pairs):
+        result = dict(pairs)
+        if len(result) != len(pairs):
+            raise ValueError
+        return result
+
+    try:
+        data = json.loads(value, object_pairs_hook=unique_map)
+        if not isinstance(data, dict) or any(
+            not org or org.strip() != org or not isinstance(keys, list)
+            or any(not isinstance(key, str) or not key or key.strip() != key
+                   or (allowed is not None and key not in allowed) for key in keys)
+            or len(keys) != len(set(keys)) for org, keys in data.items()
+        ):
+            raise ValueError
+    except (ValueError, TypeError, RecursionError):
+        raise ValueError(f"{name} must map organization IDs to lists of valid IDs.") from None
+    return {org: frozenset(keys) for org, keys in data.items()}
+
+
+def available_tools(settings, org_id, org=None):
+    if org_id == DEFAULT_ID or (org is not None and org.archived):
+        return {}
+    approved = org.registered_tool_grants if org is not None else None
+    if approved is None:
+        approved = settings.org_tool_grants.get(org_id, ())
+    return {key: tool for key, tool in REGISTRY.items() if key in approved}
+
+
+def selected_tools(config, settings, org_id, org=None):
+    allowed = available_tools(settings, org_id, org)
+    return {key: allowed[key] for key in config.get("registered_tools", []) if key in allowed}
+
+
+def may_share_rules(settings, org, member):
+    if org.id == DEFAULT_ID or org.archived or member.role != "member":
+        return False
+    if member.rule_publishing_grant is not None:
+        return member.rule_publishing_grant
+    return member.user_id in settings.org_feel_publishers.get(org.id, ())

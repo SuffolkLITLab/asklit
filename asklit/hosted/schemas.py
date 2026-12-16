@@ -7,6 +7,7 @@ from .voice_pilots import Pilot
 from asklit.prompt_dates import validate_date_tokens
 from .rules import DecisionRule, RULE_LIMIT
 from .built_in_checks import BUILT_IN_CHECKS
+from .tool_registry import REGISTRY
 
 
 class Strict(BaseModel):
@@ -72,6 +73,7 @@ class SourceDetails(Strict):
 
 class BotConfig(Strict):
     rules: list[DecisionRule] = Field(default_factory=list, max_length=RULE_LIMIT)
+    registered_tools: list[str] = Field(default_factory=list, max_length=8)
     built_in_checks: list[Literal["federal_poverty_guideline", "fictional_two_year_deadline", "massachusetts_snap_estimate"]] = Field(default_factory=list, max_length=3)
 
     source_details: list[SourceDetails] = Field(default_factory=list, max_length=100)
@@ -114,9 +116,11 @@ class BotConfig(Strict):
             raise ValueError("Rule keys must be unique.")
         if len(set(self.built_in_checks)) != len(self.built_in_checks):
             raise ValueError("Built-in checks must be unique.")
-        if any(rule.key in BUILT_IN_CHECKS for rule in self.rules):
+        if len(set(self.registered_tools)) != len(self.registered_tools) or any(key not in REGISTRY for key in self.registered_tools):
+            raise ValueError("Choose unique IDs from the deployment tool registry.")
+        if any(rule.key in BUILT_IN_CHECKS or rule.key in REGISTRY for rule in self.rules):
             raise ValueError("This rule ID is reserved for a built-in check.")
-        if (self.rules or self.built_in_checks) and self.voice_enabled and self.voice_model and self.voice_mode in (None, "voice-to-voice"):
+        if (self.rules or self.built_in_checks or self.registered_tools) and self.voice_enabled and self.voice_model and self.voice_mode in (None, "voice-to-voice"):
             raise ValueError("Decision rules work in text chat and transcribed voice, not live voice-to-voice.")
         if self.voice_mode is None:
             return self  # Older drafts may have independent listen and speak settings.

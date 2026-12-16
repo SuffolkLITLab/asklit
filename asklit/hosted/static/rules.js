@@ -409,7 +409,7 @@ function renderRules(message = "") {
     canPublish = response.can_publish;
     library.replaceChildren(el("h3", "Organization rule library"));
     if (!response.rules.length) library.append(el("p", "No shared rules yet."));
-    if (!canPublish) library.append(el("p", "Publishing is only available to administrators outside the default workspace."));
+    if (!canPublish) library.append(el("p", "Only administrators and approved authors can publish to an organization library."));
     for (const rule of response.rules) {
       const item = el("details");
       item.append(el("summary", rule.title), el("p", rule.description));

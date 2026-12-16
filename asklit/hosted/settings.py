@@ -9,11 +9,15 @@ from pathlib import Path
 from urllib.parse import urlparse
 from uuid import UUID
 
+from .tool_registry import REGISTRY, read_grants
+
 
 @dataclass
 class Settings:
     database_url: str = field(repr=False)
     secret_key: str = field(repr=False)
+    org_tool_grants: dict[str, frozenset[str]] = field(default_factory=dict, repr=False)
+    org_feel_publishers: dict[str, frozenset[str]] = field(default_factory=dict, repr=False)
     speech_base_url: str = "https://api.openai.com/v1"
     speech_api_key: str = field(default="", repr=False)
     gemini_api_key: str = field(default="", repr=False)
@@ -251,6 +255,8 @@ class Settings:
             }
         return cls(
             database_url=database,
+            org_tool_grants=read_grants(os.getenv("ASKLIT_ORG_TOOL_GRANTS", "{}"), "ASKLIT_ORG_TOOL_GRANTS", REGISTRY),
+            org_feel_publishers=read_grants(os.getenv("ASKLIT_ORG_FEEL_PUBLISHERS", "{}"), "ASKLIT_ORG_FEEL_PUBLISHERS"),
             monthly_ai_budget_usd=float(os.environ["ASKLIT_MONTHLY_AI_BUDGET_USD"]) if os.getenv("ASKLIT_MONTHLY_AI_BUDGET_USD") else None,
             speech_base_url=os.getenv("ASKLIT_SPEECH_BASE_URL", "https://api.openai.com/v1").rstrip("/"),
             speech_api_key=os.getenv("ASKLIT_SPEECH_API_KEY", ""),

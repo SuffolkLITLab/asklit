@@ -320,6 +320,28 @@ $("insert-today-token").onclick = () => {
   markDirty();
   prompt.focus();
 };
+function renderApprovedTools() {
+  const available = bot.available_tools || [];
+  const selected = new Set(bot.config.registered_tools || []);
+  const revoked = [...selected].some((key) => !available.some((tool) => tool.key === key));
+  const list = $("approved-tool-choices");
+  list.replaceChildren();
+  $("approved-tools").hidden = !available.length && !revoked;
+  $("approved-tools-revoked").hidden = !revoked;
+  available.forEach((tool, i) => {
+    const input = el("input");
+    input.type = "checkbox";
+    input.value = tool.key;
+    input.checked = selected.has(tool.key);
+    const description = el("p", tool.description, "muted");
+    description.id = "approved-tool-description-" + i;
+    input.setAttribute("aria-describedby", description.id);
+    input.addEventListener("change", markDirty);
+    const choice = el("label", undefined, "choice");
+    choice.append(input, el("span", tool.title));
+    list.append(choice, description);
+  });
+}
 function readConfig() {
   readProfile();
   Object.assign(bot.config, {
@@ -341,6 +363,8 @@ function readConfig() {
       $("builtin-deadline").checked && "fictional_two_year_deadline",
       $("builtin-snap").checked && "massachusetts_snap_estimate",
     ].filter(Boolean),
+    registered_tools: [...$("approved-tool-choices").querySelectorAll("input:checked")]
+      .map((input) => input.value),
     upload_prompt: $("upload-prompt").value,
     rubrics: lines($("rubrics").value),
     evaluation: readEvaluation(),
@@ -394,6 +418,7 @@ async function save() {
     instructor_shared: $("instructor-shared").checked,
     instructor_password: $("instructor-password").value || null,
   });
+  renderApprovedTools();
   $("instructor-password").value = "";
   dirty = false;
   $("bot-heading").textContent = bot.title;
@@ -667,6 +692,8 @@ async function openBot(id) {
   $("builtin-poverty").checked = bot.config.built_in_checks?.includes("federal_poverty_guideline") ?? false;
   $("builtin-deadline").checked = bot.config.built_in_checks?.includes("fictional_two_year_deadline") ?? false;
   $("builtin-snap").checked = bot.config.built_in_checks?.includes("massachusetts_snap_estimate") ?? false;
+  $("approved-tools").open = !!bot.config.registered_tools?.length;
+  renderApprovedTools();
   mountPreviewRuleChecks();
   updateGalleryNav(bot.org_id);
   profileIndex = Math.max(
@@ -2473,10 +2500,48 @@ async function adminOrganizations() {
   table.append(body);const wrap=el("div",undefined,"usage-table");wrap.append(table);target.append(wrap);
   $("admin-org-prev").disabled=adminOrgPage===1;$("admin-org-next").disabled=!data.has_more;
 }
+function approvalButton(label, initiallyApproved, path) {
+  let approved = initiallyApproved;
+  const button = action("", async () => {
+    button.disabled = true;
+    const status = $("admin-tool-grants-status");
+    status.textContent = "";
+    try {
+      await api(path, "PUT", {approved: !approved});
+      approved = !approved;
+      update();
+      status.textContent = approved ? `Approved: ${label}.` : `Revoked: ${label}.`;
+    } catch (error) {
+      status.textContent = error.message;
+    } finally {
+      button.disabled = false;
+    }
+  });
+  function update() {
+    button.textContent = (approved ? "Revoke " : "Approve ") + label;
+  }
+  update();
+  return button;
+}
 async function refreshAdminSchool() {
   const org = adminSchool;
-  const [members, invites, usage, speech] = await Promise.all([api(`/operator/organizations/${org.id}/members`),api(`/operator/organizations/${org.id}/invitations`),api(`/operator/organizations/${org.id}/usage?days=${$("admin-org-days").value}`),api(`/operator/organizations/${org.id}/speech`), org.archived ? null : loadPilotControls("admin-voice-pilots", org.id)]);
+  const base = `/operator/organizations/${org.id}`;
+  const [members, invites, usage, speech, tools] = await Promise.all([
+    api(base + "/members"), api(base + "/invitations"), api(base + `/usage?days=${$("admin-org-days").value}`),
+    api(base + "/speech"), org.can_manage_tools ? api(base + "/tool-grants") : null,
+    org.archived ? null : loadPilotControls("admin-voice-pilots", org.id),
+  ]);
   if (adminSchool?.id !== org.id) return;
+  $("admin-tool-grants").hidden = !tools;
+  $("admin-tool-grants-status").textContent = "";
+  const toolList = $("admin-tool-grants-list");
+  toolList.replaceChildren();
+  for (const tool of tools || []) {
+    const item = el("div", undefined, "actions");
+    item.append(el("span", tool.title),
+      approvalButton(tool.title, tool.approved, base + "/tool-grants/" + encodeURIComponent(tool.key)));
+    toolList.append(item, el("p", tool.description, "muted"));
+  }
   $("admin-school-members").replaceChildren();
   if (!members.length) $("admin-school-members").append(el("p", "No members yet. Invite the school’s first author or administrator.", "muted"));
   $("admin-gallery").hidden = org.archived;
@@ -2491,6 +2556,10 @@ async function refreshAdminSchool() {
     const row = el("div", undefined, "actions");
     row.append(el("span", `${member.name} · ${member.email} · ${member.role}${me.approval_required ? " · " + (member.approved ? "Approved" : "Pending approval") : ""}`));
     row.append(action("Manage AskLits", () => manageAccountBots(member)));
+    if (org.can_manage_tools && member.role === "member") {
+      row.append(approvalButton(`rule sharing for ${member.name}`, member.rule_publishing_approved,
+        base + "/members/" + encodeURIComponent(member.id) + "/rule-publishing"));
+    }
     row.append(action("Move to organization", async () => {
       const label = el("label", "Destination organization");
       const select = el("select");

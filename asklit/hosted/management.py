@@ -44,6 +44,7 @@ from .rules import (
     evaluate as evaluate_decision_rule, rule_cards, suggest_conditions,
 )
 from .screening import screen
+from .tool_registry import available_tools, may_share_rules, selected_tools
 from .schemas import (
     GenerateScenarios,
     ScenarioCSV,
@@ -71,7 +72,8 @@ from .security import (
 )
 
 
-def bot_view(bot):
+def bot_view(db, bot, settings):
+    org = db.get(Organization, bot.org_id)
     return {
         "id": bot.id,
         "org_id": bot.org_id,
@@ -80,10 +82,24 @@ def bot_view(bot):
         "version": bot.version,
         "published_id": bot.published_id,
         "config": bot.draft,
-        "rule_checks": rule_cards(bot.draft),
+        "rule_checks": rule_cards(bot.draft, selected_tools(bot.draft, settings, bot.org_id, org).values()),
+        "available_tools": [tool.summary() for tool in available_tools(settings, bot.org_id, org).values()],
         "instructor_notes": bot.instructor_notes,
         "instructor_shared": bool(bot.instructor_password_hash),
     }
+
+
+def require_tool_grants(db, config, settings, org_id):
+    if set(config.get("registered_tools", [])) - available_tools(settings, org_id, db.get(Organization, org_id)).keys():
+        raise HTTPException(403, "Remove tools that are not approved for this organization before saving or publishing.")
+
+
+def library_admin(member):
+    return member.role in {"owner", "admin"}
+
+
+def granted_library_author(settings, bot, org, member):
+    return bot.owner_id == member.user_id and may_share_rules(settings, org, member)
 
 
 def check_version(bot, version):
@@ -360,7 +376,7 @@ def management_router(settings, store, runtime):
             )
             if org_id is not None:
                 stmt = stmt.where(Bot.org_id == org_id)
-            return [{**bot_view(bot), "organization": name} for bot, name in db.execute(stmt)]
+            return [{**bot_view(db, bot, settings), "organization": name} for bot, name in db.execute(stmt)]
 
     @router.get("/bots")
     def bots(request: Request):
@@ -380,7 +396,7 @@ def management_router(settings, store, runtime):
                 )
                 .order_by(Bot.title)
             )
-            return [bot_view(b) for b in rows]
+            return [bot_view(db, b, settings) for b in rows]
 
     @router.post("/bots")
     def new_bot(body: NewBot, request: Request):
@@ -400,13 +416,13 @@ def management_router(settings, store, runtime):
             db.flush()
             ensure_links(db, bot)
             audit(db, session.user_id, bot.org_id, "bot.create", bot.id)
-            return bot_view(bot)
+            return bot_view(db, bot, settings)
 
     @router.get("/bots/{bot_id}")
     def get_bot(bot_id: str, request: Request):
         with store.transaction() as db:
             session = login_session(db, request)
-            return bot_view(accessible_bot(db, bot_id, session.user_id))
+            return bot_view(db, accessible_bot(db, bot_id, session.user_id), settings)
 
     @router.put("/bots/{bot_id}")
     def save_bot(bot_id: str, body: SaveBot, request: Request):
@@ -422,6 +438,7 @@ def management_router(settings, store, runtime):
             session = login_session(db, request, True)
             bot = accessible_bot(db, bot_id, session.user_id, True, allow_operator=True)
             check_version(bot, body.version)
+            require_tool_grants(db, config, settings, bot.org_id)
             if config.get("voice_funding") == "creator" and config.get("voice_model"):
                 model = config["voice_model"]
                 if model not in bot.creator_voice_grants:
@@ -436,7 +453,7 @@ def management_router(settings, store, runtime):
             bot.draft, bot.title, bot.version = config, config["title"], bot.version + 1
             trim_creator_voice_grants(db, bot)
             audit(db, session.user_id, bot.org_id, "bot.save", bot.id)
-            return bot_view(bot)
+            return bot_view(db, bot, settings)
 
     @router.get("/bots/{bot_id}/rules/library")
     def rule_library(bot_id: str, request: Request):
@@ -448,7 +465,7 @@ def management_router(settings, store, runtime):
             member = membership(db, bot.org_id, session.user_id)
             org = db.get(Organization, bot.org_id)
             return {
-                "can_publish": member.role in {"owner", "admin"},
+                "can_publish": library_admin(member) or granted_library_author(settings, bot, org, member),
                 "rules": org.decision_rules,
             }
 
@@ -461,12 +478,17 @@ def management_router(settings, store, runtime):
                 raise HTTPException(403, "The default organization cannot share rules.")
             # The organization lock serializes library edits and membership changes.
             org = db.get(Organization, bot.org_id, with_for_update=True, populate_existing=True)
-            membership(db, bot.org_id, session.user_id, admin=True)
+            member = membership(db, bot.org_id, session.user_id)
+            admin = library_admin(member)
+            if not admin and not granted_library_author(settings, bot, org, member):
+                raise HTTPException(404, "Organization not found.")
             check_version(bot, body.version)
             rule = next((r for r in bot.draft.get("rules", []) if r["key"] == body.key), None)
             if rule is None:
                 raise HTTPException(404, "Save this rule to the AskLit first.")
             library = {r["key"]: r for r in org.decision_rules}
+            if not admin and body.key in library:
+                raise HTTPException(409, "This rule ID is already shared. Pick a new ID or ask an administrator to replace it.")
             if body.key not in library and len(library) >= LIBRARY_LIMIT:
                 raise HTTPException(422, "This organization's rule library is full.")
             library[body.key] = copy.deepcopy(rule)
@@ -531,7 +553,7 @@ def management_router(settings, store, runtime):
                 bot.creator_voice_grants = []
             bot.owner_id = body.owner_id
             audit(db, session.user_id, bot.org_id, "bot.transfer", bot.id)
-            return bot_view(bot)
+            return bot_view(db, bot, settings)
 
     @router.get("/bots/{bot_id}/documents")
     def documents(bot_id: str, request: Request):
@@ -643,7 +665,7 @@ def management_router(settings, store, runtime):
             check_version(bot, body.version)
             docs = ready_documents(db, bot)
             if body.old_name == body.new_name:
-                return bot_view(bot)
+                return bot_view(db, bot, settings)
             if any(d.knowledgebase == body.new_name for d in docs):
                 raise HTTPException(
                     409, "The destination knowledge base already has documents."
@@ -676,7 +698,7 @@ def management_router(settings, store, runtime):
                     details["knowledgebase"] = body.new_name
             bot.draft, bot.version = config, bot.version + 1
             audit(db, session.user_id, bot.org_id, "knowledgebase.rename", bot.id)
-            return bot_view(bot)
+            return bot_view(db, bot, settings)
 
     @router.post("/bots/{bot_id}/publish")
     def publish(bot_id: str, body: Version, request: Request):
@@ -685,6 +707,7 @@ def management_router(settings, store, runtime):
             bot = publication_bot(db, settings, bot_id, session.user_id, allow_operator=True)
             check_version(bot, body.version)
             validate_config(bot.draft, settings)
+            require_tool_grants(db, bot.draft, settings, bot.org_id)
             docs = ready_documents(db, bot)
             revision = Revision(
                 bot_id=bot.id,
@@ -736,6 +759,7 @@ def management_router(settings, store, runtime):
             if not revision or revision.bot_id != bot.id:
                 raise HTTPException(404)
             validate_config(revision.config, settings)
+            require_tool_grants(db, revision.config, settings, bot.org_id)
             bot.published_id = revision.id
             trim_creator_voice_grants(db, bot)
             audit(db, session.user_id, bot.org_id, "bot.rollback", revision.id)
@@ -939,6 +963,8 @@ def management_router(settings, store, runtime):
         with store.transaction() as db:
             session = login_session(db, request, True)
             bot = accessible_bot(db, bot_id, session.user_id, True)
+            if bot.draft.get("registered_tools"):
+                raise HTTPException(422, "Deployment-approved tools cannot be exported to Streamlit.")
             if bot.draft.get("rules") or bot.draft.get("built_in_checks"):
                 raise HTTPException(422, "Rule checks run in Studio only. Download workspace YAML to keep them.")
             docs = ready_documents(db, bot)
@@ -1009,7 +1035,7 @@ def management_router(settings, store, runtime):
             trim_creator_voice_grants(db, bot)
             audit(db, session.user_id, bot.org_id, "workspace.import", bot.id)
             return {
-                "bot": bot_view(bot),
+                "bot": bot_view(db, bot, settings),
                 "files_to_reupload": missing,
                 "notice": "The hosted model preset is operator-controlled. Reupload source files; custom endpoints and image branding were not imported.",
             }

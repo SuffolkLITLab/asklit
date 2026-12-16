@@ -14,6 +14,55 @@ window.AskLitChecks = (() => {
     return control;
   };
 
+  const operators = {
+    equals: "is", not_equals: "is not",
+    less_than: "is less than", less_than_or_equal: "is at most",
+    greater_than: "is more than", greater_than_or_equal: "is at least",
+  };
+  const formatNumber = new Intl.NumberFormat("en", {maximumSignificantDigits: 21});
+
+  function conditionsList(conditions) {
+    const list = node("ul");
+    for (const {label, op, value} of conditions) {
+      const boolean = typeof value === "boolean";
+      const comparison = boolean ? "is" : operators[op];
+      const expected = boolean ? ((op === "not_equals" ? !value : value) ? "Yes" : "No")
+        : typeof value === "number" ? formatNumber.format(value) : `“${value}”`;
+      list.append(node("li", `${label} ${comparison} ${expected}`));
+    }
+    return list;
+  }
+
+  function ruleSummary(rule) {
+    const section = node("div");
+    section.className = "rule-check-explanation";
+    section.append(node("h4", "What the rule checks"));
+    const {kind, groups} = rule;
+    if (kind === "matched") {
+      section.append(node("p", "Your answers matched all of these conditions."), conditionsList(groups[0]));
+      return section;
+    }
+    if (kind === "general" && !groups.length) {
+      section.append(node("p", "This rule gives the same answer to everyone."));
+      return section;
+    }
+    section.append(node("p", kind === "general"
+      ? "No earlier set of conditions matched, so the rule used its general answer."
+      : "No set of conditions matched, so the rule used its default answer."));
+    if (groups.length === 1) {
+      section.append(node("p", "To match, all of these must be true:"), conditionsList(groups[0]));
+    } else if (groups.length > 1) {
+      const details = node("details");
+      details.append(node("summary", "See the conditions"));
+      details.append(node("p", "The rule checks these options in order. All conditions in one option must match."));
+      groups.forEach((group, index) => {
+        details.append(node("h5", "Option " + (index + 1)), conditionsList(group));
+      });
+      section.append(details);
+    }
+    return section;
+  }
+
   function mount(root, rules, snapshot, send, identity, force = false) {
     if (!force && mounted.get(root)?.identity === identity) return;
     mounted.set(root, {identity, reset: () => mount(root, rules, snapshot, send, identity, true)});
@@ -176,7 +225,7 @@ window.AskLitChecks = (() => {
         return;
       }
       if (!root.contains(title)) return;
-      title.textContent = "Check result";
+      title.textContent = result.rule.title;
       const explanation = node("p", result.answer);
       explanation.className = "rule-check-answer";
       const review = node("details");
@@ -188,7 +237,7 @@ window.AskLitChecks = (() => {
           node("dd", typeof value === "boolean" ? value ? "Yes" : "No" : String(value)));
       }
       review.append(list);
-      card.append(explanation, review,
+      card.append(explanation, ruleSummary(result.rule), review,
         button("Change an answer", () => { step = 0; question(); }),
         button("Start over", () => start(true), "quiet"));
       // Announce the result even if the loading heading still holds focus.

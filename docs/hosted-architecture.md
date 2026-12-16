@@ -101,8 +101,10 @@ exact quoted values and cannot choose or produce an outcome. Each card asks
 one question and lets the person accept a suggestion or enter their own
 answer. The final button sends those typed facts to the server, which rejects
 missing or invalid input and returns the first matching row or the authored
-fallback. The explanation is the builder’s fixed answer. A person may change
-answers and re-run the check. General chat may point to the cards, but does
+fallback. The result names the check, shows the builder’s fixed answer and
+explains which published conditions matched, or why a default answer was
+used. Complex unmatched checks show their options on demand. A person may
+inspect the answers used, change them, and re-run the check. General chat may point to the cards, but does
 not execute a rule and is not an eligibility decision.
 
 Organization owners and admins can publish a saved rule to their own

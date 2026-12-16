@@ -5,7 +5,7 @@ from pydantic import ValidationError
 
 from asklit.hosted.contributors import DEFAULT_ID, contributor_workspace
 from asklit.hosted.models import Membership
-from asklit.hosted.rules import DecisionRule, UNKNOWN, evaluate, general_chat_answer, parse_fact
+from asklit.hosted.rules import DecisionRule, UNKNOWN, evaluate, general_chat_answer, parse_fact, run_screen
 
 
 def sample(answer="You may qualify for this example program."):
@@ -178,7 +178,16 @@ def test_guided_check_stays_on_the_saved_rule_and_never_uses_model_for_results(h
     assert c.post(path, json={**run, "facts":{"pay":True, "period":"monthly"}}).status_code == 422
     assert c.post(path, json={**run, "snapshot":"stale"}).status_code == 409
     assert c.post(path, json={**run, "key":"other"}).status_code == 404
-    assert c.post(path, json=run).json() == {"status":"matched", "answer":rule["rows"][0]["answer"]}
+    matched = c.post(path, json=run).json()
+    assert matched["status"] == "matched"
+    assert matched["answer"] == rule["rows"][0]["answer"]
+    assert matched["rule"] == {
+        "title": "Example screening", "kind": "matched",
+        "groups": [[
+            {"label": "Pay period", "op": "not_equals", "value": "weekly"},
+            {"label": "Gross pay", "op": "less_than_or_equal", "value": 1500},
+        ]],
+    }
     assert c.post(path, json={**run, "facts":{"pay":1501, "period":"monthly"}}).json()["answer"] == rule["fallback"]
     assert len(calls) == previous_calls
 
@@ -291,3 +300,26 @@ def test_protected_check_uses_published_revision_and_revocable_access(hosted):
     assert c.patch(f"{base}/passwords/{password['id']}", json={"enabled":False}).status_code == 200
     assert c.post(public + "/rule-check", json=request, headers=token).status_code == 403
     assert not calls
+
+
+def test_result_summary_explains_the_actual_first_match_even_when_answers_are_identical():
+    rule = sample()
+    second = {"conditions":[{"field":"period","op":"equals","value":"Monthly"}],
+              "answer":rule["rows"][0]["answer"]}
+    rule["rows"].append(second)
+    both = {"pay":1500, "period":"monthly"}
+    assert len(run_screen(rule, both)["rule"]["groups"][0]) == 2
+    rule["rows"].reverse()
+    result = run_screen(rule, both)
+    assert result["answer"] == second["answer"]
+    assert result["rule"]["groups"] == [[{"label":"Pay period","op":"equals","value":"Monthly"}]]
+    miss = run_screen(rule, {"pay":1800,"period":"weekly"})
+    assert miss["rule"]["kind"] == "default"
+    assert len(miss["rule"]["groups"]) == 2
+    assert all("answer" not in condition for group in miss["rule"]["groups"] for condition in group)
+    rule["rows"].append({"conditions":[], "answer":"General result."})
+    catch_all = run_screen(rule, {"pay":1800,"period":"weekly"})
+    assert catch_all["rule"]["kind"] == "general"
+    assert catch_all["rule"]["groups"] == miss["rule"]["groups"]
+    rule["rows"] = [rule["rows"][-1]]
+    assert run_screen(rule, both)["rule"] == {"title":rule["title"], "kind":"general", "groups":[]}

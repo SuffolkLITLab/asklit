@@ -208,7 +208,28 @@ def run_screen(rule, facts):
     if any(not valid_fact(f["type"], facts.get(f["key"])) for f in rule["fields"]):
         raise ValueError("Answer every question before running the check.")
     result = evaluate(rule, facts)
-    return {"status": result["status"], "answer": result["answer"]}
+    rows = rule["rows"]
+    labels = {field["key"]: field["label"] for field in rule["fields"]}
+
+    def criteria(row):
+        return [
+            {"label": labels[c["field"]], "op": c["op"], "value": c["value"]}
+            for c in row["conditions"]
+        ]
+
+    if result["status"] == "matched":
+        selected = rows[result["row"] - 1]
+        if selected["conditions"]:
+            explanation = {"kind": "matched", "groups": [criteria(selected)]}
+        else:
+            explanation = {"kind": "general", "groups": [criteria(row) for row in rows[:-1]]}
+    else:
+        explanation = {"kind": "default", "groups": [criteria(row) for row in rows]}
+
+    return {
+        "status": result["status"], "answer": result["answer"],
+        "rule": {"title": rule["title"], **explanation},
+    }
 
 
 def suggest_screen_facts(call, preset, rule, description):

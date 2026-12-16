@@ -961,3 +961,8 @@ footer nav { margin-top: 1rem; font-size: .875rem; }
 .rule-check-choices { display: flex; flex-wrap: wrap; gap: .5rem 1rem; }
 .rule-check-choices label { display: inline-flex; align-items: center; gap: .5rem; }
 .rule-check-choices input[type="radio"] { display: inline-block; width: auto; margin: 0; }
+
+.rule-check-explanation { margin: 1rem 0; overflow-wrap: anywhere; }
+.rule-check-explanation :is(h4, h5) { margin: .75rem 0 .25rem; }
+.rule-check-explanation p { margin: .25rem 0; }
+.rule-check-explanation ul { margin: .25rem 0 .75rem; padding-inline-start: 1.5rem; }

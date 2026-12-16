@@ -4,6 +4,8 @@ import json
 import re
 from itertools import product
 
+from asklit.prompt_dates import render_date_tokens
+
 MAX_CONTEXT_CHARS = 8000
 QUESTION_COLUMN_NAMES = ("input", "question", "query", "prompt", "text")
 EXPECTED_COLUMN_NAMES = (
@@ -35,7 +37,7 @@ def build_experiment_messages(
 
     context = "\n\n".join(context_parts)
     full_system_prompt = (
-        f"{system_prompt}\n\n"
+        f"{render_date_tokens(system_prompt)}\n\n"
         f"RELEVANT CONTEXT FROM THE KNOWLEDGE BASE:\n{context}\n\n"
         "INSTRUCTIONS FOR USING CONTEXT:\n"
         "1. When context is provided and it is relevant, ground the answer in that context before adding general background.\n"

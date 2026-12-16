@@ -1,0 +1,120 @@
+# Import into an empty hosted AskLIT. Synthetic test only, not a public benefits service.
+asklit_workspace:
+  schema_version: 1
+  app_config:
+    app:
+      title: Massachusetts SNAP estimate in FEEL (test)
+      welcome_message: Use Check a rule to try a fictional October 2026 case.
+    prompt_profiles:
+      - key: snap-demo
+        label: SNAP test
+        knowledgebase: default
+        files_enabled: false
+        prompt: This is a fictional test. Direct users to Check a rule. Do not provide a benefit amount or make an eligibility determination in chat.
+    hosted_presentation:
+      student_instructions: For fictional cases only. This example estimates one ongoing month for a Massachusetts household of two with the non-heating utility allowance. Massachusetts DTA determines actual eligibility and benefits.
+    hosted_decision_rules:
+      - key: ma_snap_feel
+        title: Massachusetts SNAP estimate in FEEL (test)
+        description: October 2026 test for a Massachusetts SNAP household of two using the non-heating utility allowance. Use fictional figures only. Not an eligibility decision.
+        fields:
+          - key: standard_case
+            label: Fits this test case
+            type: boolean
+            question: Is this an October 2026 Massachusetts household of two with the non-heating utility allowance, no one 60+ or disabled, and no other income, deductions, or special rules?
+          - key: weekly_pay
+            label: Weekly gross wages ($)
+            type: number
+            question: How much countable gross pay comes in each week? Enter 0 if none.
+          - key: biweekly_pay
+            label: Gross wages every two weeks ($)
+            type: number
+            question: How much countable gross pay comes in every two weeks? Enter 0 if none.
+          - key: twice_monthly_other
+            label: Unearned income paid twice monthly ($)
+            type: number
+            question: How much countable unearned income comes in each time it is paid twice a month? Enter 0 if none.
+          - key: monthly_other
+            label: Unearned income paid monthly ($)
+            type: number
+            question: How much countable unearned income comes in once a month? Enter 0 if none.
+          - key: child_support
+            label: Monthly child support paid ($)
+            type: number
+            question: How much legally obligated child support is paid outside the household each month? Enter 0 if none.
+          - key: dependent_care
+            label: Monthly dependent care ($)
+            type: number
+            question: How much deductible dependent care is paid each month? Enter 0 if none.
+          - key: rent
+            label: Monthly shelter cost ($)
+            type: number
+            question: What is the countable monthly shelter cost before the utility allowance? Enter 0 if none.
+        computed_facts:
+          # Preserve the DTA pay-frequency precision until the required dollar round-up.
+          - key: valid_cents
+            label: Amounts use whole cents
+            type: boolean
+            expression: >-
+              [decimal(weekly_pay,2),decimal(biweekly_pay,2),decimal(twice_monthly_other,2),decimal(monthly_other,2),decimal(child_support,2),decimal(dependent_care,2),decimal(rent,2)]
+              = [weekly_pay,biweekly_pay,twice_monthly_other,monthly_other,child_support,dependent_care,rent]
+          - key: valid_amounts
+            label: Entered amounts pass basic checks
+            type: boolean
+            expression: >-
+              min([weekly_pay, biweekly_pay, twice_monthly_other, monthly_other, child_support, dependent_care, rent]) >= 0
+              and max([weekly_pay, biweekly_pay, twice_monthly_other, monthly_other, child_support, dependent_care, rent]) <= 1000000
+              and valid_cents
+          - key: monthly_earned
+            label: Monthly earned income ($)
+            type: number
+            expression: decimal(weekly_pay * 4.333 + biweekly_pay * 2.167, 5)
+          - key: gross_income
+            label: Countable gross monthly income ($)
+            type: number
+            expression: decimal(monthly_earned + twice_monthly_other * 2 + monthly_other - child_support, 5)
+          - key: adjusted_income
+            label: Adjusted income before shelter deduction ($)
+            type: number
+            expression: max([0, decimal(gross_income - monthly_earned * 0.2 - 217 - dependent_care, 6)])
+          - key: shelter_deduction
+            label: Excess shelter deduction ($)
+            type: number
+            expression: min([769, max([0, decimal(rent + 575 - adjusted_income / 2, 7)])])
+          - key: net_income
+            label: Net monthly income ($)
+            type: number
+            expression: max([0, decimal(adjusted_income - shelter_deduction, 7)])
+          - key: estimated_benefit
+            label: Estimated monthly benefit ($; 0 means no estimate)
+            type: number
+            expression: >-
+              if standard_case and valid_amounts and gross_income >= 0 and gross_income <= 3607
+              then max([25, 562 - ceiling(decimal(net_income * 0.3, 8))]) else 0
+        rows:
+          - conditions:
+              - field: standard_case
+                op: equals
+                value: false
+            answer: This case is outside the October 2026 example. This is not a denial.
+          - conditions:
+              - field: valid_amounts
+                op: equals
+                value: false
+            answer: Check the amounts you entered. This example did not calculate a benefit.
+          - conditions:
+              - field: gross_income
+                op: less_than
+                value: 0
+            answer: Child support paid exceeds the income entered. Check those amounts before estimating.
+          - conditions:
+              - field: gross_income
+                op: greater_than
+                value: 3607
+            answer: The income is over this example's gross guideline. This is not a denial.
+          - conditions:
+              - field: estimated_benefit
+                op: greater_than
+                value: 0
+            answer: Open Calculated facts to see the estimated monthly benefit. Only Massachusetts DTA can decide eligibility.
+        fallback: This example could not produce an estimate. This is not a denial.

@@ -16,3 +16,4 @@ data/model_cache/
 # Data is now tracked for GitHub-based knowledge base persistence
 # !data/uploads/.gitkeep
 # !data/chroma/.gitkeep
+node_modules/

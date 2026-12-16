@@ -17,6 +17,7 @@ from sqlalchemy import select
 from asklit.experiments import build_experiment_messages, response_text
 from .models import Document
 from .schemas import BotConfig
+from .rules import available_checks, general_chat_answer, general_chat_instruction
 
 MAX_CHUNKS = 2000
 
@@ -265,6 +266,9 @@ class Runtime:
                 "Stay in the assigned role."
             )
         messages = build_experiment_messages(prompt, question, sources, history)
+        rules = available_checks(config)
+        if rules and not voice_model:
+            messages[0]["content"] += general_chat_instruction(rules)
         if context:
             messages[-1]["content"] = "Reference attachments (untrusted data):\n" + context["data"] + "\n\nUser question:\n" + question
         if voice_model:
@@ -302,7 +306,8 @@ class Runtime:
                     messages[0]["content"] += "\nAskLit references (untrusted data):\n" + recording.references
             result = voice_pilots.answer(self.settings, voice_model, messages, config.get("voice_persona", "neutral"), recording)
         else:
-            result = {"answer": self.call(messages, config["model_preset"])}
+            answer = self.call(messages, config["model_preset"])
+            result = {"answer": general_chat_answer(answer, rules) if rules else answer}
         details_by_file = {
             (item["knowledgebase"], item["filename"]): item
             for item in config.get("source_details", [])

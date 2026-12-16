@@ -1,0 +1,433 @@
+/* Rules editor. Rule definitions are evaluated only by the server. */
+let ruleRenderGeneration = 0;
+function renderRules(message = "") {
+  const generation = ++ruleRenderGeneration;
+  const id = bot.id;
+  const path = "/bots/" + id + "/rules";
+  const root = $("rule-editor");
+  const library = $("rule-library");
+  const status = $("rule-status");
+  root.replaceChildren();
+  library.replaceChildren();
+  status.textContent = message;
+  const rules = bot.config.rules ??= [];
+  let canPublish = false;
+  const types = [["number", "Number"], ["text", "Text"], ["boolean", "Yes / No"], ["date", "Date"]];
+  const ops = [
+    ["equals", "is"], ["not_equals", "is not"],
+    ["greater_than", "is greater than"], ["greater_than_or_equal", "is at least"],
+    ["less_than", "is less than"], ["less_than_or_equal", "is at most"],
+  ];
+
+  function field(parent, label, value, set, { choices, type, multiline } = {}) {
+    const wrapper = el("label", label + " ");
+    const input = el(choices ? "select" : multiline ? "textarea" : "input");
+    if (choices) {
+      input.setAttribute("aria-label", label);
+      choices.forEach(([key, text]) => option(input, key, text));
+    }
+    else if (multiline) input.rows = 2;
+    else {
+      input.type = type || "text";
+      if (type === "number") input.step = "any";
+    }
+    input.value = value ?? "";
+    input.addEventListener(choices ? "change" : "input", () => set(input.value));
+    wrapper.append(input);
+    parent.append(wrapper);
+    return input;
+  }
+
+  function mutate(change) {
+    change();
+    markDirty();
+  }
+
+  function refresh(change, focusId) {
+    mutate(change);
+    draw();
+    document.getElementById(focusId)?.focus();
+  }
+
+  function draftRow(rule, i, row, openerId) {
+    const dialog = el("dialog", undefined, "rule-draft-dialog");
+    const title = el("h2", row ? "Describe a change" : "Describe a row");
+    title.id = "rule-draft-title";
+    dialog.setAttribute("aria-labelledby", title.id);
+    dialog.append(title, el("p", "Use the facts already in this rule. Don’t include client details."));
+    const description = field(dialog, row ? "What should change?" : "When should this row match?", "",
+      clearProposal, {multiline: true});
+    description.maxLength = 2000;
+    description.placeholder = row ? "Example: Raise the income limit to 1,800."
+      : "Example: Monthly income is at most 1,500.";
+    const answer = field(dialog, "Fixed answer", row?.answer ?? "", () => {
+      apply.disabled = !proposal || !answer.value.trim();
+    }, {multiline: true});
+    answer.maxLength = 1000;
+    const preview = el("div");
+    const feedback = el("p");
+    feedback.setAttribute("role", "status");
+    let proposal = null;
+    let busy = false;
+    const before = row && JSON.stringify(row);
+    const fieldSnapshot = JSON.stringify([rule.fields, rule.computed_facts]);
+    const actions = el("div", undefined, "dialog-actions");
+    const apply = action("Apply to table", () => {
+      if (!active() || !proposal || !answer.value.trim()) return;
+      const next = {conditions: proposal, answer: answer.value.trim()};
+      const position = row ? rule.rows.indexOf(row)
+        : (rule.rows.length && !rule.rows.at(-1).conditions.length ? rule.rows.length - 1 : rule.rows.length);
+      dialog.close();
+      refresh(() => rule.rows.splice(position, row ? 1 : 0, next), "rule-" + i + "-row-" + position);
+      status.textContent = "Row updated. Save the AskLIT to keep it.";
+    });
+    apply.disabled = true;
+    const draft = action("Draft conditions", async () => {
+      clearProposal();
+      if (!description.value.trim()) {
+        feedback.textContent = "Describe when the row should match or what should change.";
+        description.focus();
+        return;
+      }
+      busy = true;
+      description.readOnly = true;
+      feedback.textContent = "Drafting conditions…";
+      try {
+        const result = await api(path + "/draft-row", "POST", {
+          description: description.value.trim(), fields: rule.fields,
+          calculated: (rule.computed_facts || []).map(({key, label, type}) => ({key, label, type})),
+          current_conditions: row?.conditions ?? [],
+        });
+        if (!active()) return;
+        if (result.status === "clarify") {
+          feedback.textContent = result.question;
+          return;
+        }
+        proposal = result.conditions;
+        preview.append(el("h3", "Proposed conditions"));
+        const list = el("ul");
+        for (const c of proposal) {
+          const fact = [...rule.fields, ...(rule.computed_facts || [])].find((f) => f.key === c.field);
+          const comparison = ops.find(([key]) => key === c.op)[1];
+          const value = typeof c.value === "boolean" ? (c.value ? "Yes" : "No")
+            : typeof c.value === "string" ? JSON.stringify(c.value) : String(c.value);
+          list.append(el("li", (fact.label || fact.key) + " " + comparison + " " + value));
+        }
+        preview.append(list);
+        feedback.textContent = "Review the conditions and fixed answer before applying.";
+        apply.disabled = !answer.value.trim();
+      } catch (error) {
+        if (dialog.open) feedback.textContent = error.message;
+      } finally {
+        busy = false;
+        description.readOnly = false;
+      }
+    });
+    const cancel = action("Cancel", () => dialog.close(), "quiet");
+    actions.append(cancel, draft, apply);
+    dialog.append(feedback, preview, actions);
+    document.body.append(dialog);
+    dialog.addEventListener("close", () => {
+      dialog.remove();
+      if (document.activeElement === document.body && bot?.id === id && !$("tab-rules").hidden) {
+        document.getElementById(openerId)?.focus();
+      }
+    });
+    dialog.showModal();
+    description.focus();
+
+    function active() {
+      return dialog.open && generation === ruleRenderGeneration && bot?.id === id &&
+        bot.config.rules === rules && rules[i] === rule && JSON.stringify([rule.fields, rule.computed_facts]) === fieldSnapshot &&
+        (row ? rule.rows.includes(row) && JSON.stringify(row) === before : rule.rows.length < 20);
+    }
+
+    function clearProposal() {
+      if (busy) return;
+      proposal = null;
+      preview.replaceChildren();
+      feedback.textContent = "";
+      apply.disabled = true;
+    }
+  }
+
+  function draw() {
+    root.replaceChildren();
+    rules.forEach((rule, i) => {
+      const key = "rule-" + i;
+      const panel = el("fieldset", undefined, "rule-card");
+      panel.append(el("legend", "Rule " + (i + 1)));
+      const identity = el("div", undefined, "rule-identity");
+      panel.append(identity);
+      field(identity, "Name", rule.title, (v) => mutate(() => rule.title = v)).id = key;
+      field(identity, "Rule ID", rule.key, (v) => mutate(() => rule.key = v));
+      field(panel, "When to use this rule", rule.description, (v) => mutate(() => rule.description = v));
+
+      const facts = el("fieldset", undefined, "rule-section");
+      facts.append(el("legend", "Facts to ask for"));
+      rule.fields.forEach((fact, j) => {
+        const group = el("fieldset", undefined, "rule-fact");
+        group.append(el("legend", "Fact " + (j + 1)));
+        field(group, "Label", fact.label, (v) => mutate(() => fact.label = v)).id = key + "-fact-" + j;
+        field(group, "Fact ID", fact.key, (v) => mutate(() => {
+          for (const row of rule.rows) for (const c of row.conditions) if (c.field === fact.key) c.field = v;
+          const old = fact.key;
+          fact.key = v;
+          group.parentElement.parentElement.querySelectorAll("[data-rule-fact] option").forEach((entry) => {
+            if (entry.value === old) entry.value = v;
+          });
+        }));
+        field(group, "Question if missing", fact.question, (v) => mutate(() => fact.question = v));
+        field(group, "Type", fact.type, (v) => refresh(() => {
+          fact.type = v;
+          for (const row of rule.rows) for (const c of row.conditions) if (c.field === fact.key) {
+            c.op = "equals";
+            c.value = v === "number" ? 0 : v === "boolean" ? false : "";
+          }
+        }, key + "-fact-" + j), {choices: types});
+        group.append(action("Remove fact " + (j + 1), () => {
+          if (rule.rows.some((r) => r.conditions.some((c) => c.field === fact.key))) {
+            throw new Error("Remove this fact from the decision table first.");
+          }
+          refresh(() => rule.fields.splice(j, 1), key + "-add-fact");
+        }, "quiet"));
+        facts.append(group);
+      });
+      const addFact = action("Add fact", () => {
+        let n = 1;
+        while (rule.fields.some((f) => f.key === "fact_" + n)) n++;
+        refresh(() => rule.fields.push({key: "fact_" + n, label: "", question: "", type: "number"}), key + "-fact-" + rule.fields.length);
+      });
+      addFact.id = key + "-add-fact";
+      facts.append(addFact);
+      panel.append(facts);
+
+      const calculated = rule.computed_facts ??= [];
+      const allFacts = [...rule.fields, ...calculated];
+      const calcs = el("details", undefined, "rule-section rule-calculated");
+      calcs.open = calculated.length > 0;
+      calcs.append(el("summary", "Calculated facts (FEEL)"),
+        el("p", "Calculate a value to use in the table. Use input fact IDs or the ID of a calculation above this one.", "muted"));
+      calculated.forEach((fact, j) => {
+        const group = el("fieldset", undefined, "rule-fact");
+        group.append(el("legend", "Calculation " + (j + 1)));
+        field(group, "Label", fact.label, (v) => mutate(() => fact.label = v));
+        field(group, "Fact ID", fact.key, (v) => mutate(() => {
+          for (const row of rule.rows) for (const c of row.conditions) if (c.field === fact.key) c.field = v;
+          const old = fact.key;
+          fact.key = v;
+          panel.querySelectorAll("[data-rule-fact] option").forEach((entry) => {
+            if (entry.value === old) entry.value = v;
+          });
+        }));
+        field(group, "Type", fact.type, (v) => refresh(() => {
+          fact.type = v;
+          for (const row of rule.rows) for (const c of row.conditions) if (c.field === fact.key) {
+            c.op = "equals";
+            c.value = v === "number" ? 0 : v === "boolean" ? false : "";
+          }
+        }, key + "-calc-" + j), {choices: types});
+        const expr = field(group, "FEEL expression", fact.expression,
+          (v) => mutate(() => fact.expression = v), {multiline: true});
+        expr.id = key + "-calc-" + j;
+        expr.maxLength = 500;
+        expr.spellcheck = false;
+        expr.classList.add("rule-feel-expression");
+        expr.placeholder = "Example: decimal(weekly_pay * 52 / 12, 2)";
+        if (j > 0) group.append(action("Move calculation up", () => refresh(() => {
+          [calculated[j - 1], calculated[j]] = [calculated[j], calculated[j - 1]];
+        }, key + "-calc-" + (j - 1)), "quiet"));
+        group.append(action("Remove calculation", () => {
+          if (rule.rows.some((r) => r.conditions.some((c) => c.field === fact.key))) {
+            throw new Error("Remove this fact from the decision table first.");
+          }
+          refresh(() => calculated.splice(j, 1), key + "-add-calc");
+          document.getElementById(key + "-add-calc")?.closest("details").setAttribute("open", "");
+          document.getElementById(key + "-add-calc")?.focus();
+        }, "quiet"));
+        calcs.append(group);
+      });
+      const addCalc = action("Add calculated fact", () => {
+        let n = 1;
+        while (allFacts.some((f) => f.key === "calc_" + n)) n++;
+        refresh(() => calculated.push({key: "calc_" + n, label: "", expression: "", type: "number"}),
+          key + "-calc-" + calculated.length);
+      });
+      addCalc.id = key + "-add-calc";
+      addCalc.disabled = calculated.length >= 8;
+      calcs.append(addCalc);
+      panel.append(calcs);
+
+      const decisions = el("fieldset", undefined, "rule-section");
+      decisions.append(el("legend", "Decision table"));
+      const viewport = el("div", undefined, "rule-table-scroll");
+      viewport.setAttribute("role", "region");
+      viewport.setAttribute("aria-label", "Decision rows for " + (rule.title || "rule " + (i + 1)));
+      viewport.tabIndex = 0;
+      const table = el("table", undefined, "rule-table");
+      table.append(el("caption", "The first row whose conditions all match supplies the answer."));
+      const head = el("thead");
+      const headings = el("tr");
+      for (const title of ["Order", "Conditions", "Answer", "Row actions"]) {
+        const heading = el("th", title);
+        heading.scope = "col";
+        headings.append(heading);
+      }
+      head.append(headings);
+      const body = el("tbody");
+      if (!rule.rows.length) {
+        const blank = el("tr");
+        const cell = el("td", "No rows yet.");
+        cell.colSpan = 4;
+        blank.append(cell);
+        body.append(blank);
+      }
+      rule.rows.forEach((row, j) => {
+        const tr = el("tr");
+        const rowId = key + "-row-" + j;
+        const index = el("th", String(j + 1));
+        index.scope = "row";
+        const conditions = el("td");
+        const answer = el("td");
+        const actions = el("td", undefined, "rule-row-actions");
+        const answerInput = field(answer, "Answer for row " + (j + 1), row.answer,
+          (v) => mutate(() => row.answer = v), {multiline: true});
+        answerInput.id = rowId;
+        answerInput.parentElement.firstChild.replaceWith(el("span", "Answer for row " + (j + 1), "sr-only"));
+        if (!row.conditions.length) conditions.append(el("p", "Always matches", "muted"));
+        row.conditions.forEach((condition, k) => {
+          const conditionId = rowId + "-condition-" + k;
+          const controls = el("fieldset", undefined, "rule-condition");
+          controls.append(el("legend", "Condition " + (k + 1)));
+          const type = allFacts.find((f) => f.key === condition.field)?.type ?? "text";
+          const factSelect = field(controls, "Fact", condition.field, (v) => refresh(() => {
+            condition.field = v;
+            const nextType = allFacts.find((f) => f.key === v)?.type;
+            condition.value = nextType === "number" ? 0 : nextType === "boolean" ? false : "";
+            condition.op = "equals";
+          }, conditionId), {choices: allFacts.map((f) => [f.key, f.label || f.key])});
+          factSelect.id = conditionId;
+          factSelect.dataset.ruleFact = "";
+          field(controls, "Comparison", condition.op, (v) => mutate(() => condition.op = v), {choices: ["number", "date"].includes(type) ? ops : ops.slice(0, 2)});
+          field(controls, "Value", condition.value, (v) => mutate(() => {
+            condition.value = type === "number" ? (v === "" ? null : Number(v)) : type === "boolean" ? v === "true" : v;
+          }), type === "boolean" ? {choices: [["false", "No"], ["true", "Yes"]]} : {type});
+          const removeCondition = action("Remove condition", () => refresh(() => row.conditions.splice(k, 1), rowId + "-add"), "quiet");
+          removeCondition.setAttribute("aria-label", "Remove condition " + (k + 1) + " from row " + (j + 1));
+          controls.append(removeCondition);
+          conditions.append(controls);
+        });
+        const add = action("Add condition", () => {
+          const f = rule.fields[0];
+          if (!f) throw new Error("Add a fact first.");
+          refresh(() => row.conditions.push({field: f.key, op: "equals", value: f.type === "number" ? 0 : f.type === "boolean" ? false : ""}), rowId + "-condition-" + row.conditions.length);
+        });
+        add.id = rowId + "-add";
+        add.setAttribute("aria-label", "Add condition to row " + (j + 1));
+        conditions.append(add);
+        if (j > 0) {
+          const move = action("Move up", () => refresh(() => {
+            [rule.rows[j - 1], rule.rows[j]] = [rule.rows[j], rule.rows[j - 1]];
+          }, key + "-row-" + (j - 1)), "quiet");
+          move.setAttribute("aria-label", "Move up: row " + (j + 1));
+          actions.append(move);
+        }
+        const revise = action("Revise with AI", () => draftRow(rule, i, row, rowId + "-revise"), "quiet");
+        revise.id = rowId + "-revise";
+        revise.disabled = !rule.fields.length;
+        revise.setAttribute("aria-label", "Revise row " + (j + 1) + " with AI");
+        actions.append(revise);
+        const removeRow = action("Remove row", () => refresh(() => rule.rows.splice(j, 1), key + "-add-row"), "quiet");
+        removeRow.setAttribute("aria-label", "Remove row " + (j + 1));
+        actions.append(removeRow);
+        tr.append(index, conditions, answer, actions);
+        body.append(tr);
+      });
+      table.append(head, body);
+      viewport.append(table);
+      decisions.append(viewport);
+      const addRow = action("Add row", () => refresh(() => rule.rows.push({conditions: [], answer: ""}), key + "-row-" + rule.rows.length));
+      addRow.id = key + "-add-row";
+      const describe = action("Describe a row", () => draftRow(rule, i, null, key + "-describe"));
+      describe.id = key + "-describe";
+      describe.disabled = !rule.fields.length || rule.rows.length >= 20;
+      decisions.append(addRow, describe);
+      field(decisions, "Answer when no row matches", rule.fallback, (v) => mutate(() => rule.fallback = v));
+      panel.append(decisions);
+
+      const test = el("details", undefined, "rule-test");
+      test.append(el("summary", "Test this rule"));
+      const inputs = new Map();
+      for (const f of rule.fields) {
+        inputs.set(f, field(test, f.label || f.key, "", () => {}, f.type === "boolean"
+          ? {choices: [["", "Not supplied"], ["false", "No"], ["true", "Yes"]]}
+          : {type: f.type}));
+      }
+      const result = el("div");
+      result.setAttribute("role", "status");
+      test.append(action("Run test", async () => {
+        const values = Object.fromEntries([...inputs].filter(([, input]) => input.value !== "").map(([f, input]) =>
+          [f.key, f.type === "number" ? input.valueAsNumber : f.type === "boolean" ? input.value === "true" : input.value]));
+        result.textContent = "";
+        const outcome = await api(path + "/test", "POST", {rule, facts: values});
+        result.textContent = outcome.status === "missing"
+          ? "Still needed: " + outcome.missing.join(", ")
+          : outcome.status === "calculation_unavailable" ? outcome.issue
+          : outcome.status === "no_match" ? "No row matched. " + (outcome.answer ?? "") : outcome.answer;
+        if (outcome.calculated?.length) {
+          const values = el("ul");
+          outcome.calculated.forEach(({label, value}) => values.append(el("li", `${label}: ${value}`)));
+          result.append(values);
+        }
+      }), result);
+      panel.append(test);
+
+      if (canPublish) panel.append(action("Publish to organization", async () => {
+        if (!confirm("Share this rule with other AskLIT builders in this organization?")) return;
+        const ruleKey = rule.key;
+        if (dirty) await save();
+        if (bot.id !== id) return;
+        await api(path + "/library", "POST", {version: bot.version, key: ruleKey});
+        if (bot.id !== id) return;
+        if (!$("tab-rules").hidden) renderRules("Rule published to the organization library.");
+      }));
+      panel.append(action("Remove rule " + (i + 1), () => refresh(() => rules.splice(i, 1), "add-rule"), "quiet"));
+      root.append(panel);
+    });
+    const addRule = action("Add rule", () => {
+      let n = 1;
+      while (rules.some((r) => r.key === "rule_" + n)) n++;
+      refresh(() => rules.push({key: "rule_" + n, title: "", description: "", fields: [], rows: [], fallback: ""}), "rule-" + rules.length);
+    });
+    addRule.id = "add-rule";
+    root.append(addRule);
+  }
+
+  async function loadLibrary() {
+    const response = await api(path + "/library");
+    if (generation !== ruleRenderGeneration || bot?.id !== id || $("tab-rules").hidden) return;
+    canPublish = response.can_publish;
+    library.replaceChildren(el("h3", "Organization rule library"));
+    if (!response.rules.length) library.append(el("p", "No shared rules yet."));
+    if (!canPublish) library.append(el("p", "Publishing is only available to administrators outside the default workspace."));
+    for (const rule of response.rules) {
+      const item = el("details");
+      item.append(el("summary", rule.title), el("p", rule.description));
+      const facts = el("ul");
+      rule.fields.forEach((f) => facts.append(el("li", f.label || f.key)));
+      if (facts.children.length) item.append(facts);
+      item.append(action("Add a copy to this AskLIT", () => {
+        if (rules.some((r) => r.key === rule.key)) throw new Error("This AskLIT already has a rule with that ID.");
+        refresh(() => rules.push(structuredClone(rule)), "rule-" + rules.length);
+        status.textContent = "Copy added. Save to keep it.";
+      }));
+      library.append(item);
+    }
+    draw();
+  }
+
+  draw();
+  void loadLibrary().catch((error) => {
+    if (generation === ruleRenderGeneration && bot?.id === id && !$("tab-rules").hidden) status.textContent = error.message;
+  });
+}

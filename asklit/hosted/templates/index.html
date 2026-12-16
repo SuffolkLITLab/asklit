@@ -33,7 +33,7 @@
 <script src="/static/voice.js" defer></script><script src="/static/voice-ui.js" defer></script>
 
 
-<script src="/static/sources.js" defer></script><script src="/static/studio.js" defer></script>
+<script src="/static/sources.js" defer></script><script src="/static/rules.js" defer></script><script src="/static/rule-check-voice.js" defer></script><script src="/static/rule-check.js" defer></script><script src="/static/studio.js" defer></script>
 </head>
 <body data-approval-required="{{ 'true' if require_author_approval else 'false' }}">
 <header><a href="/" class="brand"><img src="/static/brand/lit-lab.svg" alt="Suffolk LIT Lab"><span class="product">AskLit <span>Studio</span></span></a><a id="nav-gallery" href="/gallery" class="quiet button" target="_blank" rel="noopener">Gallery</a><button id="operator" class="quiet" hidden>Admin</button><a href="https://assemblyline.suffolklitlab.org/docs/asklits/studio" target="_blank" rel="noopener">Builder guide</a><span id="identity"></span><button id="change-password" class="quiet" hidden>Change password</button><button id="logout" class="quiet" hidden>Sign out</button></header>
@@ -112,7 +112,7 @@
     <div class="heading"><div><h1 id="bot-heading"></h1><p id="save-status" role="status"></p></div>
       <div class="actions"><button id="save">Save</button><button id="publish" class="secondary">Publish</button><a id="open-asklit" target="_blank" rel="noopener" hidden>Open AskLit</a></div></div>
     <nav class="tabs" aria-label="Editor sections">
-      <button data-tab="knowledge">Knowledge bases</button><button data-tab="prompt">Instructions (prompts)</button><button data-tab="appearance">Appearance</button>
+      <button data-tab="knowledge">Knowledge bases</button><button data-tab="prompt">Instructions (prompts)</button><button data-tab="rules" hidden>Rules</button><button data-tab="appearance">Appearance</button>
       <button data-tab="chat">Preview</button><button data-tab="evaluate">Evaluate</button><button data-tab="export">Settings</button>
     </nav>
     <div id="tab-knowledge" class="panel tab">
@@ -130,6 +130,19 @@
       <div class="toolbar prompt-toolbar"><select id="profile"></select><button id="add-profile" type="button" class="quiet">Add prompt</button><button id="prompt-examples" type="button" class="secondary">Start with an example</button></div>
       <label>Instructions the AskLit AI should follow (prompt)<textarea id="prompt" rows="12" maxlength="30000" aria-describedby="prompt-help"></textarea></label>
       <p id="prompt-help" class="muted">This is the prompt to the AI. Describe its role, tasks, tone, and rules to guide how it responds.</p>
+      <div class="actions"><button id="open-rules" type="button" class="quiet">Add decision rules</button></div>
+      <details><summary>Date in this prompt</summary>
+        <p class="muted">Insert <code>{{ "{{today}}" }}</code> for today’s date in UTC, or use <code>{{ "{{today:America/New_York}}" }}</code> for a local date.</p>
+        <button id="insert-today-token" type="button" class="quiet">Insert today’s date</button>
+      </details>
+      <details><summary>Built-in checks</summary>
+        <label class="choice"><input id="builtin-poverty" type="checkbox"><span>Federal poverty guideline lookup</span></label>
+        <p class="muted">Shows the annual HHS guideline for a household size, location, and year. It does not decide eligibility.</p>
+        <label class="choice"><input id="builtin-deadline" type="checkbox"><span>Fictional two-year deadline (demo only)</span></label>
+        <p class="muted">Tests date math with a made-up rule. Not for actual filing deadlines.</p>
+        <label class="choice"><input id="builtin-snap" type="checkbox"><span>Massachusetts SNAP benefit estimate (test)</span></label>
+        <p class="muted">Uses the October 2026 edition. Estimates a full month, not eligibility.</p>
+      </details>
       <details><summary>Conversation starters for users</summary><p id="starters-help" class="muted">Pre-written messages users can click to start common interactions. Clicking a starter fills their message box so they can edit it and send. Write one message per line, in the user’s voice, such as “Help me understand my options.”</p><label>Suggested user messages<textarea id="starters" rows="3" aria-describedby="starters-help"></textarea></label></details>
       <details><summary>Prompt settings</summary>
         <div class="grid"><label>Prompt name <input id="profile-label" maxlength="200"></label><label>Key <input id="profile-key" pattern="[a-z0-9-]+"></label><label>Knowledge base <input id="profile-kb" pattern="[a-z0-9-]+"></label></div>
@@ -178,11 +191,18 @@
         <p class="muted">Notes are saved immediately with Save, separately from the published exercise. They are never sent to the model or included in workspace or Streamlit exports. Use at least 12 characters, or leave blank to keep an existing password. Anyone with this password can read the notes.</p>
       </section>
     </div>
+    <section id="tab-rules" class="panel tab" aria-labelledby="rules-heading" hidden>
+      <h2 id="rules-heading">Rules</h2>
+      <p>Define facts and answers for a decision. Chat can ask for missing facts before running it.</p>
+      <p id="rule-status" role="status"></p>
+      <div id="rule-editor"></div>
+      <div id="rule-library"></div>
+    </section>
     <div id="tab-chat" class="panel tab" hidden>
       <p class="muted"><a href="https://assemblyline.suffolklitlab.org/docs/asklits/studio-evaluation#preview-a-conversation" target="_blank" rel="noopener">Help with previewing conversations</a></p>
       <div class="heading"><h2>Preview</h2><span id="preview-profile" class="muted"></span></div>
       <details id="preview-instructions" open hidden><summary>Instructions</summary><p id="preview-instructions-text" class="long-instructions"></p></details>
-      <p id="preview-opening"></p>
+      <p id="preview-opening"></p><div id="preview-rule-check" hidden></div>
       <div id="preview-starters" class="actions"></div>
       <div id="transcript" class="transcript" aria-live="polite"></div>
 

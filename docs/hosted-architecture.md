@@ -79,3 +79,98 @@ against PostgreSQL (SQLite cannot verify SELECT FOR UPDATE or SKIP LOCKED).
 Run the existing scaffold/export/security tests and browser checks of the new
 editor. Live provider credentials and an internet-facing HTTPS callback are
 deployment prerequisites, not embedded development authentication bypasses.
+
+## Decision rules in Studio
+
+Authors who need rules can choose **Add decision rules** next to the prompt to
+reveal the Rules tab. AskLITs with existing rules show it automatically. The tab attaches up to
+eight tables to an AskLIT. Authors define typed
+facts, the question to ask if a fact is missing, ordered rows, and an answer
+for no match. The table tester evaluates supplied facts without a model call.
+Authors can also describe a new row or request a change to an existing one.
+The configured model proposes conditions over existing facts; an author reviews
+those conditions, supplies the fixed answer, and applies the row before saving.
+The model sees the author’s description and fact definitions, not the fixed
+answer or chat data. It cannot save, publish, or generate the row’s answer.
+Use fictional or general descriptions, not client information.
+
+In public chat and Studio Preview, **Check a rule** starts a guided sequence
+against a published revision or saved draft, respectively. The optional AI
+step sees only the supplied description and field definitions; it proposes
+exact quoted values and cannot choose or produce an outcome. Participants
+can talk through the check in their own words or use one
+question card at a time. In conversation, proposed facts are shown back and
+only count after an explicit confirmation. If the AskLIT permits browser
+voice and the browser supports it, dictation fills an editable answer and
+read-aloud speaks the current question or result. Dictation does not send
+automatically. The server receives the confirmed facts, rejects
+missing or invalid input and returns the first matching row or the authored
+fallback. The result names the check, shows the builder’s fixed answer and
+explains which published conditions matched, or why a default answer was
+used. Complex unmatched checks show their options on demand. A person may
+inspect the answers used, change them, and re-run the check. General chat
+may point to the check, but does
+not execute a rule and is not an eligibility decision.
+
+Organization owners and admins can publish a saved rule to their own
+workspace's library. The default workspace cannot publish shared rules.
+Other authors in the workspace add a copy to their own AskLit; publishing
+an update to the library does not change existing copies or published bot
+revisions. A Studio workspace YAML keeps attached rules, not its organization's
+library. Standalone bundle export and native voice-to-voice do not run rules.
+
+
+## Built-in lookups and prompt dates
+
+Authors can opt into the federal poverty guideline lookup under **Built-in
+checks** next to the prompt. The lookup checks the official HHS API by year,
+geographic zone, and household size. It verifies the returned inputs because
+the API may default unsupported inputs. If the API cannot verify the result,
+the service uses a published table only for the exact requested year. Without
+either source the lookup reports that the year could not be verified. It is
+not a SNAP or other program eligibility check. The separate fictional
+two-year deadline demonstrates date arithmetic and inclusive cutoffs. It is
+not based on a law and omits tolling, discovery, holidays, and extensions.
+
+Use `{{today}}` in an author’s prompt to insert the UTC date at response time
+or `{{today:America/New_York}}` for a specified IANA time zone. The value uses
+ISO date format. No model or external clock service determines the date.
+Participant messages and retrieved documents are not interpolated. Use an
+explicit local time zone when a deadline can turn on a date boundary.
+
+
+The optional Massachusetts SNAP example goes beyond fixed-answer rows. An
+intake adapter collects and confirms facts, then normalizes each countable
+income stream. Small typed arithmetic functions compute monthly gross and
+net values; a separate first-match table decides whether to estimate or
+flag a review. This specific built-in is policy code, not a rule that
+can be rewritten by authors; author-created rules can use FEEL independently. See the [example](../examples/ma-snap-estimate-2026-10.md).
+
+### Authoring FEEL calculations
+
+Open **Calculated facts (FEEL)** in a rule, give the result a fact ID and
+type, and write its expression. For example, if `weekly_pay` is an input,
+`decimal(weekly_pay * 52 / 12, 2)` can supply a number to the decision
+table. For a calendar example, a date input `event_date` plus
+`duration("P2Y")` can supply a date. This is general calendar arithmetic, not
+a legal deadline formula. Each calculation can read the confirmed input facts
+and previously listed calculations. Try values in **Test this rule** to see
+the calculated value and the fixed row answer.
+
+AskLIT runs actual FEEL using
+[@bpmn-io/feelin](https://github.com/bpmn-io/feelin), not Python or a custom
+expression language. The initial subset supports decimal-literal arithmetic,
+comparisons, Boolean conditions, lists for aggregates, and date/duration
+calculations. It does not accept unrestricted FEEL or DMN import: no author
+functions, dynamic invocations, clock calls, list comprehensions, or general
+object access. Unknown names are rejected; an invalid, missing or
+mismatched calculation stops the check rather than choosing a fallback.
+The underlying engine uses JavaScript numbers; use explicit `decimal(..., n)`
+rounding or integer minor units where exact comparisons matter, and test
+both sides of policy cutoffs. SNAP’s versioned calculator uses its own
+decimal arithmetic and does not depend on FEEL numeric rounding.
+
+For local hosted development and tests, install Node.js 24 and run
+`npm ci --prefix asklit/hosted/feel_runtime --ignore-scripts`. The hosted
+Dockerfile and CI install the pinned dependencies. The worker receives only a
+bounded JSON request and has no app credentials or custom callbacks.

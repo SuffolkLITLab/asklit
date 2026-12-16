@@ -92,7 +92,7 @@ async function api(path, method = "GET", data, asBlob = false, playback = null) 
     : null;
 }
 function show(section) {
-  if (section !== "editor") previewVoice.stop();
+  if (section !== "editor") { previewVoice.stop(); AskLitChecks.stop($("preview-rule-check")); }
   notice("");
   document.querySelectorAll(".menu").forEach((menu) => (menu.open = false));
   for (const id of ["login", "invitation", "approval", "service-admin", "dashboard", "organization", "editor"])
@@ -311,6 +311,15 @@ $("multiple-prompts").addEventListener("change", () => {
 $("uploads-enabled").addEventListener("change", () => {
   $("upload-prompt-group").hidden = !$("uploads-enabled").checked;
 });
+$("builtin-poverty").addEventListener("change", markDirty);
+$("builtin-deadline").addEventListener("change", markDirty);
+$("builtin-snap").addEventListener("change", markDirty);
+$("insert-today-token").onclick = () => {
+  const prompt = $("prompt");
+  prompt.setRangeText("{{today}}", prompt.selectionStart, prompt.selectionEnd, "end");
+  markDirty();
+  prompt.focus();
+};
 function readConfig() {
   readProfile();
   Object.assign(bot.config, {
@@ -327,6 +336,11 @@ function readConfig() {
     model_preset: $("model").value,
     top_k: Number($("top-k").value),
     uploads_enabled: $("uploads-enabled").checked,
+    built_in_checks: [
+      $("builtin-poverty").checked && "federal_poverty_guideline",
+      $("builtin-deadline").checked && "fictional_two_year_deadline",
+      $("builtin-snap").checked && "massachusetts_snap_estimate",
+    ].filter(Boolean),
     upload_prompt: $("upload-prompt").value,
     rubrics: lines($("rubrics").value),
     evaluation: readEvaluation(),
@@ -364,6 +378,7 @@ async function save() {
       ].includes(input.id) &&
       !input.id.startsWith("sharing-") &&
       !input.id.startsWith("password-") &&
+      !input.closest("#preview-rule-check") &&
       !input.validity.valid,
   );
   if (invalid) {
@@ -384,6 +399,8 @@ async function save() {
   $("bot-heading").textContent = bot.title;
   $("integration-bot-id").textContent = bot.id;
   $("save-status").textContent = "Saved";
+  if (!$("tab-rules").hidden) renderRules();
+  mountPreviewRuleChecks();
   renderEvaluationOptions();
   renderAppearancePrompts();
   $("preview-attach").hidden = !bot.config.uploads_enabled;
@@ -646,6 +663,11 @@ async function openBot(id) {
     return;
   clearInterval(polling);
   bot = await api(`/bots/${id}`);
+  setRulesTab(Boolean(bot.config.rules?.length));
+  $("builtin-poverty").checked = bot.config.built_in_checks?.includes("federal_poverty_guideline") ?? false;
+  $("builtin-deadline").checked = bot.config.built_in_checks?.includes("fictional_two_year_deadline") ?? false;
+  $("builtin-snap").checked = bot.config.built_in_checks?.includes("massachusetts_snap_estimate") ?? false;
+  mountPreviewRuleChecks();
   updateGalleryNav(bot.org_id);
   profileIndex = Math.max(
     0,
@@ -710,8 +732,21 @@ async function openBot(id) {
     4000,
   );
 }
+function setRulesTab(visible) {
+  const tab = document.querySelector('[data-tab="rules"]');
+  tab.hidden = !visible;
+  $("open-rules").textContent = visible ? "Open Rules" : "Add decision rules";
+  return tab;
+}
+
+$("open-rules").onclick = () => {
+  const rulesTab = setRulesTab(true);
+  selectTab("rules");
+  rulesTab.focus();
+};
+
 function selectTab(tab) {
-  if (tab !== "chat") previewVoice.stop();
+  if (tab !== "chat") { previewVoice.stop(); AskLitChecks.stop($("preview-rule-check")); }
   else {
     renderPreviewIntro();
     syncPreviewVoicePolicy?.();
@@ -729,6 +764,7 @@ function selectTab(tab) {
     .forEach((e) =>
       e.setAttribute("aria-current", String(e.dataset.tab === tab)),
     );
+  if (tab === "rules") renderRules();
 }
 document
   .querySelectorAll("[data-tab]")
@@ -1119,6 +1155,15 @@ $("upload").onsubmit = (e) => {
     await refreshResources();
   });
 };
+function mountPreviewRuleChecks() {
+  const {id, version, config} = bot;
+  AskLitChecks.mount($("preview-rule-check"), bot.rule_checks || [], String(version),
+    (body) => api(`/bots/${id}/rule-check`, "POST", body), id + ":" + version,
+    config.voice_enabled !== false && config.voice_mode !== "stt-llm-tts" &&
+      config.voice_listen !== "service" && config.voice_speak !== "service"
+      ? {lang: () => $("preview-voice-lang").value, beforeStart: () => previewVoice.stop()}
+      : null);
+}
 function renderPreviewIntro() {
   $("transcript").querySelectorAll(".message > details").forEach((reference) => {
     reference.hidden = !$("show-citations").checked;
@@ -1150,6 +1195,7 @@ function appendMessage(role, text, sources = []) {
   return box;
 }
 async function submitPreview(e, audio, live, spokenText) {
+  AskLitChecks.stop($("preview-rule-check"));
   e.preventDefault();
   if (previewUploadBusy) { previewVoice.stop(); return; }
   if (!live) previewVoice.wait();
@@ -1199,7 +1245,9 @@ async function submitPreview(e, audio, live, spokenText) {
   } finally { if (!answered && !usingBrowser && previewVoice.isActive()) previewVoice.stop(); previewVoice.setBusy(false); }
 };
 $("preview").onsubmit = e => submitPreview(e);
+$("preview-voice-toggle").addEventListener("click", () => AskLitChecks.stop($("preview-rule-check")), true);
 bind("clear-preview", async () => {
+  AskLitChecks.reset($("preview-rule-check"));
   history = [];
   previewGeneration++;
   previewVoice.stop();
@@ -2711,6 +2759,24 @@ const PROMPT_EXAMPLES = [
       "Am I using the right form for my situation?",
       "What documents or details do I need before I start?",
       "What does this section of the form mean?",
+    ],
+  },
+  {
+    id: "appointment-prep",
+    title: "Legal aid appointment prep",
+    summary: "Use the clinic’s local date to put appointment times in context and help people get ready.",
+    badge: "Uses the local date",
+    prompt: [
+      "You help people get ready for a legal aid appointment. Today at the clinic is {{today:America/New_York}}.",
+      "Use that date to understand words like today and tomorrow. Repeat the exact calendar date from a confirmed appointment notice or an unambiguous answer from the user. If the date is unclear, ask rather than guessing.",
+      "Use the clinic’s reference materials for what to bring and how to contact the office. Don’t invent hours, claim a slot is available, or calculate a court or filing deadline.",
+      "Give a short checklist. Don’t ask for names, case numbers, or copies of documents.",
+    ].join("\n"),
+    welcome: "I can help you get ready for your legal aid appointment. What does your notice say about the date and time?",
+    starters: [
+      "My appointment is tomorrow. What should I confirm before I go?",
+      "My notice says Friday at 9. How can I make sure which Friday it means?",
+      "What should I bring to my appointment?",
     ],
   },
 ];

@@ -61,11 +61,11 @@ function setupExamples(initialPrompt = 'You are a helpful assistant.', confirmRe
   };
 }
 
-test('defines all 4 expected starter examples with only memo-feedback enabling uploads', () => {
+test('defines all 5 expected starter examples with only memo-feedback enabling uploads', () => {
   const ui = setupExamples();
   assert.deepEqual(
     Array.from(ui.examples.map((e) => e.id)),
-    ['client-intake', 'clinic-reflection', 'memo-feedback', 'form-faq']
+    ['client-intake', 'clinic-reflection', 'memo-feedback', 'form-faq', 'appointment-prep']
   );
   for (const example of ui.examples) {
     assert.ok(example.title.length > 0);
@@ -86,7 +86,7 @@ test('applying memo-feedback onto default prompt enables uploads and fills uploa
   const ui = setupExamples('You are a helpful assistant.');
   ui.openPromptExamples();
   assert.equal(ui.$('prompt-examples-dialog').modalShown, true);
-  assert.equal(ui.$('prompt-examples-list').children.length, 4);
+  assert.equal(ui.$('prompt-examples-list').children.length, 5);
 
   const memo = ui.examples.find((e) => e.id === 'memo-feedback');
   const applied = ui.applyPromptExample(memo);
@@ -135,4 +135,13 @@ test('custom starters or welcome also trigger confirmation and cards use phrasin
   const firstCard = ui.$('prompt-examples-list').children[0];
   assert.equal(firstCard.tag, 'button');
   assert.ok(firstCard.children.every((child) => child.tag === 'span'));
+});
+
+test('appointment prep keeps the timezone token in the author prompt only', () => {
+  const ui = setupExamples('');
+  const example = ui.examples.find((e) => e.id === 'appointment-prep');
+  assert.equal(ui.applyPromptExample(example), true);
+  assert.match(ui.$('prompt').value, /\{\{today:America\/New_York\}\}/);
+  assert.doesNotMatch(ui.$('welcome').value + ui.$('starters').value, /\{\{today/);
+  assert.equal(ui.$('uploads-enabled').checked, false);
 });

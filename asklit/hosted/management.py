@@ -39,6 +39,11 @@ from .models import (
     uid,
 )
 from .runtime import MAX_CHUNKS, profile_for, selected_documents, validate_config
+from .rules import (
+    LIBRARY_LIMIT, RowDraftRequest, RulePublish, RuleTest, ScreenInput,
+    evaluate as evaluate_decision_rule, rule_cards, suggest_conditions,
+)
+from .screening import screen
 from .schemas import (
     GenerateScenarios,
     ScenarioCSV,
@@ -75,6 +80,7 @@ def bot_view(bot):
         "version": bot.version,
         "published_id": bot.published_id,
         "config": bot.draft,
+        "rule_checks": rule_cards(bot.draft),
         "instructor_notes": bot.instructor_notes,
         "instructor_shared": bool(bot.instructor_password_hash),
     }
@@ -431,6 +437,78 @@ def management_router(settings, store, runtime):
             trim_creator_voice_grants(db, bot)
             audit(db, session.user_id, bot.org_id, "bot.save", bot.id)
             return bot_view(bot)
+
+    @router.get("/bots/{bot_id}/rules/library")
+    def rule_library(bot_id: str, request: Request):
+        with store.transaction() as db:
+            session = login_session(db, request)
+            bot = accessible_bot(db, bot_id, session.user_id)
+            if bot.org_id == DEFAULT_ID:
+                return {"can_publish": False, "rules": []}
+            member = membership(db, bot.org_id, session.user_id)
+            org = db.get(Organization, bot.org_id)
+            return {
+                "can_publish": member.role in {"owner", "admin"},
+                "rules": org.decision_rules,
+            }
+
+    @router.post("/bots/{bot_id}/rules/library")
+    def publish_rule(bot_id: str, body: RulePublish, request: Request):
+        with store.transaction() as db:
+            session = login_session(db, request, True)
+            bot = accessible_bot(db, bot_id, session.user_id)
+            if bot.org_id == DEFAULT_ID:
+                raise HTTPException(403, "The default organization cannot share rules.")
+            # The organization lock serializes library edits and membership changes.
+            org = db.get(Organization, bot.org_id, with_for_update=True, populate_existing=True)
+            membership(db, bot.org_id, session.user_id, admin=True)
+            check_version(bot, body.version)
+            rule = next((r for r in bot.draft.get("rules", []) if r["key"] == body.key), None)
+            if rule is None:
+                raise HTTPException(404, "Save this rule to the AskLit first.")
+            library = {r["key"]: r for r in org.decision_rules}
+            if body.key not in library and len(library) >= LIBRARY_LIMIT:
+                raise HTTPException(422, "This organization's rule library is full.")
+            library[body.key] = copy.deepcopy(rule)
+            org.decision_rules = list(library.values())
+            audit(db, session.user_id, bot.org_id, "rule.publish", body.key)
+            return {"can_publish": True, "rules": org.decision_rules}
+
+    @router.post("/bots/{bot_id}/rules/draft-row")
+    def draft_rule_row(bot_id: str, body: RowDraftRequest, request: Request):
+        with store.transaction() as db:
+            session = login_session(db, request, True)
+            bot = accessible_bot(db, bot_id, session.user_id)
+            preset = bot.draft.get("model_preset", settings.default_model_preset)
+            if preset not in settings.models:
+                raise HTTPException(422, "Save this AskLIT with an available model first.")
+            reserve_calls(db, bot.org_id, settings)
+            audit(db, session.user_id, bot.org_id, "rule.draft_row", bot.id)
+        try:
+            with meter(store, bot, "rule_authoring"):
+                return suggest_conditions(runtime.call, preset, body)
+        except HTTPException:
+            raise
+        except Exception:
+            raise HTTPException(
+                502, "Could not draft conditions. Try rephrasing or edit the row directly."
+            ) from None
+
+    @router.post("/bots/{bot_id}/rule-check")
+    def preview_rule_check(bot_id: str, body: ScreenInput, request: Request):
+        def authorize(db):
+            session = login_session(db, request, True)
+            bot = accessible_bot(db, bot_id, session.user_id)
+            return bot, bot.draft, bot.version
+
+        return screen(store, settings, runtime, body, authorize, audience="authoring")
+
+    @router.post("/bots/{bot_id}/rules/test")
+    def test_rule(bot_id: str, body: RuleTest, request: Request):
+        with store.transaction() as db:
+            session = login_session(db, request, True)
+            accessible_bot(db, bot_id, session.user_id)
+        return evaluate_decision_rule(body.rule.model_dump(), body.facts)
 
     @router.delete("/bots/{bot_id}")
     def archive_bot(bot_id: str, request: Request):
@@ -861,6 +939,8 @@ def management_router(settings, store, runtime):
         with store.transaction() as db:
             session = login_session(db, request, True)
             bot = accessible_bot(db, bot_id, session.user_id, True)
+            if bot.draft.get("rules") or bot.draft.get("built_in_checks"):
+                raise HTTPException(422, "Rule checks run in Studio only. Download workspace YAML to keep them.")
             docs = ready_documents(db, bot)
             return enqueue(
                 db,

@@ -1,0 +1,140 @@
+"""Integration coverage using the pinned real FEEL evaluator, not a mock."""
+
+import copy
+
+import pytest
+from pydantic import ValidationError
+
+from asklit.hosted.feel_calculations import FeelError, run_feel
+from asklit.hosted.rules import DecisionRule, evaluate, run_screen
+from test_decision_rules import create, save
+
+
+def example():
+    return {
+        "key": "fictional_screen",
+        "title": "Fictional screening",
+        "description": "A made-up example of a monthly-screen rule.",
+        "fields": [
+            {"key": "weekly_pay", "label": "Weekly gross pay", "type": "number", "question": "What is your weekly gross pay?"},
+            {"key": "other", "label": "Other monthly income", "type": "number", "question": "What is your other monthly income?"},
+        ],
+        "computed_facts": [
+            {"key": "normalized_pay", "label": "Monthly gross pay", "type": "number",
+             "expression": "decimal(weekly_pay * 4.333, 2)"},
+            {"key": "monthly_total", "label": "Total monthly income", "type": "number",
+             "expression": "sum([normalized_pay, other])"},
+        ],
+        "rows": [
+            {"conditions": [{"field": "monthly_total", "op": "less_than_or_equal", "value": 2600}],
+             "answer": "You meet the income guideline for this fictional example."}
+        ],
+        "fallback": "This fictional income guideline did not match.",
+    }
+
+
+def expression(text, result_type="number"):
+    return {"key": "derived_value", "label": "Derived value", "type": result_type, "expression": text}
+
+
+def test_actual_feel_numbers_order_and_explicit_rounding():
+    calc = run_feel([expression("decimal(0.1 + 0.2, 2)")], {}, {})
+    assert calc == {"derived_value": 0.3}
+    rule = DecisionRule.model_validate(example()).model_dump()
+    result = run_screen(rule, {"weekly_pay": 600, "other": 0.20})
+    assert result["status"] == "matched"
+    assert result["calculated"] == [
+        {"label": "Monthly gross pay", "value": 2599.8},
+        {"label": "Total monthly income", "value": 2600},
+    ]
+    assert run_screen(rule, {"weekly_pay": 600, "other": .21})["status"] == "no_match"
+    assert evaluate(rule, {"weekly_pay": 600})["status"] == "missing"
+    with pytest.raises(ValueError, match="unknown answer"):
+        run_screen(rule, {"weekly_pay": 600, "other": 100, "monthly_total": 0})
+
+
+def test_feel_leap_day_supplies_a_date_condition():
+    rule = example()
+    rule["fields"] = [{"key":"event_date", "label":"Event date", "type":"date", "question":"When?"}]
+    rule["computed_facts"] = [expression('event_date + duration("P2Y")', "date")]
+    rule["rows"][0]["conditions"] = [{"field":"derived_value", "op":"less_than_or_equal", "value":"2026-02-28"}]
+    validated = DecisionRule.model_validate(rule).model_dump()
+    result = run_screen(validated, {"event_date": "2024-02-29"})
+    assert result["status"] == "matched"
+    assert result["calculated"][0]["value"] == "2026-02-28"
+    assert evaluate(validated, {"event_date": "2023-02-29"})["status"] == "missing"
+
+
+@pytest.mark.parametrize("formula", [
+    "today()", "now()", "today ()", "today/**/()", "unknown_field + other",
+    "monthly_total + 1", "for x in [1, 2] return x", "1e309", "null", "2 ** 1000000",
+    'replace("abc", "b", "z")', "constructor", 'get value({x:1},"x")',
+])
+def test_rejects_out_of_scope_feel_and_unknown_or_forward_references(formula):
+    rule = example()
+    rule["computed_facts"][0]["expression"] = formula
+    with pytest.raises(ValidationError):
+        DecisionRule.model_validate(rule)
+
+
+@pytest.mark.parametrize("formula", ["weekly_pay / 0", '"not a number"', 'if weekly_pay > 0 then "text" else 3'])
+def test_runtime_errors_never_fall_through_to_an_answer(formula):
+    rule = example()
+    rule["computed_facts"][0]["expression"] = formula
+    rule = DecisionRule.model_validate(rule).model_dump()
+    inputs = {"weekly_pay": 600, "other": 0}
+    assert evaluate(rule, inputs)["status"] == "calculation_unavailable"
+    public = run_screen(rule, inputs)
+    assert public["status"] == "calculation_unavailable"
+    assert "did not make a decision" in public["answer"]
+    assert "issue" not in public
+    assert rule["fallback"] not in public["answer"]
+
+
+def test_formulas_survive_save_export_and_publish_but_are_not_public_metadata(hosted):
+    _, _, _, c, as_user, calls = hosted
+    as_user("alice")
+    rule = example()
+    bot = save(c, create(c), copy.deepcopy(rule))
+    api = f"/api/bots/{bot['id']}"
+    published = f"/api/public/bots/{bot['id']}"
+    assert "decimal(weekly_pay * 4.333, 2)" in c.get(api + "/workspace").text
+    test = c.post(api + "/rules/test", json={"rule": rule, "facts": {"weekly_pay": 600, "other": 0}})
+    assert test.json()["calculated"][-1]["value"] == 2599.8
+    c.post(api + "/publish", json={"version": bot["version"]}).raise_for_status()
+    metadata = c.get(published).json()
+    assert metadata["rule_checks"][0]["fields"] == rule["fields"]
+    assert "decimal(" not in str(metadata)
+    response = c.post(published + "/rule-check", json={
+        "action": "run", "key": rule["key"], "snapshot": metadata["rule_snapshot"],
+        "confirmed": True, "facts": {"weekly_pay": 600, "other": 0},
+    })
+    assert response.status_code == 200, response.text
+    assert response.json()["calculated"][-1] == {"label": "Total monthly income", "value": 2599.8}
+    assert not calls
+
+
+def test_rejects_privileged_and_duplicate_field_names():
+    rule = example()
+    rule["fields"][0]["key"] = "constructor"
+    with pytest.raises(ValidationError):
+        DecisionRule.model_validate(rule)
+    with pytest.raises(FeelError):
+        run_feel([expression("1 + 1")], {"constructor":1}, {})
+
+
+def test_intermediate_failure_is_not_hidden_by_a_comparison_or_if():
+    facts = {"a": 1, "b": 0}
+    with pytest.raises(FeelError):
+        run_feel([expression("a / b = 2", "boolean")], facts, {})
+    with pytest.raises(FeelError):
+        run_feel([expression("if a / b > 2 then 1 else 0")], facts, {})
+    with pytest.raises(FeelError):
+        run_feel([expression("if a then 1 else 2")], facts, {})
+    assert run_feel([expression("if b = 0 then 0 else a / b")], facts, {}) == {"derived_value": 0}
+    assert run_feel([expression("false and (a / b = 1)", "boolean")], facts, {}) == {"derived_value": False}
+
+
+def test_calculated_dates_outside_the_date_domain_fail_closed():
+    with pytest.raises(FeelError):
+        run_feel([expression('date("0001-01-01") - duration("P1Y")', "date")], {}, {})

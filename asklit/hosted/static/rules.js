@@ -168,7 +168,7 @@ function renderRules(message = "") {
           const move = action("Move up", () => refresh(() => {
             [rule.rows[j - 1], rule.rows[j]] = [rule.rows[j], rule.rows[j - 1]];
           }, key + "-row-" + (j - 1)), "quiet");
-          move.setAttribute("aria-label", "Move row " + (j + 1) + " up");
+          move.setAttribute("aria-label", "Move up: row " + (j + 1));
           actions.append(move);
         }
         const removeRow = action("Remove row", () => refresh(() => rule.rows.splice(j, 1), key + "-add-row"), "quiet");

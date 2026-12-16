@@ -6,6 +6,7 @@ from .built_in_checks import BUILT_IN_CHECKS, POVERTY
 from .rules import ScreenSuggest, available_checks, direct_screen_fact, run_screen, suggest_screen_facts
 from .security import reserve_calls
 from .usage import meter
+from .models import Organization
 from .tool_registry import selected_tools
 
 
@@ -14,7 +15,7 @@ def screen(store, settings, runtime, body, authorize, *, audience, throttle=None
         bot, config, snapshot = authorize(db)
         if body.snapshot != str(snapshot):
             raise HTTPException(409, "This check changed. Reload the page and start again.")
-        tool = selected_tools(config, settings, bot.org_id).get(body.key)
+        tool = selected_tools(config, settings, bot.org_id, db.get(Organization, bot.org_id)).get(body.key)
         rule = tool.card() if tool else next((r for r in available_checks(config) if r["key"] == body.key), None)
         if rule is None:
             raise HTTPException(404, "This check is not available.")

@@ -6,6 +6,7 @@ from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import select, func, or_
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import undefer
 from .contributors import DEFAULT_ID
 from .schemas import GallerySettings
 from .sharing import set_gallery
@@ -14,6 +15,7 @@ from .models import Organization, OrganizationAlias, Membership, User, Invitatio
 from .local_accounts import username
 from .security import audit, digest, token
 from .usage import platform_operator, usage_report
+from .tool_registry import REGISTRY, available_tools, may_share_rules
 
 
 class NewOrganization(BaseModel):
@@ -32,6 +34,11 @@ class PaidSpeechSettings(BaseModel):
     model_config = ConfigDict(extra='forbid')
     paid_voice_enabled: bool
     paid_voice_daily_calls: int = Field(ge=1, le=5000)
+
+
+class ApprovalToggle(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    approved: bool
 
 
 class SchoolInvite(BaseModel):
@@ -64,7 +71,7 @@ def admin_organizations_router(settings, store):
             for row in usage_report(db,days)['rows']:
                 if row['org_id'] in usage:
                     for key in usage[row['org_id']]:usage[row['org_id']][key]+=row[key]
-            return {'page':page,'has_more':len(orgs)>100,'days':days,'organizations':[{'id':o.id,'name':o.name,'slug':o.slug,'gallery_name': o.gallery_name or o.name,'gallery_enabled':o.gallery_enabled,'gallery_url': settings.base_url + '/' + (o.slug or 'org-' + o.id),'archived':o.archived,'members':counts.get(o.id,(0,0))[0],'approved_members':counts.get(o.id,(0,0))[1],**usage[o.id]} for o in orgs[:100]]}
+            return {'page':page,'has_more':len(orgs)>100,'days':days,'organizations':[{'id':o.id,'name':o.name,'slug':o.slug,'gallery_name': o.gallery_name or o.name,'gallery_enabled':o.gallery_enabled,'gallery_url': settings.base_url + '/' + (o.slug or 'org-' + o.id),'archived':o.archived,'can_manage_tools':o.id != DEFAULT_ID and not o.archived,'members':counts.get(o.id,(0,0))[0],'approved_members':counts.get(o.id,(0,0))[1],**usage[o.id]} for o in orgs[:100]]}
 
     @router.post('/organizations')
     def create(body: NewOrganization, request: Request):
@@ -134,12 +141,64 @@ def admin_organizations_router(settings, store):
             if not db.get(Organization,org_id):raise HTTPException(404,'Organization not found.')
             return usage_report(db,days,org_id)
 
+    def active_tool_org(db, org_id, lock=False):
+        if org_id == DEFAULT_ID:
+            raise HTTPException(404, "Active organization not found.")
+        org = db.get(Organization, org_id, with_for_update=lock)
+        if not org or org.archived:
+            raise HTTPException(404, "Active organization not found.")
+        return org
+
+    def tool_view(org):
+        approved = available_tools(settings, org.id, org)
+        return [{"key": key, "title": tool.title, "description": tool.description,
+                 "approved": key in approved} for key, tool in REGISTRY.items()]
+
+    @router.get("/organizations/{org_id}/tool-grants")
+    def get_tool_grants(org_id: str, request: Request):
+        with store.transaction() as db:
+            platform_operator(db, request)
+            return tool_view(active_tool_org(db, org_id))
+
+    @router.put("/organizations/{org_id}/tool-grants/{key}")
+    def put_tool_grant(org_id: str, key: str, body: ApprovalToggle, request: Request):
+        with store.transaction() as db:
+            actor = platform_operator(db, request, True)
+            org = active_tool_org(db, org_id, lock=True)
+            if key not in REGISTRY:
+                raise HTTPException(404, "Installed tool not found.")
+            approved = set(available_tools(settings, org_id, org))
+            if body.approved:
+                approved.add(key)
+            else:
+                approved.discard(key)
+            org.registered_tool_grants = sorted(approved)
+            audit(db, actor.id, org_id, "tool.approve" if body.approved else "tool.revoke", key)
+            return tool_view(org)
+
+    @router.put("/organizations/{org_id}/members/{user_id}/rule-publishing")
+    def put_rule_publishing(org_id: str, user_id: str, body: ApprovalToggle, request: Request):
+        with store.transaction() as db:
+            actor = platform_operator(db, request, True)
+            org = active_tool_org(db, org_id, lock=True)
+            member = db.get(Membership, (org.id, user_id), with_for_update=True)
+            if not member or member.role != "member":
+                raise HTTPException(404, "Ordinary organization member not found.")
+            member.rule_publishing_grant = body.approved
+            audit(db, actor.id, org.id, "rule_publishing.approve" if body.approved else "rule_publishing.revoke", user_id)
+            return {"approved": member.rule_publishing_grant}
+
     @router.get('/organizations/{org_id}/members')
     def members(org_id: str, request: Request):
         with store.transaction() as db:
             platform_operator(db,request)
-            if not db.get(Organization,org_id):raise HTTPException(404,'Organization not found.')
-            return [{'id':u.id,'name':u.name,'email':u.email,'role':m.role,'approved':u.author_approved} for u,m in db.execute(select(User,Membership).join(Membership,Membership.user_id==User.id).where(Membership.org_id==org_id).order_by(User.name))]
+            org = db.get(Organization, org_id)
+            if not org:raise HTTPException(404,'Organization not found.')
+            stmt = (select(User, Membership).join(Membership, Membership.user_id == User.id)
+                    .where(Membership.org_id == org_id).options(undefer(Membership.rule_publishing_grant))
+                    .order_by(User.name))
+            return [{"id": u.id, "name": u.name, "email": u.email, "role": m.role, "approved": u.author_approved,
+                     "rule_publishing_approved": may_share_rules(settings, org, m)} for u, m in db.execute(stmt)]
 
     @router.post('/organizations/{org_id}/invitations')
     def invite(org_id: str, body: SchoolInvite, request: Request):

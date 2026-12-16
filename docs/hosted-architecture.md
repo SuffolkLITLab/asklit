@@ -217,3 +217,29 @@ grant disables it even on an existing published AskLIT, without republishing
 the bot. An exported workspace does not carry those attachments to a
 different organization or deployment. FEEL cannot call registry tools
 as subroutines, and the model cannot invoke them on its own.
+
+#### Review grants in the operator dashboard
+
+Platform operators can use **Admin → Organizations → Manage organization**
+to approve or revoke installed tools and to approve or revoke rule sharing
+for individual ordinary members. These controls do not install or edit
+Python. Organization roles alone cannot use them, and the default Contributed
+workspace has no approval controls.
+
+A dashboard change saves in the database. Before an organization has an
+explicit dashboard tool list, its environment grant is used. After the first
+change, the dashboard list takes precedence, even when empty. For author
+sharing, an explicit decision about a membership overrides the corresponding
+environment grant. The defaults, overrides, and audit records are scoped to
+the organization.
+
+Tool revocation takes effect on subsequent requests without restarting.
+It turns the tool off for existing published revisions but does not remove
+the configured attachment. Reapproval restores it for revisions that still
+have it attached. Revoking a member's rule-sharing grant prevents future
+sharing; it does not remove library entries or existing imported FEEL copies.
+
+Before rolling back to a release that does not read dashboard overrides,
+reconcile its environment grants against the current approvals. An earlier
+release would otherwise use its environment values and could restore a
+revoked grant. Downgrading the schema drops these overrides.

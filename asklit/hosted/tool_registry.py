@@ -81,13 +81,23 @@ def read_grants(value, name, allowed=None):
     return {org: frozenset(keys) for org, keys in data.items()}
 
 
-def available_tools(settings, org_id):
-    if org_id == DEFAULT_ID:
+def available_tools(settings, org_id, org=None):
+    if org_id == DEFAULT_ID or (org is not None and org.archived):
         return {}
-    approved = settings.org_tool_grants.get(org_id, ())
+    approved = org.registered_tool_grants if org is not None else None
+    if approved is None:
+        approved = settings.org_tool_grants.get(org_id, ())
     return {key: tool for key, tool in REGISTRY.items() if key in approved}
 
 
-def selected_tools(config, settings, org_id):
-    allowed = available_tools(settings, org_id)
+def selected_tools(config, settings, org_id, org=None):
+    allowed = available_tools(settings, org_id, org)
     return {key: allowed[key] for key in config.get("registered_tools", []) if key in allowed}
+
+
+def may_share_rules(settings, org, member):
+    if org.id == DEFAULT_ID or org.archived or member.role != "member":
+        return False
+    if member.rule_publishing_grant is not None:
+        return member.rule_publishing_grant
+    return member.user_id in settings.org_feel_publishers.get(org.id, ())

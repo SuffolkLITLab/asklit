@@ -19,10 +19,11 @@ function renderRules(message = "") {
     ["less_than", "is less than"], ["less_than_or_equal", "is at most"],
   ];
 
-  function field(parent, label, value, set, { choices, type } = {}) {
+  function field(parent, label, value, set, { choices, type, multiline } = {}) {
     const wrapper = el("label", label + " ");
-    const input = el(choices ? "select" : "input");
+    const input = el(choices ? "select" : multiline ? "textarea" : "input");
     if (choices) choices.forEach(([key, text]) => option(input, key, text));
+    else if (multiline) input.rows = 2;
     else {
       input.type = type || "text";
       if (type === "number") input.step = "any";
@@ -96,26 +97,53 @@ function renderRules(message = "") {
       facts.append(addFact);
       panel.append(facts);
 
-      const table = el("fieldset", undefined, "rule-section");
-      table.append(el("legend", "Decision table"), el("p", "The first row where all conditions match supplies the answer."));
+      const decisions = el("fieldset", undefined, "rule-section");
+      decisions.append(el("legend", "Decision table"));
+      const viewport = el("div", undefined, "rule-table-scroll");
+      viewport.setAttribute("role", "region");
+      viewport.setAttribute("aria-label", "Decision rows for " + (rule.title || "rule " + (i + 1)));
+      viewport.tabIndex = 0;
+      const table = el("table", undefined, "rule-table");
+      table.append(el("caption", "The first row whose conditions all match supplies the answer."));
+      const head = el("thead");
+      const headings = el("tr");
+      for (const title of ["Order", "Conditions", "Answer", "Row actions"]) {
+        const heading = el("th", title);
+        heading.scope = "col";
+        headings.append(heading);
+      }
+      head.append(headings);
+      const body = el("tbody");
+      if (!rule.rows.length) {
+        const blank = el("tr");
+        const cell = el("td", "No rows yet.");
+        cell.colSpan = 4;
+        blank.append(cell);
+        body.append(blank);
+      }
       rule.rows.forEach((row, j) => {
-        const group = el("fieldset", undefined, "rule-row");
+        const tr = el("tr");
         const rowId = key + "-row-" + j;
-        group.append(el("legend", "Row " + (j + 1)));
-        field(group, "Answer", row.answer, (v) => mutate(() => row.answer = v)).id = rowId;
+        const index = el("th", String(j + 1));
+        index.scope = "row";
+        const conditions = el("td");
+        const answer = el("td");
+        const actions = el("td", undefined, "rule-row-actions");
+        const answerInput = field(answer, "Answer for row " + (j + 1), row.answer,
+          (v) => mutate(() => row.answer = v), {multiline: true});
+        answerInput.id = rowId;
+        answerInput.parentElement.firstChild.replaceWith(el("span", "Answer for row " + (j + 1), "sr-only"));
+        if (!row.conditions.length) conditions.append(el("p", "Always matches", "muted"));
         row.conditions.forEach((condition, k) => {
           const conditionId = rowId + "-condition-" + k;
           const controls = el("fieldset", undefined, "rule-condition");
           controls.append(el("legend", "Condition " + (k + 1)));
           const type = rule.fields.find((f) => f.key === condition.field)?.type ?? "text";
-          const changeType = () => {
-            const t = rule.fields.find((f) => f.key === condition.field)?.type;
-            condition.value = t === "number" ? 0 : t === "boolean" ? false : "";
-            condition.op = "equals";
-          };
           const factSelect = field(controls, "Fact", condition.field, (v) => refresh(() => {
             condition.field = v;
-            changeType();
+            const nextType = rule.fields.find((f) => f.key === v)?.type;
+            condition.value = nextType === "number" ? 0 : nextType === "boolean" ? false : "";
+            condition.op = "equals";
           }, conditionId), {choices: rule.fields.map((f) => [f.key, f.label || f.key])});
           factSelect.id = conditionId;
           factSelect.dataset.ruleFact = "";
@@ -123,8 +151,10 @@ function renderRules(message = "") {
           field(controls, "Value", condition.value, (v) => mutate(() => {
             condition.value = type === "number" ? (v === "" ? null : Number(v)) : type === "boolean" ? v === "true" : v;
           }), type === "boolean" ? {choices: [["false", "No"], ["true", "Yes"]]} : {type});
-          controls.append(action("Remove condition " + (k + 1), () => refresh(() => row.conditions.splice(k, 1), rowId + "-add"), "quiet"));
-          group.append(controls);
+          const removeCondition = action("Remove condition", () => refresh(() => row.conditions.splice(k, 1), rowId + "-add"), "quiet");
+          removeCondition.setAttribute("aria-label", "Remove condition " + (k + 1) + " from row " + (j + 1));
+          controls.append(removeCondition);
+          conditions.append(controls);
         });
         const add = action("Add condition", () => {
           const f = rule.fields[0];
@@ -132,18 +162,29 @@ function renderRules(message = "") {
           refresh(() => row.conditions.push({field: f.key, op: "equals", value: f.type === "number" ? 0 : f.type === "boolean" ? false : ""}), rowId + "-condition-" + row.conditions.length);
         });
         add.id = rowId + "-add";
-        group.append(add);
-        if (j > 0) group.append(action("Move row " + (j + 1) + " up", () => refresh(() => {
-          [rule.rows[j - 1], rule.rows[j]] = [rule.rows[j], rule.rows[j - 1]];
-        }, key + "-row-" + (j - 1)), "quiet"));
-        group.append(action("Remove row " + (j + 1), () => refresh(() => rule.rows.splice(j, 1), key + "-add-row"), "quiet"));
-        table.append(group);
+        add.setAttribute("aria-label", "Add condition to row " + (j + 1));
+        conditions.append(add);
+        if (j > 0) {
+          const move = action("Move up", () => refresh(() => {
+            [rule.rows[j - 1], rule.rows[j]] = [rule.rows[j], rule.rows[j - 1]];
+          }, key + "-row-" + (j - 1)), "quiet");
+          move.setAttribute("aria-label", "Move row " + (j + 1) + " up");
+          actions.append(move);
+        }
+        const removeRow = action("Remove row", () => refresh(() => rule.rows.splice(j, 1), key + "-add-row"), "quiet");
+        removeRow.setAttribute("aria-label", "Remove row " + (j + 1));
+        actions.append(removeRow);
+        tr.append(index, conditions, answer, actions);
+        body.append(tr);
       });
+      table.append(head, body);
+      viewport.append(table);
+      decisions.append(viewport);
       const addRow = action("Add row", () => refresh(() => rule.rows.push({conditions: [], answer: ""}), key + "-row-" + rule.rows.length));
       addRow.id = key + "-add-row";
-      table.append(addRow);
-      field(table, "Answer when no row matches", rule.fallback, (v) => mutate(() => rule.fallback = v));
-      panel.append(table);
+      decisions.append(addRow);
+      field(decisions, "Answer when no row matches", rule.fallback, (v) => mutate(() => rule.fallback = v));
+      panel.append(decisions);
 
       const test = el("details", undefined, "rule-test");
       test.append(el("summary", "Test this rule"));

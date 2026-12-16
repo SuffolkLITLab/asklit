@@ -186,7 +186,11 @@ function showMetadata(data) {
   $("chat-content").hidden = data.locked;
   AskLitChecks.mount($("public-rule-check"), data.rule_checks || [], data.rule_snapshot,
     (body) => request(`/api/public/bots/${botId}/rule-check`, "POST", body, accessToken),
-    String(data.rule_snapshot) + ":" + accessToken);
+    String(data.rule_snapshot) + ":" + accessToken,
+    data.voice?.enabled !== false && data.voice?.browser !== false &&
+      data.voice?.listen_mode !== "service" && data.voice?.speak_mode !== "service"
+      ? {lang: () => $("chat-voice-lang").value, beforeStart: () => chatVoice.stop()}
+      : null);
   if (data.locked) return;
   $("student-instructions").hidden = !data.student_instructions;
   $("student-instructions-text").textContent = data.student_instructions || "";
@@ -292,6 +296,7 @@ function setBusy(value) {
   renderFiles();
 }
 async function sendMessage(event, audio, live, spokenText) {
+  AskLitChecks.stop($("public-rule-check"));
   event.preventDefault();
   if (busy) return;
   const question = audio || live ? "" : (spokenText ?? $("chat-question").value).trim();
@@ -358,6 +363,7 @@ async function sendMessage(event, audio, live, spokenText) {
   }
 };
 $("chat-send").onsubmit = e => sendMessage(e);
+$("chat-voice-toggle").addEventListener("click", () => AskLitChecks.stop($("public-rule-check")), true);
 $("chat-clear").onclick = async () => {
   if (busy) return;
   if (transcript.length && !saved &&

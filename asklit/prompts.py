@@ -5,6 +5,7 @@ import re
 import yaml
 from asklit.db import get_connection
 from asklit.config import get_setting, set_setting
+from asklit.prompt_dates import render_date_tokens
 
 PROMPTS_DIR = "prompts"
 DEFAULT_PROMPT_KEY = "default"
@@ -289,7 +290,7 @@ def save_prompt_metadata(knowledgebase, connected_files, prompt_key=None):
 
 def build_messages(user_query, context_chunks, chat_history=None, prompt_key=None):
     """Construct the messages list for the LLM call."""
-    system_prompt = get_active_prompt(prompt_key)
+    system_prompt = render_date_tokens(get_active_prompt(prompt_key))
 
     # Add context to system prompt or as a separate message
     # Limit total context to avoid hitting token limits

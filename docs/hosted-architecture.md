@@ -97,14 +97,19 @@ Use fictional or general descriptions, not client information.
 In public chat and Studio Preview, **Check a rule** starts a guided sequence
 against a published revision or saved draft, respectively. The optional AI
 step sees only the supplied description and field definitions; it proposes
-exact quoted values and cannot choose or produce an outcome. Each card asks
-one question and lets the person accept a suggestion or enter their own
-answer. The final button sends those typed facts to the server, which rejects
+exact quoted values and cannot choose or produce an outcome. Participants
+can talk through the check in their own words or use one
+question card at a time. In conversation, proposed facts are shown back and
+only count after an explicit confirmation. If the AskLIT permits browser
+voice and the browser supports it, dictation fills an editable answer and
+read-aloud speaks the current question or result. Dictation does not send
+automatically. The server receives the confirmed facts, rejects
 missing or invalid input and returns the first matching row or the authored
 fallback. The result names the check, shows the builder’s fixed answer and
 explains which published conditions matched, or why a default answer was
 used. Complex unmatched checks show their options on demand. A person may
-inspect the answers used, change them, and re-run the check. General chat may point to the cards, but does
+inspect the answers used, change them, and re-run the check. General chat
+may point to the check, but does
 not execute a rule and is not an eligibility decision.
 
 Organization owners and admins can publish a saved rule to their own
@@ -113,3 +118,22 @@ Other authors in the workspace add a copy to their own AskLit; publishing
 an update to the library does not change existing copies or published bot
 revisions. A Studio workspace YAML keeps attached rules, not its organization's
 library. Standalone bundle export and native voice-to-voice do not run rules.
+
+
+## Built-in lookups and prompt dates
+
+Authors can opt into the federal poverty guideline lookup under **Built-in
+checks** next to the prompt. The lookup checks the official HHS API by year,
+geographic zone, and household size. It verifies the returned inputs because
+the API may default unsupported inputs. If the API cannot verify the result,
+the service uses a published table only for the exact requested year. Without
+either source the lookup reports that the year could not be verified. It is
+not a SNAP or other program eligibility check. The separate fictional
+two-year deadline demonstrates date arithmetic and inclusive cutoffs. It is
+not based on a law and omits tolling, discovery, holidays, and extensions.
+
+Use `{{today}}` in an author’s prompt to insert the UTC date at response time
+or `{{today:America/New_York}}` for a specified IANA time zone. The value uses
+ISO date format. No model or external clock service determines the date.
+Participant messages and retrieved documents are not interpolated. Use an
+explicit local time zone when a deadline can turn on a date boundary.

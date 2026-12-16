@@ -17,7 +17,7 @@ from sqlalchemy import select
 from asklit.experiments import build_experiment_messages, response_text
 from .models import Document
 from .schemas import BotConfig
-from .rules import general_chat_answer, general_chat_instruction
+from .rules import available_checks, general_chat_answer, general_chat_instruction
 
 MAX_CHUNKS = 2000
 
@@ -266,7 +266,7 @@ class Runtime:
                 "Stay in the assigned role."
             )
         messages = build_experiment_messages(prompt, question, sources, history)
-        rules = config.get("rules") or []
+        rules = available_checks(config)
         if rules and not voice_model:
             messages[0]["content"] += general_chat_instruction(rules)
         if context:

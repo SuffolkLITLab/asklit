@@ -4,7 +4,9 @@ from typing import Literal
 from pydantic import HttpUrl, TypeAdapter, field_validator, ValidationInfo, BaseModel, ConfigDict, Field, model_validator
 
 from .voice_pilots import Pilot
+from asklit.prompt_dates import validate_date_tokens
 from .rules import DecisionRule, RULE_LIMIT
+from .built_in_checks import BUILT_IN_CHECKS
 
 
 class Strict(BaseModel):
@@ -21,6 +23,11 @@ class Profile(Strict):
     conversation_starters: list[str] = Field(default_factory=list, max_length=10)
     files_enabled: bool = True
     connected_files: list[str] = Field(default_factory=list, max_length=100)
+
+    @field_validator("prompt")
+    @classmethod
+    def valid_prompt_dates(cls, prompt):
+        return validate_date_tokens(prompt)
 
 
 class Scenario(Strict):
@@ -65,6 +72,7 @@ class SourceDetails(Strict):
 
 class BotConfig(Strict):
     rules: list[DecisionRule] = Field(default_factory=list, max_length=RULE_LIMIT)
+    built_in_checks: list[Literal["federal_poverty_guideline", "fictional_two_year_deadline"]] = Field(default_factory=list, max_length=2)
 
     source_details: list[SourceDetails] = Field(default_factory=list, max_length=100)
     show_citations: bool = True
@@ -104,7 +112,11 @@ class BotConfig(Strict):
     def apply_voice_mode(self):
         if len({rule.key for rule in self.rules}) != len(self.rules):
             raise ValueError("Rule keys must be unique.")
-        if self.rules and self.voice_enabled and self.voice_model and self.voice_mode in (None, "voice-to-voice"):
+        if len(set(self.built_in_checks)) != len(self.built_in_checks):
+            raise ValueError("Built-in checks must be unique.")
+        if any(rule.key in BUILT_IN_CHECKS for rule in self.rules):
+            raise ValueError("This rule ID is reserved for a built-in check.")
+        if (self.rules or self.built_in_checks) and self.voice_enabled and self.voice_model and self.voice_mode in (None, "voice-to-voice"):
             raise ValueError("Decision rules work in text chat and transcribed voice, not live voice-to-voice.")
         if self.voice_mode is None:
             return self  # Older drafts may have independent listen and speak settings.

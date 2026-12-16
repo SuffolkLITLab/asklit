@@ -59,6 +59,8 @@ def workspace_yaml(config, settings, docs):
     source["hosted_evaluation"] = config.get("evaluation", {})
     if config.get("rules"):
         source["hosted_decision_rules"] = config["rules"]
+    if config.get("built_in_checks"):
+        source["hosted_built_in_checks"] = config["built_in_checks"]
     source["hosted_presentation"] = {
         "show_citations": config.get("show_citations", True),
         "student_instructions": config.get("student_instructions", ""),
@@ -86,6 +88,7 @@ def read_workspace(value, settings):
     default_multiple = len(source["prompt_profiles"]) > 1
     config = BotConfig(
         rules=source.get("hosted_decision_rules", []),
+        built_in_checks=source.get("hosted_built_in_checks", []),
         source_details=source.get("hosted_source_details", []),
         show_citations=presentation.get("show_citations", True),
         student_instructions=presentation.get("student_instructions", ""),

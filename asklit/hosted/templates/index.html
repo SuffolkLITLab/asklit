@@ -33,7 +33,7 @@
 <script src="/static/voice.js" defer></script><script src="/static/voice-ui.js" defer></script>
 
 
-<script src="/static/sources.js" defer></script><script src="/static/rules.js" defer></script><script src="/static/rule-check.js" defer></script><script src="/static/studio.js" defer></script>
+<script src="/static/sources.js" defer></script><script src="/static/rules.js" defer></script><script src="/static/rule-check-voice.js" defer></script><script src="/static/rule-check.js" defer></script><script src="/static/studio.js" defer></script>
 </head>
 <body data-approval-required="{{ 'true' if require_author_approval else 'false' }}">
 <header><a href="/" class="brand"><img src="/static/brand/lit-lab.svg" alt="Suffolk LIT Lab"><span class="product">AskLit <span>Studio</span></span></a><a id="nav-gallery" href="/gallery" class="quiet button" target="_blank" rel="noopener">Gallery</a><button id="operator" class="quiet" hidden>Admin</button><a href="https://assemblyline.suffolklitlab.org/docs/asklits/studio" target="_blank" rel="noopener">Builder guide</a><span id="identity"></span><button id="change-password" class="quiet" hidden>Change password</button><button id="logout" class="quiet" hidden>Sign out</button></header>
@@ -131,6 +131,16 @@
       <label>Instructions the AskLit AI should follow (prompt)<textarea id="prompt" rows="12" maxlength="30000" aria-describedby="prompt-help"></textarea></label>
       <p id="prompt-help" class="muted">This is the prompt to the AI. Describe its role, tasks, tone, and rules to guide how it responds.</p>
       <div class="actions"><button id="open-rules" type="button" class="quiet">Add decision rules</button></div>
+      <details><summary>Date in this prompt</summary>
+        <p class="muted">Insert <code>{{ "{{today}}" }}</code> for today’s date in UTC, or use <code>{{ "{{today:America/New_York}}" }}</code> for a local date.</p>
+        <button id="insert-today-token" type="button" class="quiet">Insert today’s date</button>
+      </details>
+      <details><summary>Built-in checks</summary>
+        <label class="choice"><input id="builtin-poverty" type="checkbox"><span>Federal poverty guideline lookup</span></label>
+        <p class="muted">Shows the annual HHS guideline for a household size, location, and year. It does not decide eligibility.</p>
+        <label class="choice"><input id="builtin-deadline" type="checkbox"><span>Fictional two-year deadline (demo only)</span></label>
+        <p class="muted">Tests date math with a made-up rule. Not for actual filing deadlines.</p>
+      </details>
       <details><summary>Conversation starters for users</summary><p id="starters-help" class="muted">Pre-written messages users can click to start common interactions. Clicking a starter fills their message box so they can edit it and send. Write one message per line, in the user’s voice, such as “Help me understand my options.”</p><label>Suggested user messages<textarea id="starters" rows="3" aria-describedby="starters-help"></textarea></label></details>
       <details><summary>Prompt settings</summary>
         <div class="grid"><label>Prompt name <input id="profile-label" maxlength="200"></label><label>Key <input id="profile-key" pattern="[a-z0-9-]+"></label><label>Knowledge base <input id="profile-kb" pattern="[a-z0-9-]+"></label></div>

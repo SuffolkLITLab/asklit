@@ -92,7 +92,7 @@ async function api(path, method = "GET", data, asBlob = false, playback = null) 
     : null;
 }
 function show(section) {
-  if (section !== "editor") previewVoice.stop();
+  if (section !== "editor") { previewVoice.stop(); AskLitChecks.stop($("preview-rule-check")); }
   notice("");
   document.querySelectorAll(".menu").forEach((menu) => (menu.open = false));
   for (const id of ["login", "invitation", "approval", "service-admin", "dashboard", "organization", "editor"])
@@ -311,6 +311,14 @@ $("multiple-prompts").addEventListener("change", () => {
 $("uploads-enabled").addEventListener("change", () => {
   $("upload-prompt-group").hidden = !$("uploads-enabled").checked;
 });
+$("builtin-poverty").addEventListener("change", markDirty);
+$("builtin-deadline").addEventListener("change", markDirty);
+$("insert-today-token").onclick = () => {
+  const prompt = $("prompt");
+  prompt.setRangeText("{{today}}", prompt.selectionStart, prompt.selectionEnd, "end");
+  markDirty();
+  prompt.focus();
+};
 function readConfig() {
   readProfile();
   Object.assign(bot.config, {
@@ -327,6 +335,10 @@ function readConfig() {
     model_preset: $("model").value,
     top_k: Number($("top-k").value),
     uploads_enabled: $("uploads-enabled").checked,
+    built_in_checks: [
+      $("builtin-poverty").checked && "federal_poverty_guideline",
+      $("builtin-deadline").checked && "fictional_two_year_deadline",
+    ].filter(Boolean),
     upload_prompt: $("upload-prompt").value,
     rubrics: lines($("rubrics").value),
     evaluation: readEvaluation(),
@@ -650,6 +662,8 @@ async function openBot(id) {
   clearInterval(polling);
   bot = await api(`/bots/${id}`);
   setRulesTab(Boolean(bot.config.rules?.length));
+  $("builtin-poverty").checked = bot.config.built_in_checks?.includes("federal_poverty_guideline") ?? false;
+  $("builtin-deadline").checked = bot.config.built_in_checks?.includes("fictional_two_year_deadline") ?? false;
   mountPreviewRuleChecks();
   updateGalleryNav(bot.org_id);
   profileIndex = Math.max(
@@ -729,7 +743,7 @@ $("open-rules").onclick = () => {
 };
 
 function selectTab(tab) {
-  if (tab !== "chat") previewVoice.stop();
+  if (tab !== "chat") { previewVoice.stop(); AskLitChecks.stop($("preview-rule-check")); }
   else {
     renderPreviewIntro();
     syncPreviewVoicePolicy?.();
@@ -1140,8 +1154,12 @@ $("upload").onsubmit = (e) => {
 };
 function mountPreviewRuleChecks() {
   const {id, version, config} = bot;
-  AskLitChecks.mount($("preview-rule-check"), config.rules || [], String(version),
-    (body) => api(`/bots/${id}/rule-check`, "POST", body), id + ":" + version);
+  AskLitChecks.mount($("preview-rule-check"), bot.rule_checks || [], String(version),
+    (body) => api(`/bots/${id}/rule-check`, "POST", body), id + ":" + version,
+    config.voice_enabled !== false && config.voice_mode !== "stt-llm-tts" &&
+      config.voice_listen !== "service" && config.voice_speak !== "service"
+      ? {lang: () => $("preview-voice-lang").value, beforeStart: () => previewVoice.stop()}
+      : null);
 }
 function renderPreviewIntro() {
   $("transcript").querySelectorAll(".message > details").forEach((reference) => {
@@ -1174,6 +1192,7 @@ function appendMessage(role, text, sources = []) {
   return box;
 }
 async function submitPreview(e, audio, live, spokenText) {
+  AskLitChecks.stop($("preview-rule-check"));
   e.preventDefault();
   if (previewUploadBusy) { previewVoice.stop(); return; }
   if (!live) previewVoice.wait();
@@ -1223,6 +1242,7 @@ async function submitPreview(e, audio, live, spokenText) {
   } finally { if (!answered && !usingBrowser && previewVoice.isActive()) previewVoice.stop(); previewVoice.setBusy(false); }
 };
 $("preview").onsubmit = e => submitPreview(e);
+$("preview-voice-toggle").addEventListener("click", () => AskLitChecks.stop($("preview-rule-check")), true);
 bind("clear-preview", async () => {
   AskLitChecks.reset($("preview-rule-check"));
   history = [];

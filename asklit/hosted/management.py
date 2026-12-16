@@ -41,7 +41,7 @@ from .models import (
 from .runtime import MAX_CHUNKS, profile_for, selected_documents, validate_config
 from .rules import (
     LIBRARY_LIMIT, RowDraftRequest, RulePublish, RuleTest, ScreenInput,
-    evaluate as evaluate_decision_rule, suggest_conditions,
+    evaluate as evaluate_decision_rule, rule_cards, suggest_conditions,
 )
 from .screening import screen
 from .schemas import (
@@ -80,6 +80,7 @@ def bot_view(bot):
         "version": bot.version,
         "published_id": bot.published_id,
         "config": bot.draft,
+        "rule_checks": rule_cards(bot.draft),
         "instructor_notes": bot.instructor_notes,
         "instructor_shared": bool(bot.instructor_password_hash),
     }
@@ -938,8 +939,8 @@ def management_router(settings, store, runtime):
         with store.transaction() as db:
             session = login_session(db, request, True)
             bot = accessible_bot(db, bot_id, session.user_id, True)
-            if bot.draft.get("rules"):
-                raise HTTPException(422, "Rules run in Studio only. Download workspace YAML to keep them.")
+            if bot.draft.get("rules") or bot.draft.get("built_in_checks"):
+                raise HTTPException(422, "Rule checks run in Studio only. Download workspace YAML to keep them.")
             docs = ready_documents(db, bot)
             return enqueue(
                 db,

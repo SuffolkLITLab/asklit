@@ -2,7 +2,8 @@
 
 from fastapi import HTTPException
 
-from .rules import ScreenSuggest, run_screen, suggest_screen_facts
+from .built_in_checks import BUILT_IN_CHECKS, POVERTY
+from .rules import ScreenSuggest, available_checks, direct_screen_fact, run_screen, suggest_screen_facts
 from .security import reserve_calls
 from .usage import meter
 
@@ -12,20 +13,37 @@ def screen(store, settings, runtime, body, authorize, *, audience, throttle=None
         bot, config, snapshot = authorize(db)
         if body.snapshot != str(snapshot):
             raise HTTPException(409, "This check changed. Reload the page and start again.")
-        rule = next((r for r in config.get("rules", []) if r["key"] == body.key), None)
+        rule = next((r for r in available_checks(config) if r["key"] == body.key), None)
         if rule is None:
             raise HTTPException(404, "This check is not available.")
-        if not isinstance(body, ScreenSuggest):
-            try:
-                return run_screen(rule, body.facts)
-            except ValueError as error:
-                raise HTTPException(422, str(error)) from None
-        preset = config.get("model_preset", settings.default_model_preset)
-        if throttle:
-            throttle(db)
-        reserve_calls(db, bot.org_id, settings, audience=audience)
+        checking = not isinstance(body, ScreenSuggest)
+        built_in = BUILT_IN_CHECKS.get(rule["key"])
+        if checking and not built_in:
+            return confirmed_result(run_screen, rule, body.facts)
+        if checking:
+            if throttle and rule["key"] == POVERTY:
+                throttle(db)
+        elif body.focus and not any(f["key"] == body.focus for f in rule["fields"]):
+            raise HTTPException(422, "This question is not part of the check.")
+        if not checking:
+            direct = direct_screen_fact(rule, body.focus, body.description)
+            if direct:
+                return {"facts": direct}
+            preset = config.get("model_preset", settings.default_model_preset)
+            if throttle:
+                throttle(db)
+            reserve_calls(db, bot.org_id, settings, audience=audience)
+    if checking:
+        return confirmed_result(built_in[1], body.facts)
     try:
         with meter(store, bot, "rule_fact_suggestion"):
-            return {"facts": suggest_screen_facts(runtime.call, preset, rule, body.description)}
+            return {"facts": suggest_screen_facts(runtime.call, preset, rule, body.description, body.focus)}
     except Exception:
         raise HTTPException(502, "Couldn’t suggest answers. You can still answer the questions directly.") from None
+
+
+def confirmed_result(evaluate, *args):
+    try:
+        return evaluate(*args)
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from None

@@ -5,7 +5,7 @@ from pydantic import ValidationError
 
 from asklit.hosted.contributors import DEFAULT_ID, contributor_workspace
 from asklit.hosted.models import Membership
-from asklit.hosted.rules import DecisionRule, UNKNOWN, evaluate, general_chat_answer, parse_fact, run_screen
+from asklit.hosted.rules import DecisionRule, UNKNOWN, direct_screen_fact, evaluate, general_chat_answer, parse_fact, run_screen
 
 
 def sample(answer="You may qualify for this example program."):
@@ -323,3 +323,39 @@ def test_result_summary_explains_the_actual_first_match_even_when_answers_are_id
     assert catch_all["rule"]["groups"] == miss["rule"]["groups"]
     rule["rows"] = [rule["rows"][-1]]
     assert run_screen(rule, both)["rule"] == {"title":rule["title"], "kind":"general", "groups":[]}
+
+
+def test_spoken_short_answers_are_scoped_and_do_not_guess():
+    rule = sample()
+    assert direct_screen_fact(rule, "pay", "One thousand five hundred.") == {"pay": 1500}
+    assert direct_screen_fact(rule, "pay", "twenty-one") == {"pay": 21}
+    assert direct_screen_fact(rule, "pay", "$1,500.50") == {"pay": 1500.5}
+    for unclear in ("not six hundred", "six hundred or eight hundred", "six hundred a week",
+                    "six hundred to eight hundred", "twenty twenty"):
+        assert direct_screen_fact(rule, "pay", unclear) == {}
+    assert direct_screen_fact(rule, None, "six hundred") == {}
+    assert parse_fact("six hundred", "number", ["I earn six hundred a month."]) == 600
+
+
+def test_conversation_focus_keeps_plain_language_suggestions_separate_from_execution(hosted):
+    _, _, runtime, c, as_user, calls = hosted
+    as_user("alice")
+    bot = save(c, create(c), sample())
+    base = f"/api/bots/{bot['id']}"
+    c.post(base + "/publish", json={"version": bot["version"]}).raise_for_status()
+    public = f"/api/public/bots/{bot['id']}"
+    snapshot = c.get(public).json()["rule_snapshot"]
+    body = {"action":"suggest", "key":"example_screen", "snapshot":snapshot, "focus":"pay",
+            "description":"six hundred"}
+    reply = c.post(public + "/rule-check", json=body)
+    assert reply.status_code == 200 and reply.json() == {"facts":{"pay":600}}
+    assert not calls
+    assert c.post(public + "/rule-check", json={**body, "focus":"other"}).status_code == 422
+    def completion(messages, _):
+        payload = json.loads(messages[-1]["content"])
+        assert payload["focus"] == "period"
+        assert "fallback" not in payload
+        return '{"facts":{"period":"monthly"}}'
+    runtime.completion = completion
+    assert c.post(public + "/rule-check", json={**body, "focus":"period",
+        "description":"My paycheck is monthly."}).json() == {"facts":{"period":"monthly"}}

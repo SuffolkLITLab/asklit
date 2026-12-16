@@ -73,6 +73,7 @@ class DeletedOrganizationSpend(Base):
 
 
 class Organization(Base):
+    decision_rules: Mapped[list] = mapped_column(JSON, default=list, server_default="[]", deferred=True)
     __tablename__ = "hosted_organizations"
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=uid)
     name: Mapped[str] = mapped_column(String(200))

@@ -4,6 +4,7 @@ from typing import Literal
 from pydantic import HttpUrl, TypeAdapter, field_validator, ValidationInfo, BaseModel, ConfigDict, Field, model_validator
 
 from .voice_pilots import Pilot
+from .rules import DecisionRule, RULE_LIMIT
 
 
 class Strict(BaseModel):
@@ -63,6 +64,8 @@ class SourceDetails(Strict):
 
 
 class BotConfig(Strict):
+    rules: list[DecisionRule] = Field(default_factory=list, max_length=RULE_LIMIT)
+
     source_details: list[SourceDetails] = Field(default_factory=list, max_length=100)
     show_citations: bool = True
     # Instructor-controlled voice. Participants cannot change these.
@@ -99,6 +102,10 @@ class BotConfig(Strict):
 
     @model_validator(mode="after")
     def apply_voice_mode(self):
+        if len({rule.key for rule in self.rules}) != len(self.rules):
+            raise ValueError("Rule keys must be unique.")
+        if self.rules and self.voice_enabled and self.voice_model and self.voice_mode in (None, "voice-to-voice"):
+            raise ValueError("Decision rules work in text chat and transcribed voice, not live voice-to-voice.")
         if self.voice_mode is None:
             return self  # Older drafts may have independent listen and speak settings.
         live = self.voice_mode == "voice-to-voice"

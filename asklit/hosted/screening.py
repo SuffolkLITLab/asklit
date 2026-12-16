@@ -18,10 +18,8 @@ def screen(store, settings, runtime, body, authorize, *, audience, throttle=None
             raise HTTPException(404, "This check is not available.")
         checking = not isinstance(body, ScreenSuggest)
         built_in = BUILT_IN_CHECKS.get(rule["key"])
-        if checking and not built_in:
-            return confirmed_result(run_screen, rule, body.facts)
         if checking:
-            if throttle and rule["key"] == POVERTY:
+            if throttle and (rule["key"] == POVERTY or rule.get("computed_facts")):
                 throttle(db)
         elif body.focus and not any(f["key"] == body.focus for f in rule["fields"]):
             raise HTTPException(422, "This question is not part of the check.")
@@ -34,7 +32,8 @@ def screen(store, settings, runtime, body, authorize, *, audience, throttle=None
                 throttle(db)
             reserve_calls(db, bot.org_id, settings, audience=audience)
     if checking:
-        return confirmed_result(built_in[1], body.facts)
+        return (confirmed_result(built_in[1], body.facts) if built_in
+                else confirmed_result(run_screen, rule, body.facts))
     try:
         with meter(store, bot, "rule_fact_suggestion"):
             return {"facts": suggest_screen_facts(runtime.call, preset, rule, body.description, body.focus)}

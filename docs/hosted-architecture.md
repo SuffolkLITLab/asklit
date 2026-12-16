@@ -143,5 +143,34 @@ The optional Massachusetts SNAP example goes beyond fixed-answer rows. An
 intake adapter collects and confirms facts, then normalizes each countable
 income stream. Small typed arithmetic functions compute monthly gross and
 net values; a separate first-match table decides whether to estimate or
-flag a review. This is a limited FEEL-style split between expressions and
-decisions, not a general FEEL interpreter. See the [example](../examples/ma-snap-estimate-2026-10.md).
+flag a review. This specific built-in is policy code, not a rule that
+can be rewritten by authors; author-created rules can use FEEL independently. See the [example](../examples/ma-snap-estimate-2026-10.md).
+
+### Authoring FEEL calculations
+
+Open **Calculated facts (FEEL)** in a rule, give the result a fact ID and
+type, and write its expression. For example, if `weekly_pay` is an input,
+`decimal(weekly_pay * 52 / 12, 2)` can supply a number to the decision
+table. For a calendar example, a date input `event_date` plus
+`duration("P2Y")` can supply a date. This is general calendar arithmetic, not
+a legal deadline formula. Each calculation can read the confirmed input facts
+and previously listed calculations. Try values in **Test this rule** to see
+the calculated value and the fixed row answer.
+
+AskLIT runs actual FEEL using
+[@bpmn-io/feelin](https://github.com/bpmn-io/feelin), not Python or a custom
+expression language. The initial subset supports decimal-literal arithmetic,
+comparisons, Boolean conditions, lists for aggregates, and date/duration
+calculations. It does not accept unrestricted FEEL or DMN import: no author
+functions, dynamic invocations, clock calls, list comprehensions, or general
+object access. Unknown names are rejected; an invalid, missing or
+mismatched calculation stops the check rather than choosing a fallback.
+The underlying engine uses JavaScript numbers; use explicit `decimal(..., n)`
+rounding or integer minor units where exact comparisons matter, and test
+both sides of policy cutoffs. SNAP’s versioned calculator uses its own
+decimal arithmetic and does not depend on FEEL numeric rounding.
+
+For local hosted development and tests, install Node.js 24 and run
+`npm ci --prefix asklit/hosted/feel_runtime --ignore-scripts`. The hosted
+Dockerfile and CI install the pinned dependencies. The worker receives only a
+bounded JSON request and has no app credentials or custom callbacks.

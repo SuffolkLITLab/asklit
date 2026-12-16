@@ -7,9 +7,10 @@ import math
 import re
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, model_validator
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, model_serializer, model_validator
 
 from .rule_engine import first_match
+from .feel_calculations import FeelError, run_feel
 from .built_in_checks import BUILT_IN_CHECKS
 from .snap_intake import canonical_income
 
@@ -18,6 +19,7 @@ LIBRARY_LIMIT = 40
 Key = Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]{0,39}$")]
 Answer = Annotated[str, Field(min_length=1, max_length=1000)]
 Scalar = str | bool | int | float
+FactType = Literal["number", "text", "boolean", "date"]
 
 UNKNOWN = "I couldn't check that rule. You can still ask for general information or contact the program directly."
 
@@ -30,7 +32,14 @@ class RuleField(RuleData):
     key: Key
     label: str = Field(min_length=1, max_length=80)
     question: str = Field(min_length=1, max_length=200)
-    type: Literal["number", "text", "boolean"]
+    type: FactType
+
+
+class CalculatedFact(RuleData):
+    key: Key
+    label: str = Field(min_length=1, max_length=80)
+    type: FactType
+    expression: str = Field(min_length=1, max_length=500)
 
 
 class RuleCondition(RuleData):
@@ -49,6 +58,8 @@ def valid_fact(field_type, value):
         return type(value) in (int, float) and -1e12 <= value <= 1e12 and math.isfinite(value)
     if field_type == "boolean":
         return type(value) is bool
+    if field_type == "date":
+        return isinstance(value, str) and canonical_date(value) == value
     return isinstance(value, str) and 0 < len(value.strip()) <= 160
 
 
@@ -57,20 +68,39 @@ class DecisionRule(RuleData):
     title: str = Field(min_length=1, max_length=120)
     description: str = Field(min_length=1, max_length=300)
     fields: list[RuleField] = Field(min_length=1, max_length=8)
+    computed_facts: list[CalculatedFact] = Field(default_factory=list, max_length=8)
     rows: list[RuleRow] = Field(min_length=1, max_length=20)
     fallback: Answer
 
     @model_validator(mode="after")
     def validate_table(self):
-        by_key = {field.key: field for field in self.fields}
-        if len(by_key) != len(self.fields):
-            raise ValueError("Rule field keys must be unique.")
+        all_fields = [*self.fields, *self.computed_facts]
+        by_key = {field.key: field for field in all_fields}
+        if len(by_key) != len(all_fields):
+            raise ValueError("Input and calculated fact IDs must be unique.")
         for index, row in enumerate(self.rows):
             if not row.conditions and index != len(self.rows) - 1:
                 raise ValueError("An unconditional row must be the last row.")
             for condition in row.conditions:
                 validate_condition(by_key, condition)
+        if self.computed_facts:
+            try:
+                run_feel(
+                    [field.model_dump() for field in self.computed_facts],
+                    dict.fromkeys((field.key for field in self.fields), 0), {},
+                    syntax_only=True,
+                )
+            except FeelError as error:
+                label = next((f.label for f in self.computed_facts if f.key == error.key), "Calculated facts")
+                raise ValueError(f"{label}: {error}") from None
         return self
+
+    @model_serializer(mode="wrap")
+    def omit_empty_calculations(self, serialize):
+        value = serialize(self)
+        if not self.computed_facts:
+            value.pop("computed_facts", None)
+        return value
 
 
 def validate_condition(by_key, condition):
@@ -79,18 +109,25 @@ def validate_condition(by_key, condition):
     field_type = by_key[condition.field].type
     if not valid_fact(field_type, condition.value):
         raise ValueError(f"Use a {field_type} value for {condition.field}.")
-    if field_type != "number" and condition.op not in {"equals", "not_equals"}:
-        raise ValueError("Only number fields can use ordering comparisons.")
+    if field_type not in {"number", "date"} and condition.op not in {"equals", "not_equals"}:
+        raise ValueError("Only numbers and dates can use ordering comparisons.")
+
+
+class DraftFact(RuleData):
+    key: Key
+    label: str = Field(min_length=1, max_length=80)
+    type: FactType
 
 
 class RowDraftRequest(RuleData):
+    calculated: list[DraftFact] = Field(default_factory=list, max_length=8)
     description: str = Field(min_length=1, max_length=2000)
     fields: list[RuleField] = Field(min_length=1, max_length=8)
     current_conditions: list[RuleCondition] = Field(default_factory=list, max_length=8)
 
     @model_validator(mode="after")
     def unique_fields(self):
-        if len({field.key for field in self.fields}) != len(self.fields):
+        if len({field.key for field in [*self.fields, *self.calculated]}) != len(self.fields) + len(self.calculated):
             raise ValueError("Rule field keys must be unique.")
         return self
 
@@ -121,8 +158,8 @@ def suggest_conditions(call, preset, request):
                 '{"status":"draft","conditions":[{"field":"exact_existing_key","op":"equals","value":123}]} '
                 'or {"status":"clarify","question":"one short question or explanation"}. '
                 "Conditions are ANDed. Available comparisons: equals, not_equals, greater_than, "
-                "greater_than_or_equal, less_than, less_than_or_equal. Only number facts support "
-                "ordering comparisons. Use typed literals (numbers, strings, true/false). Keep "
+                "greater_than_or_equal, less_than, less_than_or_equal. Only numbers and dates support "
+                "ordering comparisons. Use YYYY-MM-DD strings for dates and typed literals for other values. Keep "
                 "unspecified existing conditions when the builder requests an edit; never invent "
                 "facts, limits, dates, units, conversions, or another row. For OR, an unconditional "
                 "row, ambiguity, missing facts, or unsupported logic, ask for clarification or "
@@ -139,7 +176,7 @@ def suggest_conditions(call, preset, request):
         raw = raw[7:-3].strip()
     proposed = _draft_response.validate_json(raw)
     if isinstance(proposed, SuggestedConditions):
-        by_key = {field.key: field for field in request.fields}
+        by_key = {field.key: field for field in [*request.fields, *request.calculated]}
         for condition in proposed.conditions:
             validate_condition(by_key, condition)
     return proposed.model_dump()
@@ -160,10 +197,25 @@ def evaluate(rule, facts):
     missing = [f for f in rule["fields"] if not valid_fact(f["type"], facts.get(f["key"]))]
     if missing:
         return {"status": "missing", "answer": missing[0]["question"], "missing": [f["label"] for f in missing]}
+    values = {f["key"]: facts[f["key"]] for f in rule["fields"]}
+    by_key = {f["key"]: f for f in rule["fields"]}
+    calculated = rule.get("computed_facts", [])
+    trace = []
+    if calculated:
+        try:
+            computed = run_feel(calculated, values, {key: f["type"] for key, f in by_key.items()})
+        except FeelError as error:
+            label = next((f["label"] for f in calculated if f["key"] == error.key), "Calculated facts")
+            return {"status": "calculation_unavailable", "answer": "This check couldn't complete its calculation. It did not make a decision.",
+                    "issue": f"{label}: {error}", "missing": []}
+        by_key.update({field["key"]: field for field in calculated})
+        values.update(computed)
+        trace = [{"label": f["label"], "value": computed[f["key"]]} for f in calculated]
     normalized = {
-        f["key"]: facts[f["key"]].strip().casefold() if f["type"] == "text" else facts[f["key"]]
-        for f in rule["fields"]
+        key: value.strip().casefold() if by_key[key]["type"] == "text" else value
+        for key, value in values.items()
     }
+    extra = {"calculated": trace} if trace else {}
     rows = [
         {**row, "conditions": [
             {**condition, "value": condition["value"].strip().casefold()}
@@ -175,8 +227,8 @@ def evaluate(rule, facts):
     match = first_match(rows, normalized)
     if match:
         position, row = match
-        return {"status": "matched", "row": position, "answer": row["answer"], "missing": []}
-    return {"status": "no_match", "answer": rule["fallback"], "missing": []}
+        return {"status": "matched", "row": position, "answer": row["answer"], "missing": [], **extra}
+    return {"status": "no_match", "answer": rule["fallback"], "missing": [], **extra}
 
 
 def available_checks(config):
@@ -222,8 +274,11 @@ def run_screen(rule, facts):
     if any(not valid_fact(f["type"], facts.get(f["key"])) for f in rule["fields"]):
         raise ValueError("Answer every question before running the check.")
     result = evaluate(rule, facts)
+    if result["status"] == "calculation_unavailable":
+        return {"status": result["status"], "answer": result["answer"],
+                "rule": {"title": rule["title"], "kind": "unavailable", "groups": []}}
     rows = rule["rows"]
-    labels = {field["key"]: field["label"] for field in rule["fields"]}
+    labels = {field["key"]: field["label"] for field in [*rule["fields"], *rule.get("computed_facts", [])]}
 
     def criteria(row):
         return [
@@ -243,13 +298,14 @@ def run_screen(rule, facts):
     return {
         "status": result["status"], "answer": result["answer"],
         "rule": {"title": rule["title"], **explanation},
+        **({"calculated": result["calculated"]} if result.get("calculated") else {}),
     }
 
 
 def specialized_fact(field, raw):
     if not isinstance(raw, str):
         return None
-    if field.get("format") == "date":
+    if field.get("format") == "date" or field["type"] == "date":
         return canonical_date(raw)
     if field.get("format") == "income_sources":
         try:
@@ -279,7 +335,7 @@ def direct_screen_fact(rule, focus, description):
     if not field:
         return {}
     raw = description.strip().rstrip(".!?").strip()
-    if field.get("format") or field.get("choices"):
+    if field.get("format") or field.get("choices") or field["type"] == "date":
         value = specialized_fact(field, raw)
     elif field["type"] in {"number", "boolean"}:
         value = parse_fact(raw, field["type"], [raw])
@@ -444,6 +500,8 @@ def parse_fact(quoted, field_type, user_messages):
         if re.fullmatch(r"[$£€]?[+-]?(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?", quoted):
             return float(quoted.lstrip("$£€").replace(",", ""))
         return spoken_whole_number(quoted)
+    if field_type == "date":
+        return canonical_date(quoted)
     if field_type == "boolean":
         return {"yes": True, "true": True, "no": False, "false": False}.get(quoted.casefold())
     return quoted

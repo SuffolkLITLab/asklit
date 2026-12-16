@@ -565,12 +565,13 @@ window.AskLitChecks = (() => {
         citation.append(source);
         card.append(citation);
       }
-      if (!result.source_url || result.rule.groups.length) card.append(ruleSummary(result.rule));
-      if (result.calculation?.length) {
+      if (result.rule.kind !== "unavailable" && (!result.source_url || result.rule.groups.length)) card.append(ruleSummary(result.rule));
+      const calculated = result.calculation || result.calculated;
+      if (calculated?.length) {
         const breakdown = node("details");
-        breakdown.append(node("summary", "How we estimated it"));
+        breakdown.append(node("summary", result.calculation ? "How we estimated it" : "Calculated facts"));
         const figures = node("dl");
-        for (const {label, value} of result.calculation) {
+        for (const {label, value} of calculated) {
           figures.append(node("dt", label), node("dd", value));
         }
         breakdown.append(figures);

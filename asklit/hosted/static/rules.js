@@ -12,7 +12,7 @@ function renderRules(message = "") {
   status.textContent = message;
   const rules = bot.config.rules ??= [];
   let canPublish = false;
-  const types = [["number", "Number"], ["text", "Text"], ["boolean", "Yes / No"]];
+  const types = [["number", "Number"], ["text", "Text"], ["boolean", "Yes / No"], ["date", "Date"]];
   const ops = [
     ["equals", "is"], ["not_equals", "is not"],
     ["greater_than", "is greater than"], ["greater_than_or_equal", "is at least"],
@@ -22,7 +22,10 @@ function renderRules(message = "") {
   function field(parent, label, value, set, { choices, type, multiline } = {}) {
     const wrapper = el("label", label + " ");
     const input = el(choices ? "select" : multiline ? "textarea" : "input");
-    if (choices) choices.forEach(([key, text]) => option(input, key, text));
+    if (choices) {
+      input.setAttribute("aria-label", label);
+      choices.forEach(([key, text]) => option(input, key, text));
+    }
     else if (multiline) input.rows = 2;
     else {
       input.type = type || "text";
@@ -67,7 +70,7 @@ function renderRules(message = "") {
     let proposal = null;
     let busy = false;
     const before = row && JSON.stringify(row);
-    const fieldSnapshot = JSON.stringify(rule.fields);
+    const fieldSnapshot = JSON.stringify([rule.fields, rule.computed_facts]);
     const actions = el("div", undefined, "dialog-actions");
     const apply = action("Apply to table", () => {
       if (!active() || !proposal || !answer.value.trim()) return;
@@ -92,6 +95,7 @@ function renderRules(message = "") {
       try {
         const result = await api(path + "/draft-row", "POST", {
           description: description.value.trim(), fields: rule.fields,
+          calculated: (rule.computed_facts || []).map(({key, label, type}) => ({key, label, type})),
           current_conditions: row?.conditions ?? [],
         });
         if (!active()) return;
@@ -103,7 +107,7 @@ function renderRules(message = "") {
         preview.append(el("h3", "Proposed conditions"));
         const list = el("ul");
         for (const c of proposal) {
-          const fact = rule.fields.find((f) => f.key === c.field);
+          const fact = [...rule.fields, ...(rule.computed_facts || [])].find((f) => f.key === c.field);
           const comparison = ops.find(([key]) => key === c.op)[1];
           const value = typeof c.value === "boolean" ? (c.value ? "Yes" : "No")
             : typeof c.value === "string" ? JSON.stringify(c.value) : String(c.value);
@@ -134,7 +138,7 @@ function renderRules(message = "") {
 
     function active() {
       return dialog.open && generation === ruleRenderGeneration && bot?.id === id &&
-        bot.config.rules === rules && rules[i] === rule && JSON.stringify(rule.fields) === fieldSnapshot &&
+        bot.config.rules === rules && rules[i] === rule && JSON.stringify([rule.fields, rule.computed_facts]) === fieldSnapshot &&
         (row ? rule.rows.includes(row) && JSON.stringify(row) === before : rule.rows.length < 20);
     }
 
@@ -198,6 +202,62 @@ function renderRules(message = "") {
       facts.append(addFact);
       panel.append(facts);
 
+      const calculated = rule.computed_facts ??= [];
+      const allFacts = [...rule.fields, ...calculated];
+      const calcs = el("details", undefined, "rule-section rule-calculated");
+      calcs.open = calculated.length > 0;
+      calcs.append(el("summary", "Calculated facts (FEEL)"),
+        el("p", "Calculate a value to use in the table. Use input fact IDs or the ID of a calculation above this one.", "muted"));
+      calculated.forEach((fact, j) => {
+        const group = el("fieldset", undefined, "rule-fact");
+        group.append(el("legend", "Calculation " + (j + 1)));
+        field(group, "Label", fact.label, (v) => mutate(() => fact.label = v));
+        field(group, "Fact ID", fact.key, (v) => mutate(() => {
+          for (const row of rule.rows) for (const c of row.conditions) if (c.field === fact.key) c.field = v;
+          const old = fact.key;
+          fact.key = v;
+          panel.querySelectorAll("[data-rule-fact] option").forEach((entry) => {
+            if (entry.value === old) entry.value = v;
+          });
+        }));
+        field(group, "Type", fact.type, (v) => refresh(() => {
+          fact.type = v;
+          for (const row of rule.rows) for (const c of row.conditions) if (c.field === fact.key) {
+            c.op = "equals";
+            c.value = v === "number" ? 0 : v === "boolean" ? false : "";
+          }
+        }, key + "-calc-" + j), {choices: types});
+        const expr = field(group, "FEEL expression", fact.expression,
+          (v) => mutate(() => fact.expression = v), {multiline: true});
+        expr.id = key + "-calc-" + j;
+        expr.maxLength = 500;
+        expr.spellcheck = false;
+        expr.classList.add("rule-feel-expression");
+        expr.placeholder = "Example: decimal(weekly_pay * 52 / 12, 2)";
+        if (j > 0) group.append(action("Move calculation up", () => refresh(() => {
+          [calculated[j - 1], calculated[j]] = [calculated[j], calculated[j - 1]];
+        }, key + "-calc-" + (j - 1)), "quiet"));
+        group.append(action("Remove calculation", () => {
+          if (rule.rows.some((r) => r.conditions.some((c) => c.field === fact.key))) {
+            throw new Error("Remove this fact from the decision table first.");
+          }
+          refresh(() => calculated.splice(j, 1), key + "-add-calc");
+          document.getElementById(key + "-add-calc")?.closest("details").setAttribute("open", "");
+          document.getElementById(key + "-add-calc")?.focus();
+        }, "quiet"));
+        calcs.append(group);
+      });
+      const addCalc = action("Add calculated fact", () => {
+        let n = 1;
+        while (allFacts.some((f) => f.key === "calc_" + n)) n++;
+        refresh(() => calculated.push({key: "calc_" + n, label: "", expression: "", type: "number"}),
+          key + "-calc-" + calculated.length);
+      });
+      addCalc.id = key + "-add-calc";
+      addCalc.disabled = calculated.length >= 8;
+      calcs.append(addCalc);
+      panel.append(calcs);
+
       const decisions = el("fieldset", undefined, "rule-section");
       decisions.append(el("legend", "Decision table"));
       const viewport = el("div", undefined, "rule-table-scroll");
@@ -239,16 +299,16 @@ function renderRules(message = "") {
           const conditionId = rowId + "-condition-" + k;
           const controls = el("fieldset", undefined, "rule-condition");
           controls.append(el("legend", "Condition " + (k + 1)));
-          const type = rule.fields.find((f) => f.key === condition.field)?.type ?? "text";
+          const type = allFacts.find((f) => f.key === condition.field)?.type ?? "text";
           const factSelect = field(controls, "Fact", condition.field, (v) => refresh(() => {
             condition.field = v;
-            const nextType = rule.fields.find((f) => f.key === v)?.type;
+            const nextType = allFacts.find((f) => f.key === v)?.type;
             condition.value = nextType === "number" ? 0 : nextType === "boolean" ? false : "";
             condition.op = "equals";
-          }, conditionId), {choices: rule.fields.map((f) => [f.key, f.label || f.key])});
+          }, conditionId), {choices: allFacts.map((f) => [f.key, f.label || f.key])});
           factSelect.id = conditionId;
           factSelect.dataset.ruleFact = "";
-          field(controls, "Comparison", condition.op, (v) => mutate(() => condition.op = v), {choices: type === "number" ? ops : ops.slice(0, 2)});
+          field(controls, "Comparison", condition.op, (v) => mutate(() => condition.op = v), {choices: ["number", "date"].includes(type) ? ops : ops.slice(0, 2)});
           field(controls, "Value", condition.value, (v) => mutate(() => {
             condition.value = type === "number" ? (v === "" ? null : Number(v)) : type === "boolean" ? v === "true" : v;
           }), type === "boolean" ? {choices: [["false", "No"], ["true", "Yes"]]} : {type});
@@ -303,7 +363,7 @@ function renderRules(message = "") {
           ? {choices: [["", "Not supplied"], ["false", "No"], ["true", "Yes"]]}
           : {type: f.type}));
       }
-      const result = el("p");
+      const result = el("div");
       result.setAttribute("role", "status");
       test.append(action("Run test", async () => {
         const values = Object.fromEntries([...inputs].filter(([, input]) => input.value !== "").map(([f, input]) =>
@@ -312,7 +372,13 @@ function renderRules(message = "") {
         const outcome = await api(path + "/test", "POST", {rule, facts: values});
         result.textContent = outcome.status === "missing"
           ? "Still needed: " + outcome.missing.join(", ")
+          : outcome.status === "calculation_unavailable" ? outcome.issue
           : outcome.status === "no_match" ? "No row matched. " + (outcome.answer ?? "") : outcome.answer;
+        if (outcome.calculated?.length) {
+          const values = el("ul");
+          outcome.calculated.forEach(({label, value}) => values.append(el("li", `${label}: ${value}`)));
+          result.append(values);
+        }
       }), result);
       panel.append(test);
 

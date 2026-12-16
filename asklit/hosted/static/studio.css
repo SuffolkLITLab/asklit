@@ -975,3 +975,5 @@ footer nav { margin-top: 1rem; font-size: .875rem; }
 .rule-income-lines { padding: 0; border: 0; }
 .rule-income-source { margin: .5rem 0; min-width: 0; }
 .rule-check-card .choice input[type="checkbox"] { width: auto; display: inline-block; }
+
+.rule-calculated .rule-feel-expression { font-family: ui-monospace, monospace; }

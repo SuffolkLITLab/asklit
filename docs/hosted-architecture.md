@@ -82,7 +82,9 @@ deployment prerequisites, not embedded development authentication bypasses.
 
 ## Decision rules in Studio
 
-The Rules tab attaches up to eight tables to an AskLit. Authors define typed
+Authors who need rules can choose **Add decision rules** next to the prompt to
+reveal the Rules tab. AskLITs with existing rules show it automatically. The tab attaches up to
+eight tables to an AskLIT. Authors define typed
 facts, the question to ask if a fact is missing, ordered rows, and an answer
 for no match. The table tester evaluates supplied facts without a model call.
 Authors can also describe a new row or request a change to an existing one.
@@ -92,11 +94,16 @@ The model sees the author’s description and fact definitions, not the fixed
 answer or chat data. It cannot save, publish, or generate the row’s answer.
 Use fictional or general descriptions, not client information.
 
-Text chat can select an attached rule and quote facts from the conversation.
-The server rejects missing or invalid facts, asks the configured follow-up,
-and asks the user to confirm the fact summary before it presents a table
-result. The first matching row supplies the answer. Use rules for preliminary
-screening; model routing and fact interpretation still need evaluation.
+In public chat and Studio Preview, **Check a rule** starts a guided sequence
+against a published revision or saved draft, respectively. The optional AI
+step sees only the supplied description and field definitions; it proposes
+exact quoted values and cannot choose or produce an outcome. Each card asks
+one question and lets the person accept a suggestion or enter their own
+answer. The final button sends those typed facts to the server, which rejects
+missing or invalid input and returns the first matching row or the authored
+fallback. The explanation is the builder’s fixed answer. A person may change
+answers and re-run the check. General chat may point to the cards, but does
+not execute a rule and is not an eligibility decision.
 
 Organization owners and admins can publish a saved rule to their own
 workspace's library. The default workspace cannot publish shared rules.

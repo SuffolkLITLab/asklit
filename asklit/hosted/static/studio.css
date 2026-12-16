@@ -942,3 +942,22 @@ footer nav { margin-top: 1rem; font-size: .875rem; }
 .rule-draft-dialog h2 { margin-top: 0; }
 .rule-draft-dialog textarea { display: block; width: 100%; resize: vertical; }
 .rule-draft-dialog .dialog-actions { flex-wrap: wrap; }
+
+.rule-check-card {
+  max-width: 36rem;
+  padding: 1rem;
+  margin: .5rem 0 1rem;
+  border: 1px solid var(--line);
+  border-radius: .65rem;
+}
+.rule-check-card h3 { margin-top: 0; }
+.rule-check-card :is(select, input, textarea) { display: block; width: 100%; }
+.rule-check-card :is(p, dd, dt) { overflow-wrap: anywhere; }
+.rule-check-card dt { font-weight: 600; }
+.rule-check-card dd { margin: 0 0 .75rem; }
+.rule-check-answer { white-space: pre-wrap; }
+
+.rule-check-card form > details { margin: 0 0 .75rem; }
+.rule-check-choices { display: flex; flex-wrap: wrap; gap: .5rem 1rem; }
+.rule-check-choices label { display: inline-flex; align-items: center; gap: .5rem; }
+.rule-check-choices input[type="radio"] { display: inline-block; width: auto; margin: 0; }

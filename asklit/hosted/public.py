@@ -13,6 +13,8 @@ from sqlalchemy import select
 from .models import User, Attachment, Bot, Organization, Conversation, RateBucket, Revision, Turn
 from .runtime import public_profiles, selected_documents
 from .schemas import AccessRequest, Message, StartChat
+from .rules import ScreenInput, rule_cards
+from .screening import screen
 from .access import (
     access_attempt,
     conversation_allowed,
@@ -95,6 +97,8 @@ def public_router(settings, store, runtime):
         return {
             **common,
             "uploads": upload_metadata(config),
+            "rule_checks": rule_cards(config),
+            "rule_snapshot": bot.published_id,
             "voice": voice_policy(db.get(Organization, bot.org_id), settings, instructor_voice(config), db.get(User, bot.owner_id), bot),
             "title": config["title"],
             "welcome": config["welcome"],
@@ -140,6 +144,19 @@ def public_router(settings, store, runtime):
                 bot,
                 request.headers.get("authorization", "").removeprefix("Bearer "),
             )
+
+    @router.post("/bots/{bot_id}/rule-check")
+    def check_rule(bot_id: str, body: ScreenInput, request: Request):
+        def authorize(db):
+            bot = public_bot(db, bot_id)
+            raw = request.headers.get("authorization", "").removeprefix("Bearer ")
+            require_access(db, bot, raw, settings)
+            return bot, db.get(Revision, bot.published_id).config, bot.published_id
+
+        return screen(
+            store, settings, runtime, body, authorize, audience="public",
+            throttle=lambda db: limit_session_creation(db, request, settings, namespace="rule-suggestions"),
+        )
 
     @router.post("/bots/{bot_id}/access")
     def access(bot_id: str, body: AccessRequest, request: Request):

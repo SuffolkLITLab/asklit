@@ -184,6 +184,9 @@ function showMetadata(data) {
     data.locked && data.access_mode === "organization"
   );
   $("chat-content").hidden = data.locked;
+  AskLitChecks.mount($("public-rule-check"), data.rule_checks || [], data.rule_snapshot,
+    (body) => request(`/api/public/bots/${botId}/rule-check`, "POST", body, accessToken),
+    String(data.rule_snapshot) + ":" + accessToken);
   if (data.locked) return;
   $("student-instructions").hidden = !data.student_instructions;
   $("student-instructions-text").textContent = data.student_instructions || "";
@@ -360,6 +363,7 @@ $("chat-clear").onclick = async () => {
   if (transcript.length && !saved &&
       !confirm("You may not have saved this conversation as a PDF. Clear it anyway?")) return;
   chatVoice.stop();
+  AskLitChecks.reset($("public-rule-check"));
   try {
     if (session)
       await request(

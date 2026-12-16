@@ -364,6 +364,7 @@ async function save() {
       ].includes(input.id) &&
       !input.id.startsWith("sharing-") &&
       !input.id.startsWith("password-") &&
+      !input.closest("#preview-rule-check") &&
       !input.validity.valid,
   );
   if (invalid) {
@@ -385,6 +386,7 @@ async function save() {
   $("integration-bot-id").textContent = bot.id;
   $("save-status").textContent = "Saved";
   if (!$("tab-rules").hidden) renderRules();
+  mountPreviewRuleChecks();
   renderEvaluationOptions();
   renderAppearancePrompts();
   $("preview-attach").hidden = !bot.config.uploads_enabled;
@@ -647,6 +649,8 @@ async function openBot(id) {
     return;
   clearInterval(polling);
   bot = await api(`/bots/${id}`);
+  setRulesTab(Boolean(bot.config.rules?.length));
+  mountPreviewRuleChecks();
   updateGalleryNav(bot.org_id);
   profileIndex = Math.max(
     0,
@@ -711,6 +715,19 @@ async function openBot(id) {
     4000,
   );
 }
+function setRulesTab(visible) {
+  const tab = document.querySelector('[data-tab="rules"]');
+  tab.hidden = !visible;
+  $("open-rules").textContent = visible ? "Open Rules" : "Add decision rules";
+  return tab;
+}
+
+$("open-rules").onclick = () => {
+  const rulesTab = setRulesTab(true);
+  selectTab("rules");
+  rulesTab.focus();
+};
+
 function selectTab(tab) {
   if (tab !== "chat") previewVoice.stop();
   else {
@@ -1121,6 +1138,11 @@ $("upload").onsubmit = (e) => {
     await refreshResources();
   });
 };
+function mountPreviewRuleChecks() {
+  const {id, version, config} = bot;
+  AskLitChecks.mount($("preview-rule-check"), config.rules || [], String(version),
+    (body) => api(`/bots/${id}/rule-check`, "POST", body), id + ":" + version);
+}
 function renderPreviewIntro() {
   $("transcript").querySelectorAll(".message > details").forEach((reference) => {
     reference.hidden = !$("show-citations").checked;
@@ -1202,6 +1224,7 @@ async function submitPreview(e, audio, live, spokenText) {
 };
 $("preview").onsubmit = e => submitPreview(e);
 bind("clear-preview", async () => {
+  AskLitChecks.reset($("preview-rule-check"));
   history = [];
   previewGeneration++;
   previewVoice.stop();

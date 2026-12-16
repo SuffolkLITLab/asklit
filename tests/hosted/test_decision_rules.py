@@ -5,7 +5,7 @@ from pydantic import ValidationError
 
 from asklit.hosted.contributors import DEFAULT_ID, contributor_workspace
 from asklit.hosted.models import Membership
-from asklit.hosted.rules import DecisionRule, UNKNOWN, evaluate, invocation_answer
+from asklit.hosted.rules import DecisionRule, UNKNOWN, evaluate, general_chat_answer, parse_fact
 
 
 def sample(answer="You may qualify for this example program."):
@@ -71,21 +71,16 @@ def test_invalid_condition_and_wrong_types():
         DecisionRule.model_validate(rule)
 
 
-def test_only_verbatim_user_facts_and_invalid_invocations():
+def test_only_verbatim_user_facts_and_invalid_chat_routing():
+    for text in ["I earn 1600 monthly.", "I earn 600.50 monthly.", "600–800", "Monthly."]:
+        assert parse_fact("600", "number", [text]) is None
     rule = sample()
-    raw = json.dumps({"rule": rule["key"], "facts": {"pay": "600", "period": "monthly"}})
-    for question in ["I earn 1600 monthly.", "I earn 600.50 monthly.", "Monthly."]:
-        assert invocation_answer(raw, [rule], question, []) == "How much do you earn before taxes?"
-    assert invocation_answer(raw, [rule], "Monthly.", [{"role": "assistant", "content": "Is it 600?"}]) == "How much do you earn before taxes?"
-    history = [{"role": "user", "content": "I earn $600."}]
-    recap = invocation_answer(raw, [rule], "Monthly.", history)
-    assert recap.startswith("For Example screening, I have:")
-    assert invocation_answer(raw, [rule], "yes", history + [
-        {"role": "user", "content": "Monthly."}, {"role": "assistant", "content": recap},
-    ]) == rule["rows"][0]["answer"]
-    assert invocation_answer('{"rule":"other","facts":{}}', [rule], "Hi", []) == UNKNOWN
-    assert invocation_answer("Not an invocation.", [rule], "Hi", []) == UNKNOWN
-    assert invocation_answer('{"answer":"Hello"}', [rule], "Hi", []) == "Hello"
+    assert general_chat_answer('{"rule":"other"}', [rule]) == UNKNOWN
+    assert general_chat_answer("Not valid JSON.", [rule]) == UNKNOWN
+    assert general_chat_answer('{"answer":"Hello"}', [rule]) == "Hello"
+    answer = general_chat_answer('{"rule":"example_screen"}', [rule])
+    assert "Check a rule" in answer
+    assert rule["rows"][0]["answer"] not in answer
 
 
 def test_library_authorization_and_revision_snapshots(hosted):
@@ -136,44 +131,72 @@ def test_library_authorization_and_revision_snapshots(hosted):
     assert test.status_code == 200 and test.json()["status"] == "missing"
 
 
-def test_preview_and_public_conversation_run_the_saved_rule(hosted):
+def test_guided_check_stays_on_the_saved_rule_and_never_uses_model_for_results(hosted):
     _, _, runtime, c, as_user, _ = hosted
-    rule = sample()
-    calls = []
-
-    def selected_tool(messages, preset):
-        calls.append(messages)
-        assert "Decision-rule protocol" in messages[0]["content"]
-        assert rule["rows"][0]["answer"] not in messages[0]["content"]
-        facts = {"pay": "600"}
-        if messages[-1]["content"] in {"Monthly.", "Yes."}:
-            facts["period"] = "Monthly"
-        return json.dumps({"rule": rule["key"], "facts": facts})
-
-    runtime.completion = selected_tool
     as_user("alice")
+    rule = sample()
     bot = save(c, create(c), rule)
     base = f"/api/bots/{bot['id']}"
-    preview = c.post(base + "/preview", json={"message": "I earn $600.", "profile": "default"})
-    assert preview.status_code == 200, preview.text
-    assert preview.json()["answer"] == "Is that weekly or monthly?"
+    preview = base + "/rule-check"
     assert c.post(base + "/export").status_code == 422
     pub = c.post(base + "/publish", json={"version": bot["version"]})
     assert pub.status_code == 200, pub.text
     public = f"/api/public/bots/{bot['id']}"
-    conversation = c.post(public + "/conversations", json={"profile": "default"}).json()
-    url = f"/api/public/conversations/{conversation['id']}/messages"
-    headers = {"Authorization": "Bearer " + conversation["token"]}
-    first = c.post(url, json={"message": "I earn $600.", "request_id": "1"}, headers=headers)
-    assert first.status_code == 200 and first.json()["answer"] == "Is that weekly or monthly?", first.text
-    second = c.post(url, json={"message": "Monthly.", "request_id": "2"}, headers=headers)
-    assert second.status_code == 200, second.text
-    assert "Pay period: Monthly" in second.json()["answer"]
-    assert rule["rows"][0]["answer"] not in second.json()["answer"]
-    third = c.post(url, json={"message": "Yes.", "request_id": "3"}, headers=headers)
-    assert third.status_code == 200, third.text
-    assert third.json()["answer"] == rule["rows"][0]["answer"]
-    assert len(calls) == 4
+    metadata = c.get(public).json()
+    assert metadata["rule_checks"] == [{
+        "key": rule["key"], "title": rule["title"], "fields": rule["fields"],
+    }]
+    assert rule["rows"][0]["answer"] not in json.dumps(metadata)
+    c = as_user("outsider")
+    assert c.post(preview, json={"action": "run", "key": rule["key"],
+        "snapshot": str(bot["version"]), "confirmed": True, "facts": {}}).status_code == 404
+
+    mode = {"raw": '{"facts":{"pay":"600"}}'}
+    calls = []
+    def completion(messages, preset):
+        calls.append(messages)
+        assert rule["rows"][0]["answer"] not in json.dumps(messages)
+        return mode["raw"]
+    runtime.completion = completion
+    body = {"key": rule["key"], "snapshot": metadata["rule_snapshot"]}
+    path = public + "/rule-check"
+    initial = {**body, "action":"suggest", "description":"I earn $600."}
+    result = c.post(path, json=initial)
+    assert result.status_code == 200 and result.json() == {"facts":{"pay":600}}
+    for text in ("It is not $600, it is $2000 monthly.", "Between $600 to $800.", "I earn $1600."):
+        result = c.post(path, json={**initial, "description":text})
+        assert result.status_code == 200 and result.json() == {"facts":{}}
+
+    # The ordinary-answer response that previously escaped into a screening result
+    # is not an accepted extraction and cannot replace a fixed table result.
+    mode["raw"] = '{"answer":"You definitely qualify."}'
+    assert c.post(path, json=initial).json() == {"facts":{}}
+    previous_calls = len(calls)
+    run = {**body, "action":"run", "confirmed":True, "facts":{"pay":1500, "period":"monthly"}}
+    assert c.post(path, json={**run, "confirmed":False}).status_code == 422
+    assert c.post(path, json={**run, "facts":{"pay":1500}}).status_code == 422
+    assert c.post(path, json={**run, "facts":{"pay":True, "period":"monthly"}}).status_code == 422
+    assert c.post(path, json={**run, "snapshot":"stale"}).status_code == 409
+    assert c.post(path, json={**run, "key":"other"}).status_code == 404
+    assert c.post(path, json=run).json() == {"status":"matched", "answer":rule["rows"][0]["answer"]}
+    assert c.post(path, json={**run, "facts":{"pay":1501, "period":"monthly"}}).json()["answer"] == rule["fallback"]
+    assert len(calls) == previous_calls
+
+    c = as_user("alice")
+    assert c.post(preview, json={**run, "snapshot":str(bot["version"])}).json()["answer"] == rule["rows"][0]["answer"]
+    assert c.post(preview, json={**run, "snapshot":str(bot["version"])},
+                  headers={"X-CSRF-Token":"bad"}).status_code == 403
+    assert len(calls) == previous_calls
+
+    mode["raw"] = '{"rule":"example_screen"}'
+    conversation = c.post(public + "/conversations", json={"profile":"default"}).json()
+    response = c.post(
+        f"/api/public/conversations/{conversation['id']}/messages",
+        json={"message":"Do I qualify?", "request_id":"1"},
+        headers={"Authorization":"Bearer " + conversation["token"]},
+    )
+    assert response.status_code == 200
+    assert "Check a rule" in response.json()["answer"]
 
 
 def test_workspace_round_trip(hosted):
@@ -242,3 +265,29 @@ def test_plain_language_rejects_invalid_model_output(hosted):
     response = alice.post(path, json=inputs)
     assert response.status_code == 200
     assert response.json() == {"status": "clarify", "question": "Which amount should I use?"}
+
+
+def test_protected_check_uses_published_revision_and_revocable_access(hosted):
+    _, _, runtime, c, as_user, calls = hosted
+    as_user("alice")
+    rule = sample()
+    bot = save(c, create(c), rule)
+    base = f"/api/bots/{bot['id']}"
+    public = f"/api/public/bots/{bot['id']}"
+    assert c.put(base + "/sharing", json={"slug":"rules-test", "access_mode":"password"}).status_code == 200
+    password = c.post(base + "/passwords", json={"label":"Test code", "password":"fictional-code"}).json()
+    assert c.post(base + "/publish", json={"version":bot["version"]}).status_code == 200
+    assert "rule_checks" not in c.get(public).json()
+    grant = c.post(public + "/access", json={"password":"fictional-code"}).json()
+    token = {"Authorization":"Bearer " + grant["token"]}
+    request = {"action":"run", "key":rule["key"], "snapshot":grant["metadata"]["rule_snapshot"],
+               "confirmed":True, "facts":{"pay":600, "period":"monthly"}}
+    assert c.post(public + "/rule-check", json=request).status_code == 403
+    assert c.post(public + "/rule-check", json=request, headers=token).json()["answer"] == rule["rows"][0]["answer"]
+    changed = save(c, bot, sample("New fixed answer."))
+    assert c.post(public + "/rule-check", json=request, headers=token).json()["answer"] != "New fixed answer."
+    assert c.post(base + "/publish", json={"version":changed["version"]}).status_code == 200
+    assert c.post(public + "/rule-check", json=request, headers=token).status_code == 409
+    assert c.patch(f"{base}/passwords/{password['id']}", json={"enabled":False}).status_code == 200
+    assert c.post(public + "/rule-check", json=request, headers=token).status_code == 403
+    assert not calls

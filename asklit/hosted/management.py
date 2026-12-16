@@ -40,9 +40,10 @@ from .models import (
 )
 from .runtime import MAX_CHUNKS, profile_for, selected_documents, validate_config
 from .rules import (
-    LIBRARY_LIMIT, RowDraftRequest, RulePublish, RuleTest,
+    LIBRARY_LIMIT, RowDraftRequest, RulePublish, RuleTest, ScreenInput,
     evaluate as evaluate_decision_rule, suggest_conditions,
 )
+from .screening import screen
 from .schemas import (
     GenerateScenarios,
     ScenarioCSV,
@@ -491,6 +492,15 @@ def management_router(settings, store, runtime):
             raise HTTPException(
                 502, "Could not draft conditions. Try rephrasing or edit the row directly."
             ) from None
+
+    @router.post("/bots/{bot_id}/rule-check")
+    def preview_rule_check(bot_id: str, body: ScreenInput, request: Request):
+        def authorize(db):
+            session = login_session(db, request, True)
+            bot = accessible_bot(db, bot_id, session.user_id)
+            return bot, bot.draft, bot.version
+
+        return screen(store, settings, runtime, body, authorize, audience="authoring")
 
     @router.post("/bots/{bot_id}/rules/test")
     def test_rule(bot_id: str, body: RuleTest, request: Request):

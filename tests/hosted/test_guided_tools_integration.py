@@ -78,3 +78,88 @@ def test_external_address_requires_a_direct_confirmed_permission(hosted, monkeyp
     assert consented.json()["zip_candidates"] == ["20233"]
     assert sent == [address] and not calls
     assert address not in consented.text
+
+
+def test_live_resource_directory_replacement_is_atomic_and_org_scoped(hosted):
+    _, _, _, client, as_user, calls = hosted
+    operator(hosted)
+    key = resource_directory.KEY
+    payload = {"town": "Cambridge", "intent": "legal_aid"}
+
+    def sheet(title, url):
+        return f"{','.join(resource_directory.HEADERS)}\nCambridge,legal_aid,{title},{url},,,\n"
+
+    def upload(org, csv_data):
+        as_user("owner")
+        return client.put(
+            f"/api/operator/organizations/{org}/resource-directory",
+            content=csv_data,
+            headers={"Content-Type": "text/csv"},
+        )
+
+    def approve(org, approved):
+        as_user("owner")
+        return client.put(
+            f"/api/operator/organizations/{org}/tool-grants/{key}",
+            json={"approved": approved},
+        )
+
+    def publish(org, author):
+        as_user(author)
+        attached = attach(client, create(client, org), [key])
+        attached.raise_for_status()
+        bot = attached.json()
+        revision = client.post(f"/api/bots/{bot['id']}/publish", json={"version": bot["version"]})
+        revision.raise_for_status()
+        return f"/api/public/bots/{bot['id']}", revision.json()["revision_id"]
+
+    def check(publication):
+        client.cookies.clear()
+        public, snapshot = publication
+        return client.post(public + "/rule-check", json={
+            "action": "run", "key": key, "snapshot": snapshot, "confirmed": True, "facts": payload,
+        })
+
+    def titles(publication):
+        result = check(publication)
+        result.raise_for_status()
+        return [row["title"] for row in result.json()["resources"]]
+
+    original = sheet("Original directory", "https://example.org/original")
+    replacement = sheet("Replacement directory", "https://example.org/replacement")
+    for org, data in [("school", original), ("other", sheet("Other organization", "https://example.org/other"))]:
+        upload(org, data).raise_for_status()
+        approve(org, True).raise_for_status()
+
+    first = publish("school", "alice")
+    second = publish("other", "outsider")
+    assert titles(first) == ["Original directory"]
+    assert titles(second) == ["Other organization"]
+
+    as_user("outsider")
+    denied = client.put(
+        "/api/operator/organizations/school/resource-directory",
+        content=replacement,
+        headers={"Content-Type": "text/csv"},
+    )
+    assert denied.status_code == 403
+    assert titles(first) == ["Original directory"]
+
+    # The first row is valid and the second is not. Neither should be committed.
+    rejected = upload("school", replacement + "Cambridge,unknown,Bad row,https://example.org/bad,,,\n")
+    assert rejected.status_code == 422
+    assert "Row 3" in rejected.text
+    assert titles(first) == ["Original directory"]
+    assert titles(second) == ["Other organization"]
+
+    # Reusing the original published ID verifies this applies without republishing.
+    upload("school", replacement).raise_for_status()
+    assert titles(first) == ["Replacement directory"]
+    assert titles(second) == ["Other organization"]
+
+    approve("school", False).raise_for_status()
+    assert check(first).status_code == 404
+    assert titles(second) == ["Other organization"]
+    approve("school", True).raise_for_status()
+    assert titles(first) == ["Replacement directory"]
+    assert not calls

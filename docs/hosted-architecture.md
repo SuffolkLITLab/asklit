@@ -243,3 +243,37 @@ Before rolling back to a release that does not read dashboard overrides,
 reconcile its environment grants against the current approvals. An earlier
 release would otherwise use its environment values and could restore a
 revoked grant. Downgrading the schema drops these overrides.
+
+### Resource, income, and ZIP tools
+
+The platform operator can replace an organization’s public directory in
+**Admin → Organizations → Manage organization**, using a UTF-8 CSV exported
+from a spreadsheet. Start from the [sample directory](../examples/ma-public-resource-directory.csv).
+Use only public resource names, official HTTPS links, and optional public
+contact details. The upload replaces the previous directory for all AskLITs
+in that organization; it is not included in workspace exports and does not
+change a different organization's data. The resource tool is unavailable
+until the operator both supplies the directory and grants the tool. For
+same-name towns in different states, include the state consistently in the
+CSV and search text. Results match city/town and kind of help; they do not
+determine eligibility, service coverage, or where to file.
+
+The income converter uses one payment, an explicit frequency, and either
+a generic calendar average or the Massachusetts SNAP full-month method.
+It exposes the result and method, not an eligibility decision. The generic
+tool does not automatically supply an input to a decision table. For the
+built-in SNAP test, a separate author opt-in can
+[suggest pay stub facts](../examples/ma-snap-paystub-evidence.md); the
+participant must review the evidence and confirm inputs before they are used.
+
+The local place-to-ZIP pilot knows Cambridge and Brookline, Massachusetts,
+and returns possible codes rather than inferring a postal address. The
+separate address lookup sends only the exact reviewed street address to
+the U.S. Census Bureau, only after affirmative permission. No AI suggestion
+or voice provider runs for that check. Declining in the UI sends no request.
+Census ZIP suggestions are not USPS delivery validation. The provider is
+fixed in code, requests are bounded, and timeouts give a USPS link instead
+of a guess. Use approved org grants to expose either check.
+
+To run the pure lookup benchmark against 3,000 synthetic resources:
+`python -m scripts.benchmark_resource_directory`.

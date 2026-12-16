@@ -5,6 +5,7 @@ from datetime import timedelta
 from types import MappingProxyType
 from typing import Callable
 
+from . import address_zip_tool, income_period_tool, place_zip_tool, resource_directory
 from .contributors import DEFAULT_ID
 from .deadline_example import _date
 
@@ -16,6 +17,7 @@ class Tool:
     description: str
     card: Callable
     run: Callable
+    requires_directory: bool = False
 
     def summary(self):
         return {"key": self.key, "title": self.title, "description": self.description}
@@ -57,6 +59,14 @@ def _calendar_run(facts):
 
 REGISTRY = MappingProxyType({
     KEY: Tool(KEY, TITLE, "Add whole calendar days to a date. Not a legal deadline.", _calendar_card, _calendar_run),
+    income_period_tool.KEY: Tool(income_period_tool.KEY, income_period_tool.TITLE,
+                                 income_period_tool.DESCRIPTION, income_period_tool.card, income_period_tool.run),
+    address_zip_tool.KEY: Tool(address_zip_tool.KEY, address_zip_tool.TITLE, address_zip_tool.DESCRIPTION,
+                               address_zip_tool.card, address_zip_tool.run),
+    place_zip_tool.KEY: Tool(place_zip_tool.KEY, place_zip_tool.TITLE, place_zip_tool.DESCRIPTION,
+                             place_zip_tool.card, place_zip_tool.run),
+    resource_directory.KEY: Tool(resource_directory.KEY, resource_directory.TITLE, resource_directory.DESCRIPTION,
+                                  resource_directory.card, resource_directory.run, requires_directory=True),
 })
 
 
@@ -81,13 +91,20 @@ def read_grants(value, name, allowed=None):
     return {org: frozenset(keys) for org, keys in data.items()}
 
 
-def available_tools(settings, org_id, org=None):
+def granted_tools(settings, org_id, org=None):
     if org_id == DEFAULT_ID or (org is not None and org.archived):
         return {}
     approved = org.registered_tool_grants if org is not None else None
     if approved is None:
         approved = settings.org_tool_grants.get(org_id, ())
     return {key: tool for key, tool in REGISTRY.items() if key in approved}
+
+
+def available_tools(settings, org_id, org=None):
+    return {
+        key: tool for key, tool in granted_tools(settings, org_id, org).items()
+        if not tool.requires_directory or (org is not None and org.resource_directory)
+    }
 
 
 def selected_tools(config, settings, org_id, org=None):

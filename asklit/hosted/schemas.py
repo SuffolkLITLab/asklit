@@ -73,6 +73,7 @@ class SourceDetails(Strict):
 
 class BotConfig(Strict):
     rules: list[DecisionRule] = Field(default_factory=list, max_length=RULE_LIMIT)
+    snap_paystub_suggestions: bool = False
     registered_tools: list[str] = Field(default_factory=list, max_length=8)
     built_in_checks: list[Literal["federal_poverty_guideline", "fictional_two_year_deadline", "massachusetts_snap_estimate"]] = Field(default_factory=list, max_length=3)
 

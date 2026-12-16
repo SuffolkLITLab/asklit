@@ -12,7 +12,8 @@ from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, model_serializer
 from .rule_engine import first_match
 from .feel_calculations import FeelError, run_feel
 from .built_in_checks import BUILT_IN_CHECKS
-from .snap_intake import canonical_income
+from .snap_intake import KEY as SNAP_KEY, canonical_income
+from .paystub_evidence import enabled as paystub_enabled
 
 RULE_LIMIT = 8
 LIBRARY_LIMIT = 40
@@ -242,7 +243,10 @@ def available_checks(config):
 
 def rule_cards(config, tools=()):
     return [
-        {"key": rule["key"], "title": rule["title"], "fields": rule["fields"]}
+        {"key": rule["key"], "title": rule["title"], "fields": rule["fields"],
+         **({"manual_only": True} if rule.get("manual_only") else {}),
+         **({"external_provider": rule["external_provider"]} if rule.get("external_provider") else {}),
+         **({"paystub": True} if rule["key"] == SNAP_KEY and paystub_enabled(config) else {})}
         for rule in [*available_checks(config), *(tool.card() for tool in tools)]
     ]
 

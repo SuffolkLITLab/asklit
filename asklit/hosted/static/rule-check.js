@@ -91,7 +91,7 @@ window.AskLitChecks = (() => {
     return {label, select};
   }
 
-  function incomeEditor(form, original) {
+  function incomeEditor(form, original, readStub) {
     const group = node("fieldset");
     group.append(node("legend", "Income sources"));
     const noneLabel = node("label", "No countable income");
@@ -113,6 +113,75 @@ window.AskLitChecks = (() => {
     none.addEventListener("change", () => { lines.hidden = lines.disabled = none.checked; });
     group.append(noneLabel, lines);
     form.append(group);
+    if (readStub) {
+      const panel = node("details");
+      const fileLabel = node("label", "Text-based PDF pay stub (up to 1 MB)");
+      const file = node("input");
+      file.type = "file";
+      file.accept = ".pdf,application/pdf";
+      fileLabel.append(file);
+      const status = node("p");
+      status.setAttribute("role", "status");
+      const evidence = node("div");
+      const paste = node("details");
+      const sampleLabel = node("label", "Current gross pay and pay frequency");
+      const sample = node("textarea");
+      sample.rows = 2;
+      sample.maxLength = 240;
+      sampleLabel.append(sample);
+      paste.append(node("summary", "Or paste two labeled lines"), sampleLabel,
+        node("p", "For example: Current Gross Pay: $200.00 and Pay frequency: Weekly, on separate lines. Leave out all other details."));
+      const read = button("Read pay stub", async () => {
+        evidence.replaceChildren();
+        if (!file.files.length && !sample.value.trim()) {
+          status.textContent = "Choose a PDF or paste the labeled lines first.";
+          return;
+        }
+        if (file.files.length && sample.value.trim()) {
+          status.textContent = "Choose either a PDF or pasted lines, not both.";
+          return;
+        }
+        if (file.files[0]?.size > 1048576) {
+          status.textContent = "Choose a PDF no larger than 1 MB.";
+          return;
+        }
+        const data = new FormData();
+        if (file.files.length) data.append("file", file.files[0], "paystub.pdf");
+        else data.append("sample", sample.value.trim());
+        file.value = "";
+        sample.value = "";
+        read.disabled = true;
+        status.textContent = "Reading the pay stub…";
+        try {
+          const {suggestion} = await readStub(data);
+          status.textContent = suggestion ? "Check the suggested amount against the pay stub." : "No clear current gross pay found. Enter it yourself.";
+          if (!suggestion) return;
+          const quote = ({quote, page}) => node("p", page === null ? `Pasted line: ${quote}` : `Page ${page}: ${quote}`);
+          evidence.append(quote(suggestion.gross_evidence));
+          if (suggestion.frequency_evidence) evidence.append(quote(suggestion.frequency_evidence));
+          evidence.append(button("Use this amount", () => {
+            const blank = rows.length === 1 && rows[0].amount.value === "";
+            if (!blank && rows.length >= 12) {
+              status.textContent = "Remove a source first, or enter the amount yourself.";
+              return;
+            }
+            none.checked = false;
+            none.dispatchEvent(new Event("change"));
+            if (blank) rows[0].remove.click();
+            const added = appendRow("earned", suggestion.amount, suggestion.frequency);
+            evidence.replaceChildren();
+            status.textContent = "Amount added. Check the amount and how often you’re paid before continuing.";
+            added.amount.focus();
+          }));
+        } catch (error) {
+          status.textContent = error.message || "Couldn’t read the pay stub. Enter your answers instead.";
+        } finally { read.disabled = false; }
+      });
+      panel.append(node("summary", "Suggest an amount from a pay stub"),
+        node("p", "AskLIT reads this file once and does not save it or send it to an AI provider."),
+        fileLabel, paste, read, status, evidence);
+      form.append(panel);
+    }
 
     function refreshButtons() {
       add.disabled = rows.length >= 12;
@@ -164,6 +233,32 @@ window.AskLitChecks = (() => {
     if (!rows.length) appendRow();
     return () => none.checked ? "none" :
       rows.map(({kind, amount, period}) => `${kind.value} ${amount.value} ${period.value}`).join("; ");
+  }
+
+  function publishedResources(records) {
+    const list = node("ul");
+    for (const record of records.slice(0, 8)) {
+      let destination;
+      try {
+        destination = new URL(record.url);
+      } catch {
+        continue;
+      }
+      if (destination.protocol !== "https:" || destination.username || destination.password) continue;
+      const title = node("a", record.title);
+      title.href = destination.href;
+      title.rel = "noopener noreferrer";
+      const item = node("li");
+      item.append(title);
+      if (record.description) item.append(node("p", record.description));
+      if (record.phone || record.updated) {
+        const details = [record.phone, record.updated && "Listed as updated " + record.updated]
+          .filter(Boolean).join(" · ");
+        item.append(node("p", details));
+      }
+      list.append(item);
+    }
+    return list;
   }
 
   function mount(root, rules, snapshot, send, identity, voiceOptions = null, force = false) {
@@ -230,23 +325,33 @@ window.AskLitChecks = (() => {
       go.className = "secondary";
       const talk = button("Talk through it", () => {
         selection = rules.find(({key}) => key === select.value);
-        conversation();
+        if (!selection.manual_only) conversation();
       }, "");
       const status = node("p");
       status.setAttribute("role", "status");
       const optional = node("details");
       optional.append(node("summary", "Already know some answers?"), noteLabel, hint);
       selectLabel.hidden = rules.length === 1;
+      const privacy = node("p");
+      const updateInputOptions = () => {
+        const check = rules.find(({key}) => key === select.value);
+        talk.hidden = optional.hidden = !!check.manual_only;
+        privacy.hidden = !check.external_provider;
+        privacy.textContent = check.external_provider
+          ? `You can review the address before sharing it with ${check.external_provider}.` : "";
+      };
+      select.addEventListener("change", updateInputOptions);
+      updateInputOptions();
       const modes = node("div");
       modes.className = "actions";
       modes.append(talk, go);
-      form.append(selectLabel, modes, optional, status);
+      form.append(selectLabel, privacy, modes, optional, status);
       card.append(form);
       form.onsubmit = async (event) => {
         event.preventDefault();
         mode = "cards";
         selection = rules.find(({key}) => key === select.value);
-        const description = note.value.trim();
+        const description = selection.manual_only ? "" : note.value.trim();
         if (description) {
           go.disabled = talk.disabled = select.disabled = note.readOnly = true;
           status.textContent = "Looking for answers you already gave…";
@@ -444,12 +549,14 @@ window.AskLitChecks = (() => {
       const label = node("label", field.label);
       const hasAnswer = Object.hasOwn(answers, field.key);
       const hasSuggestion = !hasAnswer && Object.hasOwn(suggestions, field.key);
-      const value = hasAnswer ? answers[field.key] : hasSuggestion ? suggestions[field.key] : "";
+      const consent = !!selection.external_provider && field.key === "consent";
+      const value = consent ? "" : hasAnswer ? answers[field.key] : hasSuggestion ? suggestions[field.key] : "";
       let readAnswer;
       if (message) card.append(node("p", message));
       card.append(position);
+      if (consent) card.append(node("p", `Address to share: ${answers.address}`));
       if (field.format === "income_sources") {
-        readAnswer = incomeEditor(form, value);
+        readAnswer = incomeEditor(form, value, selection.paystub ? send : null);
       } else if (field.choices) {
         const choice = selectControl(field.label, field.choices, value);
         form.append(choice.label);
@@ -492,19 +599,25 @@ window.AskLitChecks = (() => {
       if (hasSuggestion) form.append(node("p", "Suggested from what you wrote. Change it if it’s wrong."));
       const actions = node("div");
       actions.className = "actions";
-      actions.append(node("button", step === fields.length - 1 &&
+      actions.append(node("button", consent ? "Continue" : step === fields.length - 1 &&
         !selection.fields.some((f) => Object.hasOwn(f.when || {}, field.key) ||
                                      Object.hasOwn(f.when_any || {}, field.key)) ? "Check my answers" : "Next"));
       actions.append(button(step === 0 ? "Start over" : "Back", () => {
         if (step === 0) start(true);
         else { step--; question(); }
       }, "quiet"));
-      actions.append(button("Talk through it", () => conversation(), "quiet"));
+      if (!selection.manual_only) actions.append(button("Talk through it", () => conversation(), "quiet"));
       form.append(actions);
       card.append(form);
       form.onsubmit = (event) => {
         event.preventDefault();
         answers[field.key] = readAnswer();
+        if (consent && answers[field.key] !== true) {
+          start(true);
+          const first = card.querySelector("h3");
+          first?.after(node("p", "No address was shared. Use a local place lookup if available, or enter your ZIP yourself."));
+          return;
+        }
         const activeKeys = new Set(visible().map((item) => item.key));
         answers = Object.fromEntries(Object.entries(answers).filter(([key]) => activeKeys.has(key)));
         if (step >= visible().length - 1) run();
@@ -565,6 +678,10 @@ window.AskLitChecks = (() => {
         citation.append(source);
         card.append(citation);
       }
+      if (Array.isArray(result.resources)) {
+        const links = publishedResources(result.resources);
+        if (links.children.length) card.append(links);
+      }
       if (result.rule.kind !== "unavailable" && (!result.source_url || result.rule.groups.length)) card.append(ruleSummary(result.rule));
       const calculated = result.calculation || result.calculated;
       if (calculated?.length) {
@@ -584,7 +701,7 @@ window.AskLitChecks = (() => {
           else question();
         }),
         button("Start over", () => start(true), "quiet"));
-      mountVoice(card, {getReply: () => `${result.rule.title}. ${result.answer}`});
+      if (!selection.manual_only) mountVoice(card, {getReply: () => `${result.rule.title}. ${result.answer}`});
       // Announce the result even if the loading heading still holds focus.
       explanation.setAttribute("role", "status");
       const text = explanation.textContent;

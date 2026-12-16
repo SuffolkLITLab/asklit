@@ -6,7 +6,7 @@ import hmac
 import secrets
 import time
 
-from fastapi import APIRouter, WebSocket, HTTPException, Request, UploadFile, File
+from fastapi import APIRouter, WebSocket, HTTPException, Request, UploadFile, File, Form
 from fastapi.responses import JSONResponse
 from sqlalchemy import select
 
@@ -15,6 +15,7 @@ from .runtime import public_profiles, selected_documents
 from .schemas import AccessRequest, Message, StartChat
 from .rules import ScreenInput, rule_cards
 from .screening import screen
+from .paystub_evidence import suggest_paystub
 from .tool_registry import selected_tools
 from .access import (
     access_attempt,
@@ -158,6 +159,16 @@ def public_router(settings, store, runtime):
             store, settings, runtime, body, authorize, audience="public",
             throttle=lambda db: limit_session_creation(db, request, settings, namespace="rule-suggestions"),
         )
+
+    @router.post("/bots/{bot_id}/snap-evidence/{snapshot}")
+    def public_snap_evidence(bot_id: str, snapshot: str, request: Request,
+                          file: UploadFile | None = File(None), sample: str | None = Form(None)):
+        def authorize(db):
+            bot = public_bot(db, bot_id)
+            raw = request.headers.get("authorization", "").removeprefix("Bearer ")
+            require_access(db, bot, raw, settings)
+            return bot, db.get(Revision, bot.published_id).config, bot.published_id
+        return suggest_paystub(store, settings, request, snapshot, file, sample, authorize)
 
     @router.post("/bots/{bot_id}/access")
     def access(bot_id: str, body: AccessRequest, request: Request):

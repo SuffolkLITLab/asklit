@@ -44,6 +44,7 @@ from .rules import (
     evaluate as evaluate_decision_rule, rule_cards, suggest_conditions,
 )
 from .screening import screen
+from .paystub_evidence import suggest_paystub
 from .tool_registry import available_tools, may_share_rules, selected_tools
 from .schemas import (
     GenerateScenarios,
@@ -524,6 +525,15 @@ def management_router(settings, store, runtime):
             return bot, bot.draft, bot.version
 
         return screen(store, settings, runtime, body, authorize, audience="authoring")
+
+    @router.post("/bots/{bot_id}/snap-evidence/{snapshot}")
+    def preview_snap_evidence(bot_id: str, snapshot: str, request: Request,
+                          file: UploadFile | None = File(None), sample: str | None = Form(None)):
+        def authorize(db):
+            session = login_session(db, request, True)
+            bot = accessible_bot(db, bot_id, session.user_id)
+            return bot, bot.draft, bot.version
+        return suggest_paystub(store, settings, request, snapshot, file, sample, authorize)
 
     @router.post("/bots/{bot_id}/rules/test")
     def test_rule(bot_id: str, body: RuleTest, request: Request):

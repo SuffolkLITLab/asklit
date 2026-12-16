@@ -142,6 +142,7 @@
         <p class="muted">Tests date math with a made-up rule. Not for actual filing deadlines.</p>
         <label class="choice"><input id="builtin-snap" type="checkbox"><span>Massachusetts SNAP benefit estimate (test)</span></label>
         <p class="muted">Uses the October 2026 edition. Estimates a full month, not eligibility.</p>
+        <label id="snap-paystub-option" class="choice" hidden><input id="snap-paystub" type="checkbox"><span>Offer one-time pay stub suggestions in the SNAP check</span></label>
       </details>
       <details id="approved-tools" hidden><summary>Approved tools</summary>
         <p class="muted">Choose the tools participants can run in this AskLIT.</p>
@@ -375,6 +376,11 @@
 <section id="admin-tool-grants" hidden aria-labelledby="admin-tool-grants-heading"><h3 id="admin-tool-grants-heading">Tool approvals</h3>
 <p class="muted">Approve tools installed by the host. Revoking a tool turns it off in published AskLITs.</p><div id="admin-tool-grants-list"></div></section>
 <p id="admin-tool-grants-status" role="status"></p>
+<details id="admin-resource-directory" hidden><summary>Public resource directory</summary>
+<p>Upload a CSV of public contact information only. Replacing it updates the lookup on published AskLITs.</p>
+<p>Headers in order: <code>town,intent,title,url,phone,description,updated</code>. Use <code>court_help</code> or <code>legal_aid</code>. Phone, description, and update date can be blank.</p>
+<form id="admin-resource-upload"><label>Directory CSV<input id="admin-resource-file" type="file" accept=".csv,text/csv" required></label>
+<button type="submit">Replace directory</button></form><p id="admin-resource-status" role="status"></p></details>
 <h3>Members</h3><div id="admin-school-members"></div><h3>Invite a professor</h3><form id="admin-school-invite"><label>Email<input id="admin-school-email" type="email" required maxlength="320"></label><label>Role<select id="admin-school-role"><option value="member">Author — own AskLits</option><option value="admin">Administrator — all organization AskLits</option><option value="owner">Owner — manages administrators too</option></select></label><p class="muted">{% if require_author_approval %}This invitation includes hosting approval. {% endif %}It can be used once within seven days, with Google, Microsoft, or a new local account.</p><button>Create invitation link</button></form><label id="admin-school-link-label" hidden>Invitation link<input id="admin-school-link" readonly></label><button id="admin-school-copy" class="secondary" hidden>Copy link</button><p id="admin-school-error" role="alert"></p><h3>Pending invitations</h3><div id="admin-school-invitations"></div><h3>Usage</h3><div id="admin-school-usage"></div></dialog>
   <dialog id="org-lifecycle-dialog" aria-labelledby="org-lifecycle-title"><form id="org-lifecycle-form"><h2 id="org-lifecycle-title"></h2><p id="org-lifecycle-description"></p><label id="org-lifecycle-confirm-label" hidden>Type the organization’s name to confirm<input id="org-lifecycle-confirm" autocomplete="off" maxlength="200"></label><p id="org-lifecycle-error" role="alert"></p><div class="actions"><button type="button" id="org-lifecycle-cancel" class="secondary">Cancel</button><button id="org-lifecycle-submit">Confirm</button></div></form></dialog>
 {% if not require_author_approval %}

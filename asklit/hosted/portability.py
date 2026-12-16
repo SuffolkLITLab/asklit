@@ -57,6 +57,8 @@ def workspace_yaml(config, settings, docs):
     source = scaffold_config(config, settings, docs)
     source["hosted_source_details"] = config.get("source_details", [])
     source["hosted_evaluation"] = config.get("evaluation", {})
+    if config.get("rules"):
+        source["hosted_decision_rules"] = config["rules"]
     source["hosted_presentation"] = {
         "show_citations": config.get("show_citations", True),
         "student_instructions": config.get("student_instructions", ""),
@@ -83,6 +85,7 @@ def read_workspace(value, settings):
         raise ValueError("Presentation settings must be a mapping.")
     default_multiple = len(source["prompt_profiles"]) > 1
     config = BotConfig(
+        rules=source.get("hosted_decision_rules", []),
         source_details=source.get("hosted_source_details", []),
         show_citations=presentation.get("show_citations", True),
         student_instructions=presentation.get("student_instructions", ""),

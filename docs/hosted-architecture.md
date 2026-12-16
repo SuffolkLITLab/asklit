@@ -79,3 +79,21 @@ against PostgreSQL (SQLite cannot verify SELECT FOR UPDATE or SKIP LOCKED).
 Run the existing scaffold/export/security tests and browser checks of the new
 editor. Live provider credentials and an internet-facing HTTPS callback are
 deployment prerequisites, not embedded development authentication bypasses.
+
+## Decision rules in Studio
+
+The Rules tab attaches up to eight tables to an AskLit. Authors define typed
+facts, the question to ask if a fact is missing, ordered rows, and an answer
+for no match. The table tester evaluates supplied facts without a model call.
+Text chat can select an attached rule and quote facts from the conversation.
+The server rejects missing or invalid facts, asks the configured follow-up,
+and asks the user to confirm the fact summary before it presents a table
+result. The first matching row supplies the answer. Use rules for preliminary
+screening; model routing and fact interpretation still need evaluation.
+
+Organization owners and admins can publish a saved rule to their own
+workspace's library. The default workspace cannot publish shared rules.
+Other authors in the workspace add a copy to their own AskLit; publishing
+an update to the library does not change existing copies or published bot
+revisions. A Studio workspace YAML keeps attached rules, not its organization's
+library. Standalone bundle export and native voice-to-voice do not run rules.

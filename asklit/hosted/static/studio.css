@@ -841,3 +841,47 @@ footer nav { margin-top: 1rem; font-size: .875rem; }
 .inline-choices .choice {
   margin: 0;
 }
+
+/* Keep the parts of a decision together without nested heavy boxes. */
+#tab-rules fieldset {
+  min-inline-size: 0;
+}
+#tab-rules .rule-card {
+  border: 1px solid #d8dfea;
+  border-radius: .5rem;
+  padding: 1rem;
+  margin: 0 0 1rem;
+}
+#tab-rules :is(.rule-section, .rule-fact, .rule-row, .rule-condition) {
+  border: 0;
+  border-block-start: 1px solid #e3e8ef;
+  padding: .65rem 0;
+  margin: .7rem 0;
+}
+#tab-rules :is(.rule-fact, .rule-condition) {
+  margin-inline: 0;
+  padding-inline: .6rem;
+  background: #f7f9fc;
+}
+#tab-rules .rule-test {
+  margin-block: .75rem;
+}
+#tab-rules :is(.rule-fact, .rule-condition, .rule-identity) > label {
+  margin: .25rem 0 .5rem;
+  min-width: 0;
+}
+#tab-rules :is(.rule-fact, .rule-condition, .rule-identity) input,
+#tab-rules :is(.rule-fact, .rule-condition) select {
+  min-width: 0;
+}
+@media (min-width: 720px) {
+  #tab-rules :is(.rule-identity, .rule-fact, .rule-condition) {
+    display: grid;
+    gap: .15rem .75rem;
+    align-items: end;
+  }
+  #tab-rules .rule-identity { grid-template-columns: 2fr 1fr; }
+  #tab-rules .rule-fact { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #tab-rules .rule-condition { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  #tab-rules :is(.rule-fact, .rule-condition) > button { justify-self: start; }
+}

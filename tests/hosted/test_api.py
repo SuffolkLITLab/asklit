@@ -603,10 +603,12 @@ def test_studio_editor_tab_order_and_section_layout(hosted):
         "Knowledge bases",
         "Instructions (prompts)",
         "Appearance",
+        "Rules",
         "Preview",
         "Evaluate",
         "Settings",
     ]
+    assert {"rules-heading", "rule-editor", "rule-library"} <= set(parser.tab_ids["tab-rules"])
     prompt_ids = parser.tab_ids["tab-prompt"]
     for required in ("prompt", "prompt-examples", "starters", "uploads-enabled", "upload-prompt"):
         assert required in prompt_ids

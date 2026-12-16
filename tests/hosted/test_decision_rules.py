@@ -187,3 +187,58 @@ def test_workspace_round_trip(hosted):
     response = c.post(f"/api/bots/{other['id']}/workspace", json={"version": other["version"], "yaml": download.text})
     assert response.status_code == 200, response.text
     assert response.json()["bot"]["config"]["rules"] == [rule]
+
+
+def test_plain_language_add_and_edit_are_author_only_and_never_save(hosted):
+    _, _, runtime, client, as_user, _ = hosted
+    alice = as_user("alice")
+    rule = sample("Fixed answer that must not be sent to the model.")
+    bot = save(alice, create(alice), rule)
+    path = f"/api/bots/{bot['id']}/rules/draft-row"
+    inputs = {"description": "At most 1800 gross pay, paid monthly", "fields": rule["fields"]}
+    conditions = [
+        {"field": "pay", "op": "less_than_or_equal", "value": 1800},
+        {"field": "period", "op": "equals", "value": "monthly"},
+    ]
+    seen = []
+
+    def completion(messages, preset):
+        assert preset == "default"
+        assert rule["rows"][0]["answer"] not in json.dumps(messages)
+        seen.append(json.loads(messages[-1]["content"]))
+        return json.dumps({"status": "draft", "conditions": conditions})
+
+    runtime.completion = completion
+    assert as_user("outsider").post(path, json=inputs).status_code == 404
+    assert as_user("alice").post(path, json=inputs, headers={"X-CSRF-Token": "bad"}).status_code == 403
+    assert not seen
+    assert alice.post(path, json=inputs).json() == {"status": "draft", "conditions": conditions}
+    edit = {**inputs, "description": "Change the threshold to 1800", "current_conditions": rule["rows"][0]["conditions"]}
+    assert alice.post(path, json=edit).json()["conditions"] == conditions
+    assert seen[0]["current_conditions"] == []
+    assert seen[1]["current_conditions"] == rule["rows"][0]["conditions"]
+    stored = alice.get(f"/api/bots/{bot['id']}").json()
+    assert stored["version"] == bot["version"]
+    assert stored["config"]["rules"] == [rule]
+
+
+def test_plain_language_rejects_invalid_model_output(hosted):
+    _, _, runtime, _, as_user, _ = hosted
+    alice = as_user("alice")
+    bot = create(alice)
+    path = f"/api/bots/{bot['id']}/rules/draft-row"
+    inputs = {"description": "Review my rules", "fields": sample()["fields"]}
+    for conditions in (
+        [],
+        [{"field": "imaginary", "op": "equals", "value": 42}],
+        [{"field": "pay", "op": "equals", "value": "42"}],
+        [{"field": "period", "op": "less_than", "value": "weekly"}],
+    ):
+        runtime.completion = lambda *_: json.dumps({"status": "draft", "conditions": conditions})
+        assert alice.post(path, json=inputs).status_code == 502
+    runtime.completion = lambda *_: '{"status":"draft","conditions":[],"answer":"Invented"}'
+    assert alice.post(path, json=inputs).status_code == 502
+    runtime.completion = lambda *_: '{"status":"clarify","question":"Which amount should I use?"}'
+    response = alice.post(path, json=inputs)
+    assert response.status_code == 200
+    assert response.json() == {"status": "clarify", "question": "Which amount should I use?"}

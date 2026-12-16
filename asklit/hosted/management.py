@@ -39,7 +39,10 @@ from .models import (
     uid,
 )
 from .runtime import MAX_CHUNKS, profile_for, selected_documents, validate_config
-from .rules import LIBRARY_LIMIT, RulePublish, RuleTest, evaluate as evaluate_decision_rule
+from .rules import (
+    LIBRARY_LIMIT, RowDraftRequest, RulePublish, RuleTest,
+    evaluate as evaluate_decision_rule, suggest_conditions,
+)
 from .schemas import (
     GenerateScenarios,
     ScenarioCSV,
@@ -468,6 +471,26 @@ def management_router(settings, store, runtime):
             org.decision_rules = list(library.values())
             audit(db, session.user_id, bot.org_id, "rule.publish", body.key)
             return {"can_publish": True, "rules": org.decision_rules}
+
+    @router.post("/bots/{bot_id}/rules/draft-row")
+    def draft_rule_row(bot_id: str, body: RowDraftRequest, request: Request):
+        with store.transaction() as db:
+            session = login_session(db, request, True)
+            bot = accessible_bot(db, bot_id, session.user_id)
+            preset = bot.draft.get("model_preset", settings.default_model_preset)
+            if preset not in settings.models:
+                raise HTTPException(422, "Save this AskLIT with an available model first.")
+            reserve_calls(db, bot.org_id, settings)
+            audit(db, session.user_id, bot.org_id, "rule.draft_row", bot.id)
+        try:
+            with meter(store, bot, "rule_authoring"):
+                return suggest_conditions(runtime.call, preset, body)
+        except HTTPException:
+            raise
+        except Exception:
+            raise HTTPException(
+                502, "Could not draft conditions. Try rephrasing or edit the row directly."
+            ) from None
 
     @router.post("/bots/{bot_id}/rules/test")
     def test_rule(bot_id: str, body: RuleTest, request: Request):

@@ -85,6 +85,13 @@ deployment prerequisites, not embedded development authentication bypasses.
 The Rules tab attaches up to eight tables to an AskLit. Authors define typed
 facts, the question to ask if a fact is missing, ordered rows, and an answer
 for no match. The table tester evaluates supplied facts without a model call.
+Authors can also describe a new row or request a change to an existing one.
+The configured model proposes conditions over existing facts; an author reviews
+those conditions, supplies the fixed answer, and applies the row before saving.
+The model sees the author’s description and fact definitions, not the fixed
+answer or chat data. It cannot save, publish, or generate the row’s answer.
+Use fictional or general descriptions, not client information.
+
 Text chat can select an attached rule and quote facts from the conversation.
 The server rejects missing or invalid facts, asks the configured follow-up,
 and asks the user to confirm the fact summary before it presents a table

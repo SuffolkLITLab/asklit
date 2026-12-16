@@ -926,3 +926,19 @@ footer nav { margin-top: 1rem; font-size: .875rem; }
 }
 #tab-rules .rule-table .rule-condition > label:first-of-type { grid-column: 1 / -1; }
 #tab-rules .rule-row-actions > button { display: block; }
+
+
+.rule-draft-dialog {
+  width: min(36rem, calc(100% - 2rem));
+  max-height: calc(100% - 2rem);
+  overflow: auto;
+  border: 1px solid #c6d0dd;
+  border-radius: .75rem;
+  padding: 1.25rem;
+  color: #1b2635;
+  background: #fff;
+}
+.rule-draft-dialog::backdrop { background: rgb(18 30 48 / .5); }
+.rule-draft-dialog h2 { margin-top: 0; }
+.rule-draft-dialog textarea { display: block; width: 100%; resize: vertical; }
+.rule-draft-dialog .dialog-actions { flex-wrap: wrap; }

@@ -46,6 +46,107 @@ function renderRules(message = "") {
     document.getElementById(focusId)?.focus();
   }
 
+  function draftRow(rule, i, row, openerId) {
+    const dialog = el("dialog", undefined, "rule-draft-dialog");
+    const title = el("h2", row ? "Describe a change" : "Describe a row");
+    title.id = "rule-draft-title";
+    dialog.setAttribute("aria-labelledby", title.id);
+    dialog.append(title, el("p", "Use the facts already in this rule. Don’t include client details."));
+    const description = field(dialog, row ? "What should change?" : "When should this row match?", "",
+      clearProposal, {multiline: true});
+    description.maxLength = 2000;
+    description.placeholder = row ? "Example: Raise the income limit to 1,800."
+      : "Example: Monthly income is at most 1,500.";
+    const answer = field(dialog, "Fixed answer", row?.answer ?? "", () => {
+      apply.disabled = !proposal || !answer.value.trim();
+    }, {multiline: true});
+    answer.maxLength = 1000;
+    const preview = el("div");
+    const feedback = el("p");
+    feedback.setAttribute("role", "status");
+    let proposal = null;
+    let busy = false;
+    const before = row && JSON.stringify(row);
+    const fieldSnapshot = JSON.stringify(rule.fields);
+    const actions = el("div", undefined, "dialog-actions");
+    const apply = action("Apply to table", () => {
+      if (!active() || !proposal || !answer.value.trim()) return;
+      const next = {conditions: proposal, answer: answer.value.trim()};
+      const position = row ? rule.rows.indexOf(row)
+        : (rule.rows.length && !rule.rows.at(-1).conditions.length ? rule.rows.length - 1 : rule.rows.length);
+      dialog.close();
+      refresh(() => rule.rows.splice(position, row ? 1 : 0, next), "rule-" + i + "-row-" + position);
+      status.textContent = "Row updated. Save the AskLIT to keep it.";
+    });
+    apply.disabled = true;
+    const draft = action("Draft conditions", async () => {
+      clearProposal();
+      if (!description.value.trim()) {
+        feedback.textContent = "Describe when the row should match or what should change.";
+        description.focus();
+        return;
+      }
+      busy = true;
+      description.readOnly = true;
+      feedback.textContent = "Drafting conditions…";
+      try {
+        const result = await api(path + "/draft-row", "POST", {
+          description: description.value.trim(), fields: rule.fields,
+          current_conditions: row?.conditions ?? [],
+        });
+        if (!active()) return;
+        if (result.status === "clarify") {
+          feedback.textContent = result.question;
+          return;
+        }
+        proposal = result.conditions;
+        preview.append(el("h3", "Proposed conditions"));
+        const list = el("ul");
+        for (const c of proposal) {
+          const fact = rule.fields.find((f) => f.key === c.field);
+          const comparison = ops.find(([key]) => key === c.op)[1];
+          const value = typeof c.value === "boolean" ? (c.value ? "Yes" : "No")
+            : typeof c.value === "string" ? JSON.stringify(c.value) : String(c.value);
+          list.append(el("li", (fact.label || fact.key) + " " + comparison + " " + value));
+        }
+        preview.append(list);
+        feedback.textContent = "Review the conditions and fixed answer before applying.";
+        apply.disabled = !answer.value.trim();
+      } catch (error) {
+        if (dialog.open) feedback.textContent = error.message;
+      } finally {
+        busy = false;
+        description.readOnly = false;
+      }
+    });
+    const cancel = action("Cancel", () => dialog.close(), "quiet");
+    actions.append(cancel, draft, apply);
+    dialog.append(feedback, preview, actions);
+    document.body.append(dialog);
+    dialog.addEventListener("close", () => {
+      dialog.remove();
+      if (document.activeElement === document.body && bot?.id === id && !$("tab-rules").hidden) {
+        document.getElementById(openerId)?.focus();
+      }
+    });
+    dialog.showModal();
+    description.focus();
+
+    function active() {
+      return dialog.open && generation === ruleRenderGeneration && bot?.id === id &&
+        bot.config.rules === rules && rules[i] === rule && JSON.stringify(rule.fields) === fieldSnapshot &&
+        (row ? rule.rows.includes(row) && JSON.stringify(row) === before : rule.rows.length < 20);
+    }
+
+    function clearProposal() {
+      if (busy) return;
+      proposal = null;
+      preview.replaceChildren();
+      feedback.textContent = "";
+      apply.disabled = true;
+    }
+  }
+
   function draw() {
     root.replaceChildren();
     rules.forEach((rule, i) => {
@@ -171,6 +272,11 @@ function renderRules(message = "") {
           move.setAttribute("aria-label", "Move up: row " + (j + 1));
           actions.append(move);
         }
+        const revise = action("Revise with AI", () => draftRow(rule, i, row, rowId + "-revise"), "quiet");
+        revise.id = rowId + "-revise";
+        revise.disabled = !rule.fields.length;
+        revise.setAttribute("aria-label", "Revise row " + (j + 1) + " with AI");
+        actions.append(revise);
         const removeRow = action("Remove row", () => refresh(() => rule.rows.splice(j, 1), key + "-add-row"), "quiet");
         removeRow.setAttribute("aria-label", "Remove row " + (j + 1));
         actions.append(removeRow);
@@ -182,7 +288,10 @@ function renderRules(message = "") {
       decisions.append(viewport);
       const addRow = action("Add row", () => refresh(() => rule.rows.push({conditions: [], answer: ""}), key + "-row-" + rule.rows.length));
       addRow.id = key + "-add-row";
-      decisions.append(addRow);
+      const describe = action("Describe a row", () => draftRow(rule, i, null, key + "-describe"));
+      describe.id = key + "-describe";
+      describe.disabled = !rule.fields.length || rule.rows.length >= 20;
+      decisions.append(addRow, describe);
       field(decisions, "Answer when no row matches", rule.fallback, (v) => mutate(() => rule.fallback = v));
       panel.append(decisions);
 

@@ -49,16 +49,18 @@ function renderRules(message = "") {
     root.replaceChildren();
     rules.forEach((rule, i) => {
       const key = "rule-" + i;
-      const panel = el("fieldset");
+      const panel = el("fieldset", undefined, "rule-card");
       panel.append(el("legend", "Rule " + (i + 1)));
-      field(panel, "Name", rule.title, (v) => mutate(() => rule.title = v)).id = key;
-      field(panel, "Rule ID", rule.key, (v) => mutate(() => rule.key = v));
+      const identity = el("div", undefined, "rule-identity");
+      panel.append(identity);
+      field(identity, "Name", rule.title, (v) => mutate(() => rule.title = v)).id = key;
+      field(identity, "Rule ID", rule.key, (v) => mutate(() => rule.key = v));
       field(panel, "When to use this rule", rule.description, (v) => mutate(() => rule.description = v));
 
-      const facts = el("fieldset");
+      const facts = el("fieldset", undefined, "rule-section");
       facts.append(el("legend", "Facts to ask for"));
       rule.fields.forEach((fact, j) => {
-        const group = el("fieldset");
+        const group = el("fieldset", undefined, "rule-fact");
         group.append(el("legend", "Fact " + (j + 1)));
         field(group, "Label", fact.label, (v) => mutate(() => fact.label = v)).id = key + "-fact-" + j;
         field(group, "Fact ID", fact.key, (v) => mutate(() => {
@@ -94,16 +96,16 @@ function renderRules(message = "") {
       facts.append(addFact);
       panel.append(facts);
 
-      const table = el("fieldset");
+      const table = el("fieldset", undefined, "rule-section");
       table.append(el("legend", "Decision table"), el("p", "The first row where all conditions match supplies the answer."));
       rule.rows.forEach((row, j) => {
-        const group = el("fieldset");
+        const group = el("fieldset", undefined, "rule-row");
         const rowId = key + "-row-" + j;
         group.append(el("legend", "Row " + (j + 1)));
         field(group, "Answer", row.answer, (v) => mutate(() => row.answer = v)).id = rowId;
         row.conditions.forEach((condition, k) => {
           const conditionId = rowId + "-condition-" + k;
-          const controls = el("fieldset");
+          const controls = el("fieldset", undefined, "rule-condition");
           controls.append(el("legend", "Condition " + (k + 1)));
           const type = rule.fields.find((f) => f.key === condition.field)?.type ?? "text";
           const changeType = () => {
@@ -143,7 +145,7 @@ function renderRules(message = "") {
       field(table, "Answer when no row matches", rule.fallback, (v) => mutate(() => rule.fallback = v));
       panel.append(table);
 
-      const test = el("details");
+      const test = el("details", undefined, "rule-test");
       test.append(el("summary", "Test this rule"));
       const inputs = new Map();
       for (const f of rule.fields) {

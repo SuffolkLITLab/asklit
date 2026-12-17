@@ -1,6 +1,7 @@
 """Versioned, deterministic HHS poverty guideline lookup (not program eligibility)."""
 
 import json
+import re
 from datetime import datetime, timezone
 from decimal import Decimal
 
@@ -19,6 +20,7 @@ _TABLES = {
         "hi": ((18360, 24890, 31420, 37950, 44480, 51010, 57540, 64070), 6530),
     },
 }
+DEFAULT_AREA = "Lower 48 states and DC"
 _ZONE_LABELS = {
     "us": "the 48 contiguous states and Washington, DC",
     "ak": "Alaska",
@@ -27,6 +29,7 @@ _ZONE_LABELS = {
 _ZONE_CODES = {
     "us": "us", "ak": "ak", "hi": "hi", "alaska": "ak", "hawaii": "hi",
     "48 contiguous states and washington, dc": "us", "48 contiguous states and dc": "us",
+    DEFAULT_AREA.casefold(): "us", "lower 48": "us", "lower 48 states": "us", "lower 48 and dc": "us",
     "48 contiguous states": "us", "contiguous states": "us",
     "48 contiguous states and the district of columbia": "us",
     "district of columbia": "us", "washington, dc": "us", "washington dc": "us", "dc": "us",
@@ -62,6 +65,26 @@ def geographic_area(value):
     return value if _zone_code(value) else None
 
 
+def area_for_question(question, quoted):
+    """Resolve exceptions even when a direct chat request skips model extraction."""
+    if re.search(r"\b(?:Puerto Rico|Guam|Virgin Islands|American Samoa|Northern Mariana Islands|"
+                 r"(?-i:PR|GU|VI|MP)|in (?-i:AS))\b", question, re.I):
+        return None
+    areas = set()
+    if re.search(r"\b(?:Alaska|AK)\b", question, re.I):
+        areas.add("Alaska")
+    # A greeting such as "Hi, what is the FPL?" supplies no location.
+    if re.search(r"\b(?:Hawai['’ʻ]?i|(?:in|for|from) HI)\b", question, re.I) or re.search(
+        r"(?<=\S)\s+HI\b", question
+    ):
+        areas.add("Hawaii")
+    if areas:
+        if len(areas) > 1 or re.search(r"\b(?:not|instead|rather than|except|lower 48)\b", question, re.I):
+            return None
+        return areas.pop()
+    return quoted if quoted and quoted.casefold() != "hi" else DEFAULT_AREA
+
+
 def poverty_guideline(year, zone, household_size):
     """Return the published annual 100% guideline in USD; never infer year or zone."""
     year = _whole_number(year)
@@ -89,6 +112,7 @@ def poverty_check_card():
             {"key": "year", "label": "Guideline year", "type": "number", "default": current_year(),
              "question": "Which guideline year should I look up? Enter the four-digit year."},
             {"key": "zone", "label": "Geographic area", "type": "text", "format": "us_state",
+             "default": DEFAULT_AREA,
              "question": "Which U.S. state or Washington, DC should I use?"},
             {"key": "household_size", "label": "Household size", "type": "number",
              "question": "How many people are in the household for this lookup?", "whole": True},
@@ -150,11 +174,11 @@ def _lookup(year, zone, size):
 
 
 def run_poverty_check(facts):
-    if set(facts) - {"year", "annual_income"} != {"zone", "household_size"}:
-        raise ValueError("Provide the geographic area and household size.")
+    if set(facts) - {"year", "zone", "annual_income"} != {"household_size"}:
+        raise ValueError("Provide the household size.")
     year = _whole_number(facts.get("year", current_year()))
     size = _whole_number(facts["household_size"])
-    zone = _zone_code(facts["zone"])
+    zone = _zone_code(facts.get("zone", DEFAULT_AREA))
     if "annual_income" in facts:
         income = facts["annual_income"]
         if (type(income) not in (float, int) or not 0 <= income <= 1e12

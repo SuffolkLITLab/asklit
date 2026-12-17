@@ -133,3 +133,14 @@ def test_typed_state_is_a_direct_answer_with_no_model_call(hosted):
         })
         assert result.json() == {"facts": {"zone": state}, "direct": True}
     assert not calls
+
+
+def test_only_omitted_area_defaults_to_contiguous_states(monkeypatch):
+    monkeypatch.setattr("asklit.hosted.poverty_guidelines._fetch_api", lambda url: {})
+    facts = {"year": 2026, "household_size": 1}
+    assert run_poverty_check(facts)["annual_usd"] == 15960
+    for zone, amount in (("lower 48", 15960), ("AK", 19950), ("HI", 18360)):
+        assert run_poverty_check({**facts, "zone": zone})["annual_usd"] == amount
+    for zone in (None, "", "Guam"):
+        with pytest.raises(ValueError):
+            run_poverty_check({**facts, "zone": zone})

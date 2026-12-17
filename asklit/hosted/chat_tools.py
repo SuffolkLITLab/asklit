@@ -3,7 +3,7 @@
 import json
 import re
 
-from . import income_period_tool, resource_directory, tool_registry
+from . import income_period_tool, poverty_guidelines, resource_directory, tool_registry
 from .built_in_checks import BUILT_IN_CHECKS, DEADLINE, POVERTY
 from .models import Organization
 from .rules import (
@@ -189,6 +189,11 @@ class ChatTools:
         facts = quoted_inputs(fields, quotes, question) if key in AUTOMATIC else {}
         for field in fields:
             name = field["key"]
+            if key == POVERTY and name == "zone":
+                area = poverty_guidelines.area_for_question(question, facts.pop(name, None))
+                if area:
+                    facts[name] = area
+                continue
             if "default" not in field or name in facts:
                 continue
             if name == "year":

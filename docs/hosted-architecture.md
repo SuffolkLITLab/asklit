@@ -152,9 +152,10 @@ workspace YAML. Decision rules run in Studio text chat and transcribed voice.
 
 ## Built-in lookups and prompt dates
 
-Authors can opt into the federal poverty guideline lookup under **Tools → Benefits**. The lookup uses the current UTC year by default. To use another year,
-include it in the question, select **Back** on the state card or choose
-**Change guideline year** in the conversation. The lookup checks the official HHS API by year,
+Authors can opt into the federal poverty guideline lookup under **Tools → Benefits**. The lookup defaults to the current UTC year and the lower 48 states and DC.
+Specify Alaska, Hawaii or a different year in the question to override these defaults.
+From the household size card, select **Back** once to edit the area or twice to edit
+the year. In conversation, choose **Change geographic area** or **Change guideline year**. The lookup checks the official HHS API by year,
 geographic zone, and household size. It verifies the returned inputs because
 the API may default unsupported inputs. If the API cannot verify the result,
 the service uses a published table only for the exact requested year. Without

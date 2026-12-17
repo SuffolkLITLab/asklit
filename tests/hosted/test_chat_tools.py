@@ -208,9 +208,12 @@ def test_fpl_comparison_collects_missing_inputs_in_preview_and_public(hosted, mo
     for result in (preview, public):
         assert result["guided_check"]["key"] == poverty_guidelines.KEY
         assert result["guided_check"]["requested"] == ["annual_income"]
-        assert result["guided_check"]["suggestions"] == {"year": poverty_guidelines.current_year()}
-        assert result["guided_check"]["focus"] == "zone"
-        assert "Which U.S. state" in result["answer"]
+        assert result["guided_check"]["suggestions"] == {
+            "year": poverty_guidelines.current_year(), "zone": poverty_guidelines.DEFAULT_AREA,
+        }
+        assert result["guided_check"]["focus"] == "household_size"
+        assert "How many people" in result["answer"]
+        assert poverty_guidelines.DEFAULT_AREA in result["answer"]
     seen = []
     monkeypatch.setattr(poverty_guidelines, "_fetch_api", lambda url: seen.append(url))
     result = c.post("/api/public/bots/" + bot["id"] + "/rule-check", json={
@@ -307,5 +310,15 @@ def test_fpl_current_year_and_explicit_year_in_chat(hosted, monkeypatch):
     assert "2031" in send("What is the FPL in MA for three?")["answer"]
     assert "2024" in send("What was the 2024 FPL in MA for three?", "prior")["answer"]
     assert seen == [(2031, "us", 3), (2024, "us", 3)]
-    assert send("Do I earn below the FPL for 2025?", "compare")["guided_check"]["suggestions"] == {"year": 2025}
+    assert send("Do I earn below the FPL for 2025?", "compare")["guided_check"]["suggestions"] == {
+        "year": 2025, "zone": poverty_guidelines.DEFAULT_AREA,
+    }
+    for location, expected in (("Alaska", "Alaska"), ("HI", "Hawaii"), ("Hawaii", "Hawaii")):
+        check = send(f"Do I earn below the FPL in {location}?", location.replace(" ", "-"))["guided_check"]
+        assert check["suggestions"]["zone"] == expected
+        assert check["focus"] == "household_size"
+    for location in ("Puerto Rico", "Alaska or Hawaii"):
+        check = send(f"Do I earn below the FPL in {location}?", location.replace(" ", "-"))["guided_check"]
+        assert check["focus"] == "zone"
+        assert "zone" not in check["suggestions"]
     assert send("Was I below the FPL last year?", "relative")["guided_check"]["focus"] == "year"

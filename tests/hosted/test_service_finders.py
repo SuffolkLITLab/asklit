@@ -23,7 +23,7 @@ def clean_cache(monkeypatch):
 def test_public_directories_do_not_send_chat_or_build_urls_from_it(state, site):
     result = finders.community({"state": state, "need": "food and paying rent for Jane Doe"})
     assert result["resources"][-1]["url"] == site
-    assert len(result["resources"]) == 3
+    assert len(result["resources"]) == (4 if state == "Massachusetts" else 3)
     assert "Jane" not in str(result)
     for resource in result["resources"]:
         assert resource["url"].startswith("https://")
@@ -180,3 +180,44 @@ def test_ct_search_failure_keeps_the_targeted_link(monkeypatch):
     assert result["status"] == "no_match" and "unavailable" in result["answer"]
     assert "food+pantries" in result["resources"][0]["url"]
     assert "Chris" not in str(result)
+
+
+def test_boston_city_only_and_ambiguous_community_followup(hosted):
+    client, runtime, bot, path = setup_chat(hosted, [finders.COMMUNITY])
+    runtime.completion = lambda *_: json.dumps({"tool": finders.COMMUNITY, "facts": {"need": "rent", "state": "Boston"}})
+    send = public_chat(client, bot, path)
+    result = send("i need help with my rent in Boston")
+    assert "Boston, Massachusetts" in result["answer"]
+    assert result["tool_links"][0]["phone"] == "617-635-4200"
+    assert "apply-for-raft" in result["tool_links"][1]["url"]
+    assert result["tool_links"][-1]["url"] == finders.DIRECTORIES["MA"]
+    assert send("rent in Boston, GA", "outside")["tool_links"][0]["url"] == finders.NATIONAL
+    check = send("rent in Springfield", "ambiguous")["guided_check"]
+    assert check["suggestions"] == {"need": "rent"} and "Springfield" in check["clarification"]
+    runtime.completion = lambda *_: json.dumps({"tool": finders.COMMUNITY, "facts": {}})
+    assert "RAFT" in send("Need help with rent in Framingham", "framingham")["answer"]
+    assert "Boston" not in str(send("I need help with rent in Worcester, MA", "explicit"))
+
+
+@pytest.mark.parametrize("selected", ["resource_directory_v1", finders.COMMUNITY])
+def test_combined_results_obey_current_directory_grant(hosted, selected):
+    from asklit.hosted import resource_directory
+    from asklit.hosted.models import Organization
+    with hosted[1].transaction() as db:
+        db.get(Organization, "school").resource_directory = resource_directory.parse_csv(
+            b"town,intent,title,url,phone,description,updated\n"
+            b"Boston,rental_assistance,Organization fund,https://example.org/fund,,,\n"
+            b"Boston,housing,Duplicate,https://example.org/fund/,,,\n"
+            b"Boston,food,Food pantry,https://example.org/food,,,\n"
+        )
+    client, runtime, bot, path = setup_chat(hosted, [finders.COMMUNITY, resource_directory.KEY])
+    runtime.completion = lambda *_: json.dumps({"tool": selected, "facts": {}})
+    send = public_chat(client, bot, path)
+    message = "I'm behind on rent in Boston"
+    result = send(message)
+    assert result["tool_links"][0]["title"] == "Organization fund"
+    assert "Duplicate" not in str(result) and "Food pantry" not in str(result)
+    assert "RAFT" in result["answer"]
+    hosted[0].org_tool_grants["school"] = {finders.COMMUNITY}
+    runtime.completion = lambda *_: json.dumps({"tool": finders.COMMUNITY, "facts": {}})
+    assert "Organization fund" not in str(send(message, "revoked"))

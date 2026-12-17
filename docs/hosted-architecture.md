@@ -88,7 +88,9 @@ apply across all prompts. Save and ask a question in **Preview** to test
 automatic selection. For example, with the income converter enabled, ask
 “What is $500 weekly per month?” To run a particular tool directly, open
 **Preview → Tools and rules · Test manually**. Participants can also open
-**Tools and rules** themselves.
+**Tools and rules** themselves. Each guided card appears in its own chat turn.
+The questions, edits and result stay in that turn while the conversation is open.
+Form answers stay separate from the model conversation and saved transcript.
 
 In text chat, including transcribed messages, the model can request one
 attached tool per turn. Studio checks access, the saved version and current

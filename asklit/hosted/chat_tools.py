@@ -140,6 +140,16 @@ class ChatTools:
         if len(exact) == 1:
             return self._dispatch(exact[0], {}, question)
         named = self._named(question)
+        if (not named and service_finders.COMMUNITY in self.cards
+                and service_finders.community_topic(question)
+                and re.search(r"\b(?:help (?:with|paying)|assistance (?:with|paying)|food pantr(?:y|ies))\b",
+                              question, re.IGNORECASE)):
+            # Repeated requests for a different location can confuse the model.
+            # Route clear, self-contained service requests using this turn alone.
+            inputs = {}
+            service_finders.complete_inputs(service_finders.COMMUNITY, inputs, question)
+            if "state" in inputs and "need" in inputs:
+                return self._dispatch(service_finders.COMMUNITY, inputs, question)
         if named == [address_zip_tool.KEY] and address_zip_tool.address_from_question(question):
             return self._dispatch(named[0], {}, question)
         if len(named) == 1 and self._requested(named[0], question):
@@ -198,6 +208,13 @@ class ChatTools:
         requested = self._requested(key, question)
         fields = [f for f in card["fields"] if not f.get("on_demand")]
         facts = quoted_inputs(fields, quotes, question) if key in AUTOMATIC else {}
+        if (key == resource_directory.KEY and service_finders.COMMUNITY in self.cards
+                and service_finders.community_topic(question)):
+            # A community search includes this organization's attached directory.
+            # Revalidate the input spans against the new tool before dispatch.
+            return self._dispatch(service_finders.COMMUNITY,
+                                  {"state": facts.get("town"), "need": quotes.get("intent") if facts.get("intent") else None},
+                                  question)
         if key in (service_finders.COMMUNITY, service_finders.MUNICIPAL):
             service_finders.complete_inputs(key, facts, question)
         if key == address_zip_tool.KEY:
@@ -247,6 +264,9 @@ class ChatTools:
                 else:
                     result = BUILT_IN_CHECKS[key][1](facts)
                 return tool_answer(key, card, result)
+            except service_finders.AmbiguousLocation as error:
+                facts.pop("state")
+                clarification = str(error)
             except service_finders.AmbiguousTown as error:
                 facts.pop("town")
                 clarification = str(error)
@@ -254,6 +274,8 @@ class ChatTools:
                 # The normal guided form can explain and correct invalid input.
                 facts = {}
         guided = {"key": key, "snapshot": self.snapshot, "suggestions": facts}
+        if clarification:
+            guided["clarification"] = clarification
         if requested:
             guided["requested"] = requested
         questions = [field for field in card["fields"]

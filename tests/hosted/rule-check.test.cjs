@@ -88,15 +88,19 @@ test('chat opens only a matching saved check and never submits it automatically'
   const details = root.children[0];
   details.scrollIntoView = () => {};
   assert.equal(details.children[0].textContent, root.dataset.label);
+  const message = element('div');
   function open(key, snapshot) {
-    window.AskLitChecks.showTool(element('div'), {guided_check: {key, snapshot}}, root);
+    window.AskLitChecks.showTool(message, {guided_check: {key, snapshot}}, root);
   }
   open('workshop', '6');
   open('other', '7');
   assert.ok(!details.open);
   open('workshop', '7');
-  assert.equal(details.open, true);
-  assert.ok(root.find(child => child.textContent === 'How many guests?'));
+  assert.ok(!details.open);
+  assert.ok(message.find(child => child.textContent === 'How many guests?'));
+  assert.ok(!root.find(child => child.textContent === 'How many guests?'));
+  window.AskLitChecks.reset(root);
+  assert.ok(!message.find(child => child.tag === 'input'));
 });
 
 test('the optional answer is visible and stays editable when switching to conversation', () => {
@@ -140,13 +144,17 @@ test('partial tool requests open on the missing question and allow editing earli
   ]};
   window.AskLitChecks.mount(root, [check], '1', () => assert.fail('unexpected submission'), 'demo');
   root.children[0].scrollIntoView = () => {};
-  const show = result => window.AskLitChecks.showTool(element('div'), result, root);
-  show({guided_check: {key: check.key, snapshot: '1', focus: 'days', suggestions: {start: '2026-01-01'}}});
-  assert.ok(root.find(child => child.textContent === 'How many days?'));
-  root.find(child => child.textContent === 'Back').click();
-  assert.equal(root.find(child => child.tag === 'input').value, '2026-01-01');
-  show({tool_picker: '1'});
-  assert.ok(root.find(child => child.textContent === 'Use question cards'));
+  const first = element('div');
+  const second = element('div');
+  window.AskLitChecks.showTool(first, {guided_check: {
+    key: check.key, snapshot: '1', focus: 'days', suggestions: {start: '2026-01-01'},
+  }}, root);
+  assert.ok(first.find(child => child.textContent === 'How many days?'));
+  first.find(child => child.textContent === 'Back').click();
+  assert.equal(first.find(child => child.tag === 'input').value, '2026-01-01');
+  window.AskLitChecks.showTool(second, {tool_picker: '1'}, root);
+  assert.ok(second.find(child => child.textContent === 'Use question cards'));
+  assert.equal(first.find(child => child.tag === 'input').value, '2026-01-01');
 });
 
 test('typed replies use a neutral confirmation and the default guideline year can be changed', async () => {
@@ -214,18 +222,53 @@ test('a failed ZIP submission returns to the editable address and clears permiss
     {key: 'address', label: 'Address', type: 'text', question: 'Which address?'},
     {key: 'consent', label: 'Allow sharing', type: 'boolean', question: 'Share?'},
   ]};
-  const form = () => root.find(child => child.tag === 'form');
+  const message = element('div');
+  const form = () => message.find(child => child.tag === 'form');
   const submit = () => form().onsubmit({preventDefault() {}});
   window.AskLitChecks.mount(root, [check], '1', async () => { throw new Error('Check the city.'); }, 'demo');
   root.children[0].scrollIntoView = () => {};
-  window.AskLitChecks.showTool(element('div'), {guided_check: {
+  window.AskLitChecks.showTool(message, {guided_check: {
     key: 'zip', snapshot: '1', focus: 'consent', suggestions: {address: '120 Main'},
   }}, root);
-  root.find(child => child.tag === 'fieldset').querySelector = () => ({value: 'true'});
+  message.find(child => child.tag === 'fieldset').querySelector = () => ({value: 'true'});
   submit();
   await new Promise(resolve => setImmediate(resolve));
-  assert.ok(root.find(child => child.textContent === 'Check the city.'));
-  assert.equal(root.find(child => child.tag === 'input').value, '120 Main');
+  assert.ok(message.find(child => child.textContent === 'Check the city.'));
+  assert.equal(message.find(child => child.tag === 'input').value, '120 Main');
   submit();
-  assert.equal(root.find(child => child.type === 'radio').checked, false);
+  assert.equal(message.find(child => child.type === 'radio').checked, false);
+});
+
+test('Preview keeps completed results when a new draft retires older forms', async () => {
+  const window = {};
+  vm.runInNewContext(fs.readFileSync('asklit/hosted/static/rule-check.js', 'utf8'), {
+    window, document: {createElement: element}, requestAnimationFrame: fn => fn(),
+  });
+  const root = element('div');
+  root.dataset = {thread: 'transcript'};
+  const check = {key: 'directory', title: 'Directory', fields: [
+    {key: 'town', label: 'Town', question: 'Which town?', type: 'text'},
+  ]};
+  const send = async () => ({answer: 'Match', rule: {title: 'Directory', groups: []}});
+  window.AskLitChecks.mount(root, [check], '1', send, 'demo:1');
+  function open() {
+    const message = element('div');
+    window.AskLitChecks.showTool(message, {guided_check: {
+      key: check.key, snapshot: '1', clarification: 'Which Springfield?',
+    }}, root);
+    const host = message.children[0];
+    host.querySelector = () => host.find(child => child.className === 'rule-check-answer');
+    host.querySelectorAll = () => [];
+    return host;
+  }
+  const first = open();
+  assert.ok(first.find(child => child.textContent === 'Which Springfield?'));
+  first.find(child => child.tag === 'input').value = 'Springfield, MA';
+  await first.find(child => child.tag === 'form').onsubmit({preventDefault() {}});
+  await new Promise(resolve => setImmediate(resolve));
+  const second = open();
+  window.AskLitChecks.mount(root, [check], '2', send, 'demo:2');
+  assert.ok(first.find(child => child.textContent === 'Match'));
+  assert.ok(!second.find(child => child.tag === 'input'));
+  assert.match(second.children[0].textContent, /restart/);
 });

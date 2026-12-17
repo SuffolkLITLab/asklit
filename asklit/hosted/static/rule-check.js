@@ -117,32 +117,80 @@ window.AskLitChecks = (() => {
     return list;
   }
 
-  function mount(root, rules, snapshot, send, identity, voiceOptions = null, force = false) {
+  function mount(root, rules, snapshot, send, identity, voiceOptions = null, force = false, inline = false) {
     if (!force && mounted.get(root)?.identity === identity) return;
     mounted.get(root)?.destroy();
     let voice;
     const stop = () => voice?.stop();
     const destroy = () => { voice?.destroy(); voice = null; };
-    mounted.set(root, {identity, stop, destroy,
-      reset: () => mount(root, rules, snapshot, send, identity, voiceOptions, true)});
+    const turns = new Set();
+    const stopAll = () => {
+      stop();
+      for (const turn of turns) mounted.get(turn)?.stop();
+    };
+    const clearTurns = (keepResults = false) => {
+      for (const turn of turns) {
+        mounted.get(turn)?.destroy();
+        mounted.delete(turn);
+        // A new Preview draft invalidates submissions against the old version.
+        if (keepResults && turn.querySelector(".rule-check-answer")) {
+          turn.querySelectorAll("button").forEach(button => button.remove());
+        } else if (keepResults) {
+          turn.replaceChildren(node("p", "Settings changed. Ask again to restart this check."));
+        } else turn.replaceChildren();
+      }
+      turns.clear();
+    };
+    mounted.set(root, {identity, stop: stopAll, clearTurns,
+      destroy: () => { destroy(); clearTurns(root.dataset?.thread === "transcript"); },
+      reset: () => { clearTurns(); mount(root, rules, snapshot, send, identity, voiceOptions, true); }});
     root.replaceChildren();
     root.hidden = !rules.length;
     if (!rules.length) return;
 
-    const details = node("details");
-    details.append(node("summary", root.dataset?.label || "Tools and rules"));
     const card = node("div");
     card.className = "rule-check-card";
-    details.append(card);
-    root.append(details);
-    details.addEventListener("toggle", () => { if (!details.open) stop(); });
+    let launchInThread;
+    if (!inline) {
+      const details = node("details");
+      details.append(node("summary", root.dataset?.label || "Tools and rules"), card);
+      root.append(details);
+      details.addEventListener("toggle", () => { if (!details.open) stop(); });
+      // Each assistant turn owns its card. Keep the manual launcher independent.
+      function newTurn(message) {
+        stopAll();
+        const host = node("div");
+        host.className = "inline-check";
+        message.replaceChildren(host);
+        turns.add(host);
+        const options = voiceOptions && {...voiceOptions, beforeStart: () => {
+          stopAll();
+          voiceOptions.beforeStart?.();
+        }};
+        mount(host, rules, snapshot, send, identity, options, false, true);
+        return mounted.get(host);
+      }
+      mounted.get(root).show = (message, result) => {
+        const check = result.guided_check;
+        if (check ? check.snapshot !== snapshot || !rules.some(r => r.key === check.key)
+                  : result.tool_picker !== snapshot) return;
+        const turn = newTurn(message);
+        if (check) turn.open(check);
+        else turn.pick();
+        message.scrollIntoView?.({block: "nearest"});
+      };
+      const thread = root.ownerDocument?.getElementById(root.dataset.thread);
+      if (thread) launchInThread = (key, method, draft) => {
+        const message = node("div");
+        message.className = "message assistant";
+        thread.append(message);
+        details.open = false;
+        newTurn(message).launch(key, method, draft);
+        message.scrollIntoView({block: "nearest"});
+      };
+    } else root.append(card);
 
-    mounted.get(root).pick = (version) => {
-      if (version !== snapshot) return;
-      details.open = true;
-      start(true);
-      details.scrollIntoView({block: "nearest"});
-    };
+    mounted.get(root).pick = () => start(true);
     mounted.get(root).open = (check) => {
       if (check.snapshot !== snapshot) return;
       const match = rules.find(rule => rule.key === check.key);
@@ -159,9 +207,7 @@ window.AskLitChecks = (() => {
         for (const field of supplied) answers[field.key] = suggestions[field.key];
         step = supplied.length;
       }
-      details.open = true;
-      question(match.title);
-      details.scrollIntoView({block: "nearest"});
+      question(match.title, check.clarification);
     };
 
     let selection = rules.find(rule => rule.tool) || rules[0];
@@ -222,6 +268,11 @@ window.AskLitChecks = (() => {
       const talk = button("Talk through it", () => {
         selection = rules.find(({key}) => key === select.value);
         if (!selection.manual_only) {
+          if (launchInThread) {
+            launchInThread(selection.key, "talk", note.value);
+            note.value = "";
+            return;
+          }
           applyDefaults();
           conversation("", false, note.value);
         }
@@ -251,6 +302,11 @@ window.AskLitChecks = (() => {
         mode = "cards";
         selection = rules.find(({key}) => key === select.value);
         const description = selection.manual_only ? "" : note.value.trim();
+        if (launchInThread) {
+          launchInThread(selection.key, "cards", description);
+          note.value = "";
+          return;
+        }
         if (description) {
           go.disabled = talk.disabled = select.disabled = note.readOnly = true;
           status.textContent = "Looking for answers you already gave…";
@@ -272,6 +328,12 @@ window.AskLitChecks = (() => {
           applyDefaults();
           question();
         }
+      };
+      if (inline) mounted.get(root).launch = (key, method, draft) => {
+        select.value = key;
+        note.value = draft;
+        if (method === "talk") talk.click();
+        else form.requestSubmit();
       };
       if (focus) title.focus();
     }
@@ -471,12 +533,12 @@ window.AskLitChecks = (() => {
       };
     }
 
-    function question(message = "") {
+    function question(message = "", prompt = "") {
       destroy();
       card.replaceChildren();
       const fields = visible();
       const field = fields[step];
-      const title = heading(field.question);
+      const title = heading(prompt || field.question);
       const conditionallyShown = selection.fields.some((f) => f.when || f.when_any);
       const position = node("p", conditionallyShown ? `Question ${step + 1}` : `Question ${step + 1} of ${fields.length}`);
       const form = node("form");
@@ -697,9 +759,8 @@ window.AskLitChecks = (() => {
       const links = publishedResources(result.tool_links);
       if (links.children.length) message.append(links);
     }
-    if (result.tool_picker && root) mounted.get(root)?.pick?.(result.tool_picker);
-    if (result.guided_check && root) mounted.get(root)?.open?.(result.guided_check);
+    if (root && (result.tool_picker || result.guided_check)) mounted.get(root)?.show?.(message, result);
   }
 
-  return {mount, showTool, reset: (root) => mounted.get(root)?.reset(), stop: (root) => mounted.get(root)?.stop()};
+  return {mount, showTool, clearTurns: (root) => mounted.get(root)?.clearTurns(), reset: (root) => mounted.get(root)?.reset(), stop: (root) => mounted.get(root)?.stop()};
 })();

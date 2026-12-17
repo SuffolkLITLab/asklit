@@ -480,7 +480,7 @@ async function save() {
       ].includes(input.id) &&
       !input.id.startsWith("sharing-") &&
       !input.id.startsWith("password-") &&
-      !input.closest("#preview-rule-check") &&
+      !input.closest("#preview-rule-check, .inline-check") &&
       !input.validity.valid,
   );
   if (invalid) {
@@ -788,6 +788,7 @@ async function openBot(id) {
   previewAttachments = [];
   renderPreviewFiles();
   dirty = false;
+  AskLitChecks.clearTurns($("preview-rule-check"));
   $("transcript").replaceChildren();
   renderPreviewIntro();
   $("evaluation-results").replaceChildren();
@@ -910,6 +911,7 @@ $("profile").onchange = () => {
   previewVoice.setAnswer("");
   previewAttachments = [];
   renderPreviewFiles();
+  AskLitChecks.clearTurns($("preview-rule-check"));
   $("transcript").replaceChildren();
   renderPreviewIntro();
 };
@@ -1017,6 +1019,7 @@ bind("add-profile", async () => {
   previewVoice.setAnswer("");
   previewAttachments = [];
   renderPreviewFiles();
+  AskLitChecks.clearTurns($("preview-rule-check"));
   $("transcript").replaceChildren();
   renderPreviewIntro();
   renderScenarios();
@@ -1034,6 +1037,7 @@ bind("remove-profile", async () => {
   previewVoice.setAnswer("");
   previewAttachments = [];
   renderPreviewFiles();
+  AskLitChecks.clearTurns($("preview-rule-check"));
   $("transcript").replaceChildren();
   renderPreviewIntro();
   const [removed] = bot.config.profiles.splice(profileIndex, 1);
@@ -1306,7 +1310,7 @@ async function submitPreview(e, audio, live, spokenText) {
   await perform(e.submitter, async () => {
     if (history.length >= 24)
       throw new Error("Start a new preview after 12 questions.");
-    if (!live || dirty) await save();
+    if (dirty) await save();
     const question = audio || live ? "" : (spokenText ?? $("question").value).trim();
     const userMessage = appendMessage("user", audio || live ? "Voice message" : question);
     const pending = previewVoice.isActive() ? null : appendMessage("assistant", "Thinking…");

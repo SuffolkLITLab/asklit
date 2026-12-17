@@ -7,6 +7,8 @@ from decimal import Decimal
 
 import httpx
 
+from .us_states import STATE_CODES
+
 API_BASE = "https://aspe.hhs.gov/topics/poverty-economic-mobility/poverty-guidelines/api"
 
 TITLE = "Federal poverty guideline"
@@ -35,20 +37,8 @@ _ZONE_CODES = {
     "district of columbia": "us", "washington, dc": "us", "washington dc": "us", "dc": "us",
 }
 
-# Map only recognized US postal abbreviations and state names; never default a territory.
-_ZONE_CODES.update(dict.fromkeys(
-    (alias for entry in """
-    al alabama|az arizona|ar arkansas|ca california|co colorado|ct connecticut|
-    de delaware|fl florida|ga georgia|id idaho|il illinois|in indiana|ia iowa|
-    ks kansas|ky kentucky|la louisiana|me maine|md maryland|ma massachusetts|
-    mi michigan|mn minnesota|ms mississippi|mo missouri|mt montana|ne nebraska|
-    nv nevada|nh new hampshire|nj new jersey|nm new mexico|ny new york|
-    nc north carolina|nd north dakota|oh ohio|ok oklahoma|or oregon|pa pennsylvania|
-    ri rhode island|sc south carolina|sd south dakota|tn tennessee|tx texas|
-    ut utah|vt vermont|va virginia|wa washington|wv west virginia|wi wisconsin|wy wyoming
-    """.split("|") for alias in entry.strip().split(" ", 1)),
-    "us",
-))
+_ZONE_CODES.update({alias: code.lower() if code in {"AK", "HI"} else "us"
+                    for alias, code in STATE_CODES.items()})
 
 
 def _whole_number(value):

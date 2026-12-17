@@ -10,7 +10,9 @@ Studio offers three tools. A platform operator can approve each separately in **
 
 ## Coverage and data sources
 
-The 211 and 311 tools work independently of uploaded listings. They support Massachusetts, Connecticut, New Jersey and Pennsylvania. Enter a state name, abbreviation or ZIP code. The 311 tool also asks for a municipality. For places with the same name, include the type and county, for example “Lancaster city, Lancaster County”.
+The 211 and 311 tools work independently of uploaded listings. Enable both **Find local resources** and **Find community help through 211** to include matching organization listings alongside community referrals. The combined answer puts specific resources first and removes duplicate links. For example, a rent question in Boston can show an organization listing, the city’s Office of Housing Stability, Massachusetts RAFT and the 211 directory.
+
+A city name alone can identify the state when it has one match across the four supported states. If the name occurs in several states, include a state or ZIP code. The tools support Massachusetts, Connecticut, New Jersey and Pennsylvania. Enter a state name, abbreviation or ZIP code. The 311 tool also asks for a municipality. For places with the same name, include the type and county, for example “Lancaster city, Lancaster County”.
 
 **211** links to [Massachusetts](https://helpsteps.com/), [Connecticut](https://www.211ct.org/search), [New Jersey](https://search.nj211.org/) and [Pennsylvania](https://search.pa211.org/). Other areas use the [national locator](https://211.org/about-us/your-local-211). Each directory manages its own program listings.
 

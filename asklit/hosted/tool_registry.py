@@ -126,6 +126,9 @@ def selected_tools(config, settings, org_id, org=None):
     for key, tool in tools.items():
         if tool.requires_directory:
             tools[key] = replace(tool, card=partial(tool.card, org.resource_directory))
+    if resource_directory.KEY in tools and service_finders.COMMUNITY in tools:
+        finder = tools[service_finders.COMMUNITY]
+        tools[finder.key] = replace(finder, run=partial(finder.run, directory=org.resource_directory))
     return tools
 
 

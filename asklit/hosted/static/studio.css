@@ -993,6 +993,9 @@ footer nav { margin-top: 1rem; font-size: .875rem; }
   border: 1px solid var(--line);
   border-radius: .65rem;
 }
+.inline-check { white-space: normal; }
+.inline-check .rule-check-card { margin: 0; padding: 0; border: 0; }
+.inline-check .rule-check-transcript { max-height: none; min-height: 0; overflow: visible; }
 .rule-check-card h3 { margin-top: 0; }
 .rule-check-card :is(select, input, textarea) { display: block; width: 100%; }
 .rule-check-card :is(p, dd, dt) { overflow-wrap: anywhere; }

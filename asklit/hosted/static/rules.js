@@ -70,10 +70,14 @@ function renderRules(message = "") {
       clearProposal, {multiline: true});
     description.maxLength = whole ? 6000 : 2000;
     if (whole) description.rows = 5;
-    description.placeholder = whole
-      ? "Ask how many people are attending. For up to 30 people, recommend Room A. For larger groups, recommend Room B."
-      : row ? "Example: Increase the room capacity to 40."
-      : "Example: The group needs at most 30 seats.";
+    const example = whole
+      ? "For example, ask how many people are attending. For up to 30 people, recommend Room A. For larger groups, recommend Room B."
+      : row ? "For example, increase the room capacity to 40."
+      : "For example, the group needs at most 30 seats.";
+    const hint = el("p", example, "muted");
+    hint.id = "rule-draft-example";
+    description.setAttribute("aria-describedby", hint.id);
+    dialog.append(hint);
     const answer = whole ? null : field(dialog, "Fixed answer", row?.answer ?? "", () => {
       apply.disabled = !proposal || !answer.value.trim();
     }, {multiline: true});
@@ -85,7 +89,7 @@ function renderRules(message = "") {
     let busy = false;
     const before = row && JSON.stringify(row);
     const fieldSnapshot = rule && JSON.stringify([rule.fields, rule.computed_facts]);
-    const actions = el("div", undefined, "dialog-actions");
+    const actions = el("div", undefined, "actions dialog-actions");
     const apply = action(whole ? "Add to editor" : "Apply to table", () => {
       if (!active() || !proposal || (answer && !answer.value.trim())) return;
       if (whole) {
@@ -288,7 +292,6 @@ function renderRules(message = "") {
         expr.maxLength = 500;
         expr.spellcheck = false;
         expr.classList.add("rule-feel-expression");
-        expr.placeholder = "Example: decimal(weekly_pay * 52 / 12, 2)";
         if (j > 0) group.append(action("Move calculation up", () => refresh(() => {
           [calculated[j - 1], calculated[j]] = [calculated[j], calculated[j - 1]];
         }, key + "-calc-" + (j - 1)), "quiet"));
@@ -404,7 +407,9 @@ function renderRules(message = "") {
       const describe = action("Describe a row", () => draftRule(rule, i, null, key + "-describe"));
       describe.id = key + "-describe";
       describe.disabled = !rule.fields.length || rule.rows.length >= 20;
-      decisions.append(addRow, describe);
+      const rowActions = el("div", undefined, "actions");
+      rowActions.append(addRow, describe);
+      decisions.append(rowActions);
       field(decisions, "Answer when no row matches", rule.fallback, (v) => mutate(() => rule.fallback = v));
       panel.append(decisions);
 
@@ -465,7 +470,6 @@ function renderRules(message = "") {
     const actions = el("div", undefined, "actions");
     actions.append(generate, addRule);
     root.prepend(actions);
-    if (!rules.length) root.append(el("p", "For example, ask for a group size and show a different answer when it exceeds the room capacity.", "muted"));
   }
 
   async function loadLibrary() {

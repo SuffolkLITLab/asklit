@@ -11,6 +11,7 @@ from asklit.scaffold.config import DEFAULT_MODEL_NAME, normalize_prompt_profiles
 from asklit.scaffold.endpoints import get_endpoint_model_choices, host_runnable_models
 from asklit.scaffold.knowledge import get_document_labels
 from asklit.scaffold.ui import session_paths
+from asklit.ui import chat_input
 
 DEFAULT_PREVIEW_CHAT_TURNS = 12
 
@@ -151,7 +152,7 @@ def render_chat_step():
                 ):
                     starter_prompt = starter
 
-    question = starter_prompt or st.chat_input("Ask the advisor a question")
+    question = starter_prompt or chat_input()
     if not question:
         return
 

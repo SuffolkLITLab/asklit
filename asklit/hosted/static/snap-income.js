@@ -38,7 +38,8 @@ window.AskLitFieldEditors.set("income_sources", (form, original, selection, send
     sample.rows = 2;
     sample.maxLength = 240;
     sampleLabel.append(sample);
-    sample.placeholder = "Current Gross Pay: $200.00\nPay frequency: Weekly";
+    const example = node("pre", "Current Gross Pay: $200.00\nPay frequency: Weekly");
+    example.className = "muted";
     const read = button("Read pay stub", async () => {
       evidence.replaceChildren();
       if (!file.files.length && !sample.value.trim()) {
@@ -87,7 +88,7 @@ window.AskLitFieldEditors.set("income_sources", (form, original, selection, send
     });
     panel.append(node("summary", "Suggest an amount from a pay stub"),
       node("p", "AskLit reads the file once on this server without using AI, then discards it."),
-      fileLabel, sampleLabel, read, status, evidence);
+      fileLabel, sampleLabel, node("p", "Example"), example, read, status, evidence);
     form.append(panel);
   }
 

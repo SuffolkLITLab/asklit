@@ -740,12 +740,11 @@ export default function AskLitChat({
           <form onSubmit={send} hidden={voiceActive}>
             <div className="position-relative">
               <label className="form-label d-block">
-                <span className="visually-hidden">Your question</span>
+                Your question
                 <textarea
                   ref={questionInput}
                   className="form-control"
                   rows={2}
-                  placeholder="Ask a question…"
                   style={{
                     paddingRight: 16,
                     paddingBottom: 56,

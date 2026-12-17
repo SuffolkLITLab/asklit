@@ -259,10 +259,6 @@ select {
   color: var(--navy);
   margin-top: 0.35rem;
 }
-input::placeholder,
-textarea::placeholder {
-  color: #7c8491;
-}
 textarea {
   resize: vertical;
   line-height: 1.65;
@@ -968,10 +964,16 @@ footer nav { margin-top: 1rem; font-size: .875rem; }
   align-items: end;
 }
 #tab-rules .rule-table .rule-condition > label:first-of-type { grid-column: 1 / -1; }
+#rule-editor > .actions { margin-bottom: 1rem; }
 #tab-rules .rule-row-actions > button { display: block; }
+#tab-rules .rule-row-actions > button + button { margin-top: .5rem; }
+@media (max-width: 719px) {
+  #tab-rules :is(.rule-fact, .rule-condition) > button { display: block; margin-top: .5rem; }
+}
 
 
 .rule-draft-dialog {
+  overflow-wrap: anywhere;
   width: min(36rem, calc(100% - 2rem));
   max-height: calc(100% - 2rem);
   overflow: auto;
@@ -984,7 +986,9 @@ footer nav { margin-top: 1rem; font-size: .875rem; }
 .rule-draft-dialog::backdrop { background: rgb(18 30 48 / .5); }
 .rule-draft-dialog h2 { margin-top: 0; }
 .rule-draft-dialog textarea { display: block; width: 100%; resize: vertical; }
-.rule-draft-dialog .dialog-actions { flex-wrap: wrap; }
+@media (max-width: 480px) {
+  .rule-draft-dialog .dialog-actions > button { width: 100%; }
+}
 
 .rule-check-card {
   max-width: 36rem;
@@ -1001,6 +1005,7 @@ footer nav { margin-top: 1rem; font-size: .875rem; }
 .rule-check-card :is(p, dd, dt) { overflow-wrap: anywhere; }
 .rule-check-card dt { font-weight: 600; }
 .rule-check-card dd { margin: 0 0 .75rem; }
+.rule-check-card pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .rule-check-answer { white-space: pre-wrap; }
 
 .rule-check-card form > details { margin: 0 0 .75rem; }

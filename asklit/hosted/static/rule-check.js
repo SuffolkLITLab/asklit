@@ -732,13 +732,16 @@ window.AskLitChecks = (() => {
           question();
         }));
       }
-      card.append(review,
+      const actions = node("div");
+      actions.className = "actions";
+      actions.append(
         button("Change an answer", () => {
           step = 0;
           if (mode === "conversation") conversation("Tell me which answer you want to change and its new value.", true);
           else question();
         }),
         button("Start over", () => start(true), "quiet"));
+      card.append(review, actions);
       if (!selection.manual_only) mountVoice(card, {getReply: () => `${result.rule.title}. ${result.answer}`});
       // Announce the result even if the loading heading still holds focus.
       explanation.setAttribute("role", "status");

@@ -11,6 +11,7 @@ from asklit.hosted import service_finders as finders
 def clean_cache(monkeypatch):
     finders._catalog.cache_clear()
     monkeypatch.setattr(finders, "_fetch", lambda url: pytest.fail("Unexpected external request"))
+    monkeypatch.setattr(finders.connecticut_211, "_search", lambda params: [])
     yield
     finders._catalog.cache_clear()
 
@@ -123,14 +124,14 @@ def test_automatic_service_calls_in_preview_and_published_chat(hosted, monkeypat
     runtime.completion = lambda *_: json.dumps({"tool": finders.COMMUNITY,
                                                 "facts": {"need": "rent", "state": "CT"}})
     result = send("I need help with rent in Hartford, CT", "help")
-    assert result["tool_used"] == finders.COMMUNITY and "/topic_pages/housing" in result["tool_links"][0]["url"]
+    assert result["tool_used"] == finders.COMMUNITY and "service_area=hartford" in result["tool_links"][0]["url"]
     assert send("I need help with rent", "missing")["guided_check"]["focus"] == "state"
 
 def test_recover_quoted_fields_when_model_omits_them(hosted, monkeypatch):
     client, runtime, bot, path = setup_chat(hosted, [finders.COMMUNITY, finders.MUNICIPAL])
     send = public_chat(client, bot, path)
     runtime.completion = lambda *_: json.dumps({"tool": finders.COMMUNITY, "facts": {}})
-    assert send("I need help with rent in Hartford, CT.")["tool_links"][0]["url"].endswith("/housing")
+    assert send("I need help with rent in Hartford, CT.")["tool_links"][1]["url"].endswith("/housing")
     assert send("I need help with groceries near 02139", "zip")["tool_links"][0]["url"].endswith("/food-security")
     assert send("I need help with rent of $02139", "money")["guided_check"]["focus"] == "state"
     runtime.completion = lambda *_: json.dumps({"tool": finders.MUNICIPAL, "facts": {}})
@@ -140,3 +141,42 @@ def test_recover_quoted_fields_when_model_omits_them(hosted, monkeypatch):
     result = send("I need to report a pothole in Jersey City, NJ.", "jersey")
     assert result["tool_links"][0]["description"] == "Possible categories: Pothole Repair"
     assert "Pothole Repair" not in result["answer"]
+
+
+def test_live_211_is_scoped_to_topic_and_municipality(hosted, monkeypatch):
+    client, runtime, bot, path = setup_chat(hosted, [finders.COMMUNITY])
+    runtime.completion = lambda *_: json.dumps({"tool": finders.COMMUNITY, "facts": {}})
+    seen = []
+    listing = {
+        "name": "Rent fund", "link": "https://www.211ct.org/search/123",
+        "status": "Active", "eligibility": "Veterans only", "application_process": "Call first",
+        "program_site_phones": {"phone_1": "860-555-0100", "phone_1_name": "Voice"},
+    }
+
+    def search(params):
+        seen.append(params)
+        return [listing, listing, None, {**listing, "link": "https://www.211ct.org.evil.com/search/1"},
+                {**listing, "link": "https://www.211ct.org/search/2", "status": "Inactive"},
+                {**listing, "link": "https://www.211ct.org/search/3", "name": "Rent donations"}]
+
+    monkeypatch.setattr(finders.connecticut_211, "_search", search)
+    result = public_chat(client, bot, path)("I am Jane, I need help with rent in West Hartford, CT")
+    assert seen[0]["terms"] == ["rent payment assistance"]
+    assert seen[0]["location"] == "West Hartford, CT" and "Jane" not in str(seen)
+    assert "Rent fund" not in result["answer"]
+    assert result["tool_links"][0] == {
+        "title": "Rent fund", "url": listing["link"], "phone": "860-555-0100",
+        "description": "Eligibility — Veterans only · How to apply — Call first",
+    }
+    assert len(result["tool_links"]) == 3
+
+
+def test_ct_search_failure_keeps_the_targeted_link(monkeypatch):
+    def timeout(params):
+        assert params["location"] == "06106"
+        raise httpx.ReadTimeout("unavailable")
+    monkeypatch.setattr(finders.connecticut_211, "_search", timeout)
+    result = finders.community({"need": "food for Chris", "state": "06106"})
+    assert result["status"] == "no_match" and "unavailable" in result["answer"]
+    assert "food+pantries" in result["resources"][0]["url"]
+    assert "Chris" not in str(result)

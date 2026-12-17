@@ -9,6 +9,8 @@ from time import monotonic
 
 import httpx
 
+from . import connecticut_211
+
 COMMUNITY = "community_211_v1"
 MUNICIPAL = "municipal_311_v1"
 STATES = {"MA": "Massachusetts", "CT": "Connecticut", "NJ": "New Jersey", "PA": "Pennsylvania"}
@@ -57,14 +59,14 @@ _SLOTS = BoundedSemaphore(4)
 def community_card():
     return {
         "key": COMMUNITY, "title": "Find community help through 211", "manual_only": True,
-        "description": "Connect people seeking food, rent, utilities or other support to public 211 directories "
-                       "in MA, CT, NJ and PA, or the national 211 locator elsewhere.",
+        "description": "Search Connecticut 211 by topic and city or ZIP code. Get 211 directory links "
+                       "for MA, NJ and PA or the national locator elsewhere.",
         "aliases": ["211", "2-1-1"],
         "fields": [
             {"key": "need", "label": "Kind of help", "type": "text",
              "question": "What help do you need? For example, food or help paying rent."},
-            {"key": "state", "label": "State or ZIP code", "type": "text",
-             "question": "What state or ZIP code do you need help in?"},
+            {"key": "state", "label": "City and state or ZIP code", "type": "text",
+             "question": "Where do you need help? Enter a city and state or ZIP code. Connecticut 211 receives the topic and locality for a program search."},
         ],
     }
 
@@ -123,13 +125,16 @@ def complete_inputs(key, facts, question):
     if len(states) == 1:
         state = states[0]
         facts["state"] = state[0]
-        if key == MUNICIPAL:
+        if key == MUNICIPAL or _state(state[0]) == "CT":
             # Longest exact municipality immediately preceding the state, including multiword names.
             before = question[:state.start()].rstrip(" ,")
             for word in list(re.finditer(r"\S+", before))[-8:]:
                 town = before[word.start():]
                 if (_state(state[0]), town.casefold()) in _places():
-                    facts["town"] = town
+                    if key == MUNICIPAL:
+                        facts["town"] = town
+                    else:
+                        facts["state"] = question[word.start():state.end()]
                     break
     elif len(states) > 1:
         facts.pop("state", None)
@@ -153,7 +158,9 @@ def _result(card, answer, resources, matched=True):
 
 def community(facts):
     need, state = _inputs(facts, "need", "state")
-    code = _state(state)
+    region = re.search(r"(?:^|[, ]+)(CT|Connecticut|MA|Massachusetts|PA|Pennsylvania|NJ|New Jersey)$",
+                       state, re.IGNORECASE)
+    code = _state(region[1] if region else state)
     if not code:
         return _result(community_card(), "Enter your ZIP code in the national locator to find your local "
                        "211 directory, or dial 211.", [("Find your local 211", NATIONAL)], False)
@@ -161,6 +168,26 @@ def community(facts):
     links = [(f"{name} 211 — {label}", pages[code]) for label, (pattern, pages) in TOPICS.items()
              if re.search(rf"\b(?:{pattern})\b", need, re.IGNORECASE)]
     links.append((f"Search {name} 211", DIRECTORIES[code]))
+    if code == "CT":
+        town = state[:region.start()].strip() if region else ""
+        places = _places().get((code, town.casefold()), [])
+        point = places[0] if len(places) == 1 else None
+        if point or state.isdigit():
+            locality = point["name"] if point else state
+            search = connecticut_211.lookup(need, locality, point)
+            if search:
+                link, listings = search
+                if listings:
+                    answer = (f"Connecticut 211 returned these possible matches for {locality}. "
+                              "Check eligibility and availability with each program.")
+                elif listings is None:
+                    answer = "The live search is unavailable. Try the same search on Connecticut 211 or dial 211."
+                else:
+                    answer = "I found no clear program match. Try the full Connecticut 211 search or dial 211."
+                result = _result(community_card(), answer, [(f"Full Connecticut 211 search for {locality}", link),
+                                                          *links[:-1]], bool(listings))
+                result["resources"] = (listings or []) + result["resources"]
+                return result
     return _result(community_card(), f"Open {name} 211 and enter your ZIP code to find nearby programs. "
                    "You can also dial 211 and describe the help you need.", links)
 

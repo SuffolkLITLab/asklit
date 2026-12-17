@@ -4,7 +4,7 @@ Studio offers three tools. A platform operator can approve each separately in **
 
 | Tool | Example question | What it does |
 | --- | --- | --- |
-| Find community help through 211 | “Where can I get help paying rent in Hartford, CT?” | Links to public 211 search pages and relevant guides for housing, food or utilities. Visitors enter their location in the directory to see programs. |
+| Find community help through 211 | “Where can I get help paying rent in Hartford, CT?” | Shows individual Connecticut listings for supported needs and links to local directories and topic guides. |
 | Find municipal services through 311 | “How do I report a pothole in Cambridge, MA?” | Checks public service categories where available and links to reporting options. Visitors submit requests on the provider’s site. |
 | Find local resources | “Where is legal aid in Cambridge?” | Searches the organization’s own listings, uploaded as CSV or Open311 JSON. |
 
@@ -12,7 +12,9 @@ Studio offers three tools. A platform operator can approve each separately in **
 
 The 211 and 311 tools work independently of uploaded listings. They support Massachusetts, Connecticut, New Jersey and Pennsylvania. Enter a state name, abbreviation or ZIP code. The 311 tool also asks for a municipality. For places with the same name, include the type and county, for example “Lancaster city, Lancaster County”.
 
-**211** links to [Massachusetts](https://helpsteps.com/), [Connecticut](https://www.211ct.org/search), [New Jersey](https://search.nj211.org/) and [Pennsylvania](https://search.pa211.org/). Other areas use the [national locator](https://211.org/about-us/your-local-211). The tool selects links locally. Each directory manages its own program listings.
+**211** links to [Massachusetts](https://helpsteps.com/), [Connecticut](https://www.211ct.org/search), [New Jersey](https://search.nj211.org/) and [Pennsylvania](https://search.pa211.org/). Other areas use the [national locator](https://211.org/about-us/your-local-211). Each directory manages its own program listings.
+
+For Connecticut, give a city and state or ZIP code. Studio searches the public Connecticut 211 website for supported topics such as rent payment assistance and food pantries. It sends a standard topic plus a ZIP or municipality and its Census coordinates. The form receives only these search fields and pagination. Studio shows up to four possible matches with direct links, brief eligibility and application details and phone numbers when available. The directory can include regional and national programs. Check current service areas and availability with the provider. If the public form changes or times out, follow the prefilled search link. Other states use directory links selected locally.
 
 **311** uses [Boston Open311](https://311.boston.gov/open311/docs) and [SeeClickFix Open311](https://seeclickfix.com/open311/v2/docs). For SeeClickFix, Studio sends a representative point for the municipality from the Census Bureau. The issue, ZIP code and chat text stay out of the catalog request. Studio compares the issue to public category names locally. Coverage varies within cities and across providers. Check the exact location on the reporting site. When the catalog is unavailable or empty, Studio offers a known municipal portal or a government directory.
 

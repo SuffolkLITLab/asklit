@@ -88,7 +88,7 @@ def tool_answer(key, card, result):
     if result.get("source_url"):
         links.append({"title": result["source_label"], "url": result["source_url"]})
     answer = result["answer"]
-    if result.get("resources"):
+    if result.get("resources") and key != service_finders.COMMUNITY:
         answer += "\n" + "\n".join(item["title"] for item in result["resources"])
     return {
         "answer": answer,

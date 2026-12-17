@@ -288,7 +288,7 @@ revoked grant. Downgrading the schema drops these overrides.
 ### Resource, income, and ZIP tools
 
 The [resource guide](resource-directory.md) explains the three independently approved tools.
-`community_211_v1` selects public directories and topic links locally. `municipal_311_v1`
+`community_211_v1` selects directory links locally and searches the public Connecticut 211 form for supported topics and locations. `municipal_311_v1`
 checks a fixed Open311 endpoint selected by municipality. Each worker caches up to
 256 catalogs, refreshing on access in the next hourly window. Both support automatic
 selection and guided questions. `resource_directory_v1` searches an organization's uploaded listings.

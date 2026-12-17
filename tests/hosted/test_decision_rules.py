@@ -423,9 +423,13 @@ def test_full_rule_authoring_model_access_and_review(hosted):
     assert stored["version"] == bot["version"]
     assert not stored["config"]["rules"]
     rule["computed_facts"][0]["expression"] = "pay * ("
-    assert alice.post(draft, json=inputs).status_code == 502
+    response = alice.post(draft, json=inputs)
+    assert response.status_code == 502 and "FEEL" in response.json()["detail"]
     rule["rows"][0]["conditions"][0]["field"] = "missing"
-    assert alice.post(draft, json=inputs).status_code == 502
+    response = alice.post(draft, json=inputs)
+    assert response.status_code == 502 and "validation" in response.json()["detail"]
+    runtime.completion = lambda *_: '{"status":"draft","rule":'
+    assert "malformed JSON" in alice.post(draft, json=inputs).json()["detail"]
     runtime.completion = lambda *_: '{"status":"clarify","question":"What is the limit?"}'
     assert alice.post(draft, json=inputs).json()["question"] == "What is the limit?"
 
@@ -464,3 +468,41 @@ def test_rule_drafting_keeps_clarifications_across_turns(hosted, route):
     replies[-1]["answer"] = " "
     assert alice.post(path, json={**inputs, "clarifications": replies}).status_code == 422
     assert len(seen) == 3
+
+
+def test_full_rule_has_separate_metered_output_limit(hosted, monkeypatch):
+    import boto3
+    from sqlalchemy import select
+    from asklit.hosted.models import UsageEvent
+
+    settings, store, runtime, _, as_user, _ = hosted
+    alice = as_user("alice")
+    bot = create(alice)
+    path = f"/api/bots/{bot['id']}/rules/draft"
+    preset = settings.models["default"]
+    preset.update(provider="bedrock", max_tokens=1500, input_usd_per_million=1, output_usd_per_million=10)
+    settings.monthly_ai_budget_usd = 2
+    runtime.completion = None
+    limits = []
+
+    class Provider:
+        def converse(self, **kwargs):
+            limit = kwargs["inferenceConfig"]["maxTokens"]
+            limits.append(limit)
+            return {"output": {"message": {"content": [{"text": '{"status":'}]}},
+                    "stopReason": "max_tokens", "usage": {"inputTokens": 15, "outputTokens": limit}}
+
+    monkeypatch.setattr(boto3.session.Session, "client", lambda *args, **kwargs: Provider())
+    inputs = {"description": "Draft a complex rule."}
+    response = alice.post(path, json=inputs)
+    assert response.status_code == 502
+    assert "4,000-token output limit" in response.json()["detail"]
+    preset["rule_max_tokens"] = 2000
+    assert "2,000-token output limit" in alice.post(path, json=inputs).json()["detail"]
+    assert limits == [4000, 2000]
+    assert preset["max_tokens"] == 1500
+    with store.transaction() as db:
+        first, second = db.scalars(select(UsageEvent).order_by(UsageEvent.created)).all()
+        assert first.status == second.status == "failed"
+        assert first.output_tokens == 4000
+        assert first.budget_reserved_usd > second.budget_reserved_usd

@@ -5,6 +5,7 @@ from .voice_diagnostics import BrowserFailure, record
 import copy
 import hashlib
 import time
+from functools import partial
 from pathlib import Path
 
 from fastapi import APIRouter, WebSocket, File, Form, HTTPException, Request, UploadFile
@@ -40,7 +41,7 @@ from .models import (
 )
 from .runtime import MAX_CHUNKS, profile_for, selected_documents, validate_config
 from .rules import (
-    LIBRARY_LIMIT, RowDraftRequest, RuleDraftRequest, RulePublish, RuleTest, ScreenInput,
+    LIBRARY_LIMIT, InvalidDraft, RowDraftRequest, RuleDraftRequest, RulePublish, RuleTest, ScreenInput,
     evaluate as evaluate_decision_rule, rule_cards, suggest_conditions, suggest_rule,
 )
 from .screening import screen
@@ -524,13 +525,13 @@ def management_router(settings, store, runtime):
 
     @router.post("/bots/{bot_id}/rules/draft")
     def draft_rule(bot_id: str, body: RuleDraftRequest, request: Request):
-        return author_rule(bot_id, body, request, suggest_rule, "rule.draft", "a rule")
+        return author_rule(bot_id, body, request, whole=True)
 
     @router.post("/bots/{bot_id}/rules/draft-row")
     def draft_rule_row(bot_id: str, body: RowDraftRequest, request: Request):
-        return author_rule(bot_id, body, request, suggest_conditions, "rule.draft_row", "conditions")
+        return author_rule(bot_id, body, request, whole=False)
 
-    def author_rule(bot_id, body, request, suggest, event, subject):
+    def author_rule(bot_id, body, request, *, whole):
         with store.transaction() as db:
             session = login_session(db, request, True)
             bot = accessible_bot(db, bot_id, session.user_id)
@@ -538,16 +539,21 @@ def management_router(settings, store, runtime):
             if preset not in settings.models or settings.models[preset].get("hidden"):
                 raise HTTPException(422, "Choose an available drafting model.")
             reserve_calls(db, bot.org_id, settings)
-            audit(db, session.user_id, bot.org_id, event, bot.id)
+            audit(db, session.user_id, bot.org_id, "rule.draft" if whole else "rule.draft_row", bot.id)
         try:
             with meter(store, bot, "rule_authoring"):
-                return suggest(runtime.call, preset, body)
+                if whole:
+                    return suggest_rule(partial(runtime.call, rule_draft=True), preset, body)
+                return suggest_conditions(runtime.call, preset, body)
         except HTTPException:
             raise
+        except InvalidDraft as error:
+            raise HTTPException(502, str(error)) from None
         except Exception:
-            raise HTTPException(
-                502, f"Could not draft {subject}. Try rephrasing or edit the table directly."
-            ) from None
+            if whole:
+                raise HTTPException(502, "The drafting model did not return a usable response. "
+                                         "Try again or choose another drafting model.") from None
+            raise HTTPException(502, "Could not draft conditions. Try rephrasing or edit the table directly.") from None
 
     @router.post("/bots/{bot_id}/rule-check")
     def preview_rule_check(bot_id: str, body: ScreenInput, request: Request):

@@ -168,11 +168,14 @@ class Runtime:
         # Keep one context passage for short follow-ups with weak standalone matches.
         return selected or ([ranked[0][1]] if ranked else [])
 
-    def call(self, messages, preset):
+    def call(self, messages, preset, *, rule_draft=False):
         from .usage import begin_call, finish_call
         model = self.settings.models.get(preset)
         if not model:
             raise RuntimeError("The published model preset is no longer available.")
+        if rule_draft:
+            # Reserve against the same output limit we send to the provider.
+            model = {**model, "max_tokens": model.get("rule_max_tokens", 4000)}
         handle = begin_call(self.settings, preset, model, messages)
         started = time.perf_counter()
         usage = None
@@ -187,6 +190,10 @@ class Runtime:
             # visible as unknown cost until the ledger supports multiple rate tiers.
             if usage and model.get("pricing_max_input_tokens") is not None:
                 usage["unpriced_context"] = (usage.get("input_tokens") or 0) > model["pricing_max_input_tokens"]
+            if rule_draft and usage and (usage.get("truncated") or
+                    (not answer and (usage.get("output_tokens") or 0) >= model["max_tokens"])):
+                raise HTTPException(502, f"The model reached its {model['max_tokens']:,}-token output limit "
+                                         "before finishing the rule. Try a shorter table or split it into separate rules.")
             if not answer:
                 raise RuntimeError("The model returned no answer.")
         except Exception:
@@ -229,7 +236,8 @@ class Runtime:
             raise
         answer = "".join(block.get("text", "") for block in result["output"]["message"]["content"])
         measured = result.get("usage", {})
-        return answer, {"input_tokens": measured.get("inputTokens"), "output_tokens": measured.get("outputTokens"),
+        return answer, {"truncated": result.get("stopReason") == "max_tokens",
+                        "input_tokens": measured.get("inputTokens"), "output_tokens": measured.get("outputTokens"),
                         "cached_tokens": measured.get("cacheReadInputTokens", 0) + measured.get("cacheWriteInputTokens", 0)}
 
     def litellm(self, messages, model):
@@ -251,7 +259,9 @@ class Runtime:
         result = litellm.completion(**kwargs)
         measured = getattr(result, "usage", None)
         details = getattr(measured, "prompt_tokens_details", None)
-        usage = {"input_tokens": getattr(measured, "prompt_tokens", None),
+        choices = getattr(result, "choices", None) or []
+        usage = {"truncated": bool(choices and getattr(choices[0], "finish_reason", None) == "length"),
+                 "input_tokens": getattr(measured, "prompt_tokens", None),
                  "output_tokens": getattr(measured, "completion_tokens", None),
                  "cached_tokens": getattr(details, "cached_tokens", 0)}
         return response_text(result), usage

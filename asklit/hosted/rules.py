@@ -7,7 +7,7 @@ import math
 import re
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, model_serializer, model_validator
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError, model_serializer, model_validator
 
 from .rule_engine import first_match
 from .feel_calculations import FeelError, run_feel
@@ -182,6 +182,10 @@ def draft_context(request):
     return request.model_dump_json()
 
 
+class InvalidDraft(ValueError):
+    """A safe explanation of a rejected model response."""
+
+
 def suggest_rule(call, preset, request):
     messages = [
         {"role": "system", "content": (
@@ -200,9 +204,23 @@ def suggest_rule(call, preset, request):
         ) + json.dumps(DecisionRule.model_json_schema(), separators=(",", ":"))},
         {"role": "user", "content": draft_context(request)},
     ]
-    proposed = _rule_response.validate_json(draft_json(call(messages, preset), 32000))
+    raw = call(messages, preset)
+    try:
+        proposed = _rule_response.validate_json(draft_json(raw, 32000))
+    except ValidationError as error:
+        issue = error.errors(include_input=False, include_context=False)[0]
+        if issue["type"] == "json_invalid":
+            raise InvalidDraft("The model returned incomplete or malformed JSON. Generate the draft again.") from None
+        part = next((key for key in issue["loc"] if key in {"fields", "rows", "computed_facts"}), None)
+        label = {"fields": "input fields", "rows": "decision rows", "computed_facts": "calculations"}.get(part, "rule")
+        raise InvalidDraft(f"The generated {label} failed validation. Generate the draft again or simplify the description.") from None
+    except ValueError:
+        raise InvalidDraft("The generated rule was too large. Try splitting it into smaller tables.") from None
     if isinstance(proposed, SuggestedRule):
-        proposed.rule.validate_calculations()
+        try:
+            proposed.rule.validate_calculations()
+        except ValueError as error:
+            raise InvalidDraft(f"Check the generated FEEL calculations. {error}") from None
     return proposed.model_dump()
 
 

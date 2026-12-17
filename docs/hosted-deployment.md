@@ -254,7 +254,11 @@ exhaust CourtFormsOnline's host-wide allocation. The organization limit still
 applies to its combined authoring/public usage.
 Evaluations reserve their whole run up front. Daily limits are model-call
 ceilings, not dollar-exact billing budgets. Output is capped at 4,000 tokens per
-call. Completed conversation request IDs are idempotent; failed or interrupted
+call. Full decision table drafts use a separate `rule_max_tokens` setting on
+each model preset. It defaults to 4,000 and accepts integers from 1 to 4,000.
+Chat and individual row suggestions keep the preset’s `max_tokens` limit.
+The spending check reserves against the applicable output limit.
+Completed conversation request IDs are idempotent; failed or interrupted
 IDs are never automatically replayed. Workers fail stale jobs and enforce a
 hard process timeout. They do not silently rerun potentially billed work.
 

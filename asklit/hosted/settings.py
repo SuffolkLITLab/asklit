@@ -183,6 +183,9 @@ class Settings:
         for preset in self.models.values():
             if not isinstance(preset, dict) or not isinstance(preset.get("model"), str):
                 raise ValueError("Each hosted model preset must name a model.")
+            limit = preset.get("rule_max_tokens", 4000)
+            if type(limit) is not int or not 1 <= limit <= 4000:
+                raise ValueError("rule_max_tokens must be an integer from 1 to 4000.")
             if self.monthly_ai_budget_usd is not None:
                 rates = [preset.get("input_usd_per_million"), preset.get("output_usd_per_million")]
                 rates += [preset[key] for key in ("budget_input_usd_per_million", "budget_output_usd_per_million") if key in preset]

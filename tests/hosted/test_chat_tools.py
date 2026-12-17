@@ -208,7 +208,9 @@ def test_fpl_comparison_collects_missing_inputs_in_preview_and_public(hosted, mo
     for result in (preview, public):
         assert result["guided_check"]["key"] == poverty_guidelines.KEY
         assert result["guided_check"]["requested"] == ["annual_income"]
-        assert "Which guideline year" in result["answer"]
+        assert result["guided_check"]["suggestions"] == {"year": poverty_guidelines.current_year()}
+        assert result["guided_check"]["focus"] == "zone"
+        assert "Which U.S. state" in result["answer"]
     seen = []
     monkeypatch.setattr(poverty_guidelines, "_fetch_api", lambda url: seen.append(url))
     result = c.post("/api/public/bots/" + bot["id"] + "/rule-check", json={
@@ -218,3 +220,92 @@ def test_fpl_comparison_collects_missing_inputs_in_preview_and_public(hosted, mo
     })
     assert "below" in result.json()["answer"]
     assert seen == [poverty_guidelines.API_BASE + "/2026/us/1"]
+
+
+def test_shared_recovery_for_rules_tools_and_ambiguous_intent(hosted, monkeypatch):
+    income = "income_period_v1"
+    zip_key = address_zip_tool.KEY
+    c, runtime, bot, path = setup_chat(hosted, [KEY, income, zip_key])
+    bot = c.put(path, json={"version": bot["version"], "config": {
+        **bot["config"], "rules": [sample()], "built_in_checks": ["massachusetts_snap_estimate"],
+    }}).json()
+    monkeypatch.setitem(address_zip_tool.run.__kwdefaults__, "lookup", lambda *_: pytest.fail("address sent"))
+    runtime.completion = lambda *_: "Invalid model output"
+    send = public_chat(c, bot, path)
+    for text, expected in [
+        ("Could you convert income to a monthly amount for me?", income),
+        ("Can you find my ZIP code?", zip_key),
+        ("Help with the example screening please", "example_screen"),
+        ("Could you estimate my SNAP benefits?", "massachusetts_snap_estimate"),
+        ("How do I add calendar days?", KEY),
+    ]:
+        result = send(text, expected)
+        assert result["guided_check"]["key"] == expected
+        assert result["guided_check"]["suggestions"] == {}
+        assert "tool_used" not in result
+    for text in ["Help with my ZIP code or my monthly income", "I need some help"]:
+        result = send(text, text[:8].replace(" ", "_"))
+        assert result["tool_picker"]
+        assert "guided_check" not in result and "tool_used" not in result
+
+
+def test_partial_facts_focus_first_missing_question_and_ignore_model_prose(hosted):
+    key = "income_period_v1"
+    c, runtime, bot, path = setup_chat(hosted, [key])
+    send = public_chat(c, bot, path)
+    runtime.completion = lambda *_: json.dumps({"tool": key, "facts": {"amount": "$500"}})
+    response = send("Convert my $500 payment to monthly income")
+    assert response["guided_check"]["focus"] == "frequency"
+    assert response["guided_check"]["suggestions"] == {"amount": 500}
+    assert "How often" in response["answer"]
+    runtime.completion = lambda *_: json.dumps({"tool": key, "answer": "fabricated", "facts": {"amount": 500, "frequency": "weekly"}})
+    response = send("Convert $500 weekly", "second")
+    assert response["guided_check"]["focus"] == "amount"
+    assert "fabricated" not in response["answer"] and "tool_used" not in response
+
+
+def test_uploaded_custom_service_is_available_to_preview_public_and_chat(hosted):
+    with hosted[1].transaction() as db:
+        db.get(Organization, "school").resource_directory = resource_directory.parse_csv(
+            b"town,intent,title,url,phone,description,updated,service_code\nCambridge,Pothole repair,Streets,https://example.org/roads,,Roads,,001\n"
+        )
+    key = resource_directory.KEY
+    c, runtime, bot, path = setup_chat(hosted, [key])
+    choices = [["pothole_repair", "Pothole repair"]]
+    assert bot["rule_checks"][0]["fields"][1]["choices"] == choices
+
+    def model(messages, preset):
+        assert "Pothole repair" in messages[0]["content"]
+        assert "example.org" not in str(messages)
+        return json.dumps({"tool": key, "facts": {"town": "Cambridge", "intent": "pothole repair"}})
+    runtime.completion = model
+    send = public_chat(c, bot, path)
+    meta = c.get("/api/public/bots/" + bot["id"]).json()
+    assert meta["rule_checks"][0]["fields"][1]["choices"] == choices
+    result = send("Where do I request pothole repair in Cambridge?")
+    assert result["tool_links"][0]["url"] == "https://example.org/roads"
+
+
+def test_fpl_current_year_and_explicit_year_in_chat(hosted, monkeypatch):
+    c, runtime, bot, path = setup_chat(hosted, [])
+    monkeypatch.setattr(poverty_guidelines, "current_year", lambda: 2031)
+    bot = c.put(path, json={"version": bot["version"], "config": {
+        **bot["config"], "built_in_checks": [poverty_guidelines.KEY],
+    }}).json()
+    assert bot["rule_checks"][0]["fields"][0]["default"] == 2031
+    seen = []
+
+    def lookup(year, zone, size):
+        seen.append((year, zone, size))
+        return 12345, "https://example.org", "api"
+
+    monkeypatch.setattr(poverty_guidelines, "_lookup", lookup)
+    runtime.completion = lambda *_: json.dumps({"tool": poverty_guidelines.KEY, "facts": {
+        "zone": "MA", "household_size": "three",
+    }})
+    send = public_chat(c, bot, path)
+    assert "2031" in send("What is the FPL in MA for three?")["answer"]
+    assert "2024" in send("What was the 2024 FPL in MA for three?", "prior")["answer"]
+    assert seen == [(2031, "us", 3), (2024, "us", 3)]
+    assert send("Do I earn below the FPL for 2025?", "compare")["guided_check"]["suggestions"] == {"year": 2025}
+    assert send("Was I below the FPL last year?", "relative")["guided_check"]["focus"] == "year"

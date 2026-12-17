@@ -101,6 +101,7 @@ def bot_view(db, bot, settings):
             "organization": org.name,
             "count": len(org.resource_directory or []),
             "headers": resource_directory.HEADERS,
+            "categories": resource_directory.categories(org.resource_directory or []),
         } if directory else None,
         "supports_tool_grants": bot.org_id != DEFAULT_ID and not org.archived,
         "available_tools": [tool.summary() for tool in available_tools(settings, bot.org_id, org).values()],

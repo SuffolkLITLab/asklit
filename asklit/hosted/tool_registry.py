@@ -1,6 +1,7 @@
 """Reviewed, deployment-owned tool registry; never imports code named by users."""
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from functools import partial
 from datetime import timedelta
 from types import MappingProxyType
 from typing import Callable
@@ -28,7 +29,7 @@ TITLE = "Add calendar days"
 
 
 def _calendar_card():
-    return {"key": KEY, "title": TITLE, "fields": [
+    return {"key": KEY, "title": TITLE, "aliases": ["calendar days", "date calculator"], "fields": [
         {"key": "start_date", "label": "Starting date", "type": "text", "format": "date",
          "question": "What date should we start from? Enter YYYY-MM-DD."},
         {"key": "days", "label": "Calendar days to add", "type": "number",
@@ -113,7 +114,12 @@ def available_tools(settings, org_id, org=None):
 
 def selected_tools(config, settings, org_id, org=None):
     allowed = available_tools(settings, org_id, org)
-    return {key: allowed[key] for key in config.get("registered_tools", []) if key in allowed}
+    tools = {key: allowed[key] for key in config.get("registered_tools", []) if key in allowed}
+    # Public metadata, guided checks and chat must use this organization's live categories.
+    for key, tool in tools.items():
+        if tool.requires_directory:
+            tools[key] = replace(tool, card=partial(tool.card, org.resource_directory))
+    return tools
 
 
 def may_share_rules(settings, org, member):

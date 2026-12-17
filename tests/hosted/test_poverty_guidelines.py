@@ -104,3 +104,32 @@ def test_compare_annual_income(monkeypatch, income, comparison):
     monkeypatch.setattr("asklit.hosted.poverty_guidelines._fetch_api", lambda url: {})
     result = run_poverty_check({"year": 2026, "zone": "MA", "household_size": 1, "annual_income": income})
     assert f"is {comparison} the federal poverty guideline" in result["answer"]
+
+
+def test_omitting_year_uses_clock_not_last_available_table(monkeypatch):
+    from asklit.hosted import poverty_guidelines as module
+
+    monkeypatch.setattr(module, "current_year", lambda: 2031)
+    monkeypatch.setattr(module, "_fetch_api", lambda url: {})
+    facts = {"zone": "MA", "household_size": 1}
+    with pytest.raises(ValueError, match="2031"):
+        run_poverty_check(facts)
+    assert run_poverty_check({**facts, "year": 2026})["annual_usd"] == 15960
+
+
+def test_typed_state_is_a_direct_answer_with_no_model_call(hosted):
+    from test_decision_rules import create
+    _, _, _, c, as_user, calls = hosted
+    as_user("alice")
+    bot = create(c)
+    base = f"/api/bots/{bot['id']}"
+    card = poverty_check_card()
+    draft = c.put(base, json={"version": bot["version"],
+        "config": {**bot["config"], "built_in_checks": [card["key"]]}}).json()
+    for state in ("MA", "Massachusetts", "Alaska", "Washington, DC"):
+        result = c.post(base + "/rule-check", json={
+            "action": "suggest", "key": card["key"], "snapshot": str(draft["version"]),
+            "focus": "zone", "description": state,
+        })
+        assert result.json() == {"facts": {"zone": state}, "direct": True}
+    assert not calls

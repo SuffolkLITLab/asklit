@@ -353,7 +353,7 @@ def test_conversation_focus_keeps_plain_language_suggestions_separate_from_execu
     body = {"action":"suggest", "key":"example_screen", "snapshot":snapshot, "focus":"pay",
             "description":"six hundred"}
     reply = c.post(public + "/rule-check", json=body)
-    assert reply.status_code == 200 and reply.json() == {"facts":{"pay":600}}
+    assert reply.status_code == 200 and reply.json() == {"facts":{"pay":600}, "direct": True}
     assert not calls
     assert c.post(public + "/rule-check", json={**body, "focus":"other"}).status_code == 422
     def completion(messages, _):

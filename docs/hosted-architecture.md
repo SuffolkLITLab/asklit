@@ -93,14 +93,21 @@ automatic selection. For example, with the income converter enabled, ask
 In text chat, including transcribed messages, the model can request one
 attached tool per turn. Studio checks access, the saved version and current
 organization grants again after the model responds. Calendar arithmetic,
-monthly income conversion, directory searches, the fictional deadline and
+monthly income conversion, directory searches and
 the federal poverty guideline lookup can run automatically with complete
 inputs quoted from the current question. The answer comes directly from
 the tool. The guideline lookup sends the year, geographic area and household
 size to HHS. Links from tool results stay separate from retrieved citations.
 
-Missing inputs, authored rules, the SNAP estimator and address lookups open
-the guided flow. The address lookup always requires separate consent. Studio
+Asking to open a tool or rule by its title can start the form directly.
+With partially supplied inputs, the form asks for the first missing value
+and displays earlier values for review. The Back button lets people edit them.
+If the model returns an unusable selection, Studio checks the question against
+the enabled titles and aliases. One recognizable match opens a form.
+Ambiguous requests open the chooser. Only verified input from a strict
+tool request can trigger automatic execution.
+
+Authored rules, the SNAP estimator and address lookups use the guided flow. The address lookup always requires separate consent. Studio
 never accepts a model's assertion that someone granted permission. Only
 enter an address in the lookup form if you want to keep it out of model chat.
 
@@ -123,8 +130,9 @@ against a published revision or saved draft, respectively. The optional AI
 step sees only the supplied description and field definitions; it proposes
 exact quoted values and cannot choose or produce an outcome. Participants
 can talk through the check in their own words or use one
-question card at a time. In conversation, proposed facts are shown back and
-only count after an explicit confirmation. If the AskLIT permits browser
+question card at a time. In conversation, submitting a single typed answer
+that matches the current field directly advances to the next question.
+Dictated answers, complex inputs and model suggestions require confirmation. If the AskLIT permits browser
 voice and the browser supports it, dictation fills an editable answer and
 read-aloud speaks the current question or result. Dictation does not send
 automatically. The server receives the confirmed facts, rejects
@@ -144,7 +152,9 @@ workspace YAML. Decision rules run in Studio text chat and transcribed voice.
 
 ## Built-in lookups and prompt dates
 
-Authors can opt into the federal poverty guideline lookup under **Tools → Benefits**. The lookup checks the official HHS API by year,
+Authors can opt into the federal poverty guideline lookup under **Tools → Benefits**. The lookup uses the current UTC year by default. To use another year,
+include it in the question, select **Back** on the state card or choose
+**Change guideline year** in the conversation. The lookup checks the official HHS API by year,
 geographic zone, and household size. It verifies the returned inputs because
 the API may default unsupported inputs. If the API cannot verify the result,
 the service uses a published table only for the exact requested year. Without
@@ -277,7 +287,7 @@ revoked grant. Downgrading the schema drops these overrides.
 ### Resource, income, and ZIP tools
 
 Platform operators can upload the public directory under **Admin → Organizations
-→ Manage organization** or beside **Find local legal resources** in **Tools**
+→ Manage organization** or beside **Find local resources** in **Tools**
 after approval. Start from the [sample directory](../examples/ma-public-resource-directory.csv)
 and follow the [CSV instructions](resource-directory.md). Use only public
 contact information. Each upload replaces the organization’s directory,

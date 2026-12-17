@@ -82,7 +82,7 @@ def snap_check_card():
             result["when"] = when
         return result
 
-    return {"key": KEY, "title": TITLE, "fields": [
+    return {"key": KEY, "title": TITLE, "aliases": ["SNAP", "food stamps"], "fields": [
         field("ma", "Massachusetts residence", "Do you live in Massachusetts?", "boolean", when={}),
         field("countable_known", "SNAP household and income known",
               "Do you know which people and income SNAP counts for your household? If not, we’ll point you to help.",

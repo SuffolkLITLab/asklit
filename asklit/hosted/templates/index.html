@@ -33,7 +33,7 @@
 <script src="/static/voice.js" defer></script><script src="/static/voice-ui.js" defer></script>
 
 
-<script src="/static/sources.js" defer></script><script src="/static/rules.js" defer></script><script src="/static/rule-check-voice.js" defer></script><script src="/static/snap-income.js" defer></script><script src="/static/rule-check.js" defer></script><script src="/static/studio.js" defer></script>
+<script src="/static/sources.js" defer></script><script src="/static/rules.js" defer></script><script src="/static/rule-check-voice.js" defer></script><script src="/static/snap-income.js" defer></script><script src="/static/rule-check.js" defer></script><script src="/static/open311.js" defer></script><script src="/static/studio.js" defer></script>
 </head>
 <body data-approval-required="{{ 'true' if require_author_approval else 'false' }}">
 <header><a href="/" class="brand"><img src="/static/brand/lit-lab.svg" alt="Suffolk LIT Lab"><span class="product">AskLit <span>Studio</span></span></a><a id="nav-gallery" href="/gallery" class="quiet button" target="_blank" rel="noopener">Gallery</a><button id="operator" class="quiet" hidden>Admin</button><a href="https://assemblyline.suffolklitlab.org/docs/asklits/studio" target="_blank" rel="noopener">Builder guide</a><span id="identity"></span><button id="change-password" class="quiet" hidden>Change password</button><button id="logout" class="quiet" hidden>Sign out</button></header>
@@ -207,9 +207,11 @@
           <details class="directory-settings">
             <summary>How to use this tool and manage its CSV</summary>
             <p>AskLit stores the public listings separately from the knowledge base. Upload a fresh CSV whenever you change the spreadsheet.</p>
-            <p>Once listings are available, select this tool and save. In Preview, try “Where can I find legal aid in Cambridge?” Use a town and kind of help listed in the CSV. Publish when ready.</p>
+            <p>Select this tool and save. In Preview, ask a question like “Where can I find food assistance in Cambridge?” Use a town and category in your CSV.</p>
+            <p class="directory-categories"></p>
             <p><a class="directory-template-link" download="resource-template.csv">Download blank CSV</a></p>
-            <p>Keep all seven columns. Enter one listing per row with a town, <code>legal_aid</code> or <code>court_help</code> for intent, a title and a public HTTPS link. Phone, description and date (YYYY-MM-DD) are optional.</p>
+            <p>Enter one listing per row. In <code>intent</code>, write any service category, such as Food assistance, Housing, Pothole repair or Legal aid. Each distinct category becomes a choice. Use the same wording across towns.</p>
+            <p>Include the town served, title and public HTTPS link. Keep the phone, description and updated (YYYY-MM-DD) columns even if blank. You can add <code>service_code</code> as a final column for local IDs.</p>
             <p>Use public information only. Export as UTF-8 CSV, up to 2 MB and 5,000 rows. Each upload immediately replaces all listings for this organization, including in published AskLits.</p>
             <p class="directory-contact">Contact <a href="mailto:{{ tool_request_email }}?subject=AskLit%20resource%20directory">{{ tool_request_email }}</a> to request a copy or have your Studio host upload a new CSV.</p>
             <div class="directory-operator" hidden>
@@ -217,6 +219,15 @@
               <label>Choose a public directory CSV<input type="file" accept=".csv,text/csv"></label>
               <button type="button">Upload CSV</button>
               <p role="status"></p>
+              <h4>Start with an Open311 service list</h4>
+              <p>Choose a city’s GeoReport v2 <code>services.json</code> file. Studio converts it in your browser. Review the CSV, add any other listings you want to keep, then upload the complete file above.</p>
+              <div class="open311-import">
+                <label>City or town<input type="text" maxlength="80" class="open311-town"></label>
+                <label>Public 311 website for this city<input type="text" class="open311-url" inputmode="url" maxlength="1000" placeholder="https://…"></label>
+                <label>Service list (JSON)<input type="file" accept=".json,application/json"></label>
+                <button type="button" class="secondary">Download CSV for review</button>
+                <p role="status"></p>
+              </div>
             </div>
           </details>
         </template>
@@ -226,7 +237,7 @@
         <div class="tool-grid">
           <div class="tool-option">
             <label class="choice"><input id="builtin-poverty" type="checkbox" aria-describedby="poverty-help"><span>Federal poverty guideline lookup</span></label>
-            <p id="poverty-help">Find the federal poverty level (FPL) by year, state and household size. Compare it with annual household income.</p>
+            <p id="poverty-help">Look up the federal poverty level (FPL) for a state and household size. Start with the current year or choose another. You can compare annual household income with the guideline.</p>
           </div>
           <div class="tool-option">
             <label class="choice"><input id="builtin-snap" type="checkbox" aria-describedby="snap-help" aria-controls="snap-paystub-option"><span>Massachusetts SNAP benefit estimate (test)</span></label>
@@ -419,8 +430,8 @@
 <p class="muted">Approved tools appear under Tools → Calculations and lookups. Authors choose which to include in each AskLit. Revoking approval turns a tool off immediately, including in published AskLits.</p><div id="admin-tool-grants-list"></div></section>
 <p id="admin-tool-grants-status" role="status"></p>
 <details id="admin-resource-directory" hidden><summary>Public resource directory</summary>
-<p>To enable Find local legal resources, approve the tool above and upload a CSV of public contact information. Replacing it updates the lookup on published AskLITs.</p>
-<p>Headers in order: <code>town,intent,title,url,phone,description,updated</code>. Use <code>court_help</code> or <code>legal_aid</code>. Phone, description, and update date can be blank.</p>
+<p>To enable Find local resources, approve the tool above and upload a CSV of public contact information. Replacing it updates the lookup on published AskLITs.</p>
+<p>Headers in order: <code>town,intent,title,url,phone,description,updated</code>. Enter any category under <code>intent</code>. You can append <code>service_code</code> for Open311 IDs. Phone, description, and update date can be blank.</p>
 <form id="admin-resource-upload"><label>Directory CSV<input id="admin-resource-file" type="file" accept=".csv,text/csv" required></label>
 <button type="submit">Replace directory</button></form><p id="admin-resource-status" role="status"></p></details>
 <h3>Members</h3><div id="admin-school-members"></div><h3>Invite a professor</h3><form id="admin-school-invite"><label>Email<input id="admin-school-email" type="email" required maxlength="320"></label><label>Role<select id="admin-school-role"><option value="member">Author — own AskLits</option><option value="admin">Administrator — all organization AskLits</option><option value="owner">Owner — manages administrators too</option></select></label><p class="muted">{% if require_author_approval %}This invitation includes hosting approval. {% endif %}It can be used once within seven days, with Google, Microsoft, or a new local account.</p><button>Create invitation link</button></form><label id="admin-school-link-label" hidden>Invitation link<input id="admin-school-link" readonly></label><button id="admin-school-copy" class="secondary" hidden>Copy link</button><p id="admin-school-error" role="alert"></p><h3>Pending invitations</h3><div id="admin-school-invitations"></div><h3>Usage</h3><div id="admin-school-usage"></div></dialog>

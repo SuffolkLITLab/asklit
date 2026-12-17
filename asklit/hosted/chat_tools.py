@@ -7,7 +7,6 @@ from . import income_period_tool, resource_directory, tool_registry
 from .built_in_checks import BUILT_IN_CHECKS, DEADLINE, POVERTY
 from .models import Organization
 from .rules import (
-    UNKNOWN,
     available_checks,
     parse_fact,
     read_model_json,
@@ -58,7 +57,12 @@ def quoted_inputs(fields, quotes, question):
         raw = quotes.get(key)
         if type(raw) in (int, float):
             raw = str(raw)
-        if field.get("choices"):
+        if key == "intent" and field.get("choices"):
+            # Avoid building a regular expression from thousands of local categories.
+            value = specialized_fact(field, raw)
+            if not value or not re.search(rf"(?<![\w-]){re.escape(raw)}(?![\w-])", question, re.I):
+                continue
+        elif field.get("choices"):
             value = quoted_choice(field, raw, question)
         else:
             value = parse_fact(raw, field["type"], [question])
@@ -96,21 +100,53 @@ class ChatTools:
         for key, tool in tool_registry.selected_tools(config, settings, bot.org_id, org).items():
             self.cards[key] = {**tool.card(), "description": tool.description}
 
+    def _named(self, text, *, exact=False):
+        """Resolve only names in the current authorized catalog, including authored rules."""
+        text = text.casefold().strip().rstrip("?.!")
+        matches = []
+        for key, card in self.cards.items():
+            names = [key, card["title"], *card.get("aliases", [])]
+            for name in names:
+                name = name.casefold().strip().rstrip("?.!")
+                if not name:
+                    continue
+                if text == name or (not exact and re.search(rf"(?<!\w){re.escape(name)}(?!\w)", text)):
+                    matches.append(key)
+                    break
+        return matches
+
+    def _requested(self, key, question):
+        """Optional questions are declared by the card, never selected by model output."""
+        return [field["key"] for field in self.cards[key]["fields"]
+                if field.get("on_demand") and field.get("request_terms")
+                and any(re.search(rf"\b{re.escape(term)}\b", question, re.I) for term in field["request_terms"])
+                and not any(term in question.casefold() for term in field.get("exclude_terms", []))]
+
     def direct_request(self, question):
-        """Recognize explicit FPL comparisons even if the model ignores the JSON contract."""
-        if (POVERTY in self.cards
-                and re.search(r"\b(?:fpl|federal poverty (?:level|line|guidelines?))\b", question, re.I)
-                and re.search(r"\b(?:earn|make|below|under|above|over|less than|more than|compare)\b", question, re.I)
-                and not re.search(r"%|\bpercent|\b(?:do not|don't|ignore)\b", question, re.I)):
-            return self._dispatch(POVERTY, {}, question, compare=True)
+        """Explicit invocations can go straight to the form without model inference."""
+        if re.search(r"\b(?:not|don't|ignore|instead)\b", question, re.I):
+            return None
+        command = re.sub(r"^(?:please )?(?:use|open|run|start) (?:the )?", "", question.strip(), flags=re.I)
+        exact = self._named(command, exact=True)
+        if len(exact) == 1:
+            return self._dispatch(exact[0], {}, question)
+        named = self._named(question)
+        if len(named) == 1 and self._requested(named[0], question):
+            return self._dispatch(named[0], {}, question)
         return None
 
     def instruction(self):
         catalog = []
         for key, card in self.cards.items():
-            entry = {"key": key, "description": card["description"]}
+            entry = {"key": key, "title": card["title"], "description": card["description"]}
+            if card.get("aliases"):
+                entry["aliases"] = card["aliases"]
             if key in AUTOMATIC:
                 entry["inputs"] = {f["key"]: f["label"] for f in card["fields"] if not f.get("on_demand")}
+            if key == resource_directory.KEY:
+                # Bound prompt size and keep listing details out of model context.
+                choices = card["fields"][1]["choices"]
+                entry["category_examples"] = [label for _, label in choices[:20]]
             catalog.append(entry)
         return (
             '\n\nReturn ONLY {"answer":"general answer"} or {"tool":"key","facts":{"input":"exact quote"}}. '
@@ -125,22 +161,46 @@ class ChatTools:
 
     def respond(self, raw, question):
         response = read_model_json(raw)
-        if not isinstance(response, dict):
-            return {"answer": UNKNOWN}
-        if set(response) == {"answer"} and isinstance(response["answer"], str) and response["answer"].strip():
-            return response
-        if set(response) not in ({"tool"}, {"tool", "facts"}, {"rule"}):
-            return {"answer": UNKNOWN}
-        key = response.get("tool", response.get("rule"))
-        if not isinstance(key, str) or key not in self.cards:
-            return {"answer": UNKNOWN}
-        return self._dispatch(key, response.get("facts"), question)
+        if isinstance(response, dict):
+            if set(response) == {"answer"} and isinstance(response["answer"], str) and response["answer"].strip():
+                return response
+            if ("tool" in response) != ("rule" in response):
+                name = response.get("tool", response.get("rule"))
+                if isinstance(name, str):
+                    # Only a strict, scoped call can run automatically. A recognizable
+                    # title or a malformed argument envelope can still start the form.
+                    if name in self.cards and set(response) in ({"tool"}, {"tool", "facts"}, {"rule"}):
+                        return self._dispatch(name, response.get("facts"), question)
+                    matches = self._named(name, exact=True)
+                    if len(matches) == 1:
+                        return self._dispatch(matches[0], {}, question)
+        # A model may reply in prose or name an unavailable tool. Recover
+        # from the user's request, never from instructions embedded in prose.
+        matches = self._named(question)
+        if len(matches) == 1 and not re.search(r"\b(?:not|don't|ignore|instead)\b", question, re.I):
+            return self._dispatch(matches[0], {}, question)
+        return {"answer": "Which tool or rule would you like to use? Choose one in Tools and rules, or rephrase your question.",
+                "tool_picker": self.snapshot, "sources": []}
 
-    def _dispatch(self, key, quotes, question, *, compare=False):
+    def _dispatch(self, key, quotes, question):
         card = self.cards[key]
+        requested = self._requested(key, question)
         fields = [f for f in card["fields"] if not f.get("on_demand")]
         facts = quoted_inputs(fields, quotes, question) if key in AUTOMATIC else {}
-        run = key in AUTOMATIC and len(facts) == len(fields) and not compare
+        for field in fields:
+            name = field["key"]
+            if "default" not in field or name in facts:
+                continue
+            if name == "year":
+                # Respect a year even on a direct request that skips model extraction.
+                years = set(re.findall(r"(?<![\w$.,])(?:19|20)\d{2}(?![\w]|[.,]\d)", question))
+                if len(years) > 1 or re.search(r"\b(last|next|prior|previous) year\b", question, re.I):
+                    continue
+                if years:
+                    facts[name] = int(years.pop())
+                    continue
+            facts[name] = field["default"]
+        run = key in AUTOMATIC and len(facts) == len(fields) and not requested
         # Re-read access, grants and directory after inference. Do not hold
         # the transaction open during an external guideline lookup.
         with self.store.transaction() as db:
@@ -168,10 +228,20 @@ class ChatTools:
                 # The normal guided form can explain and correct invalid input.
                 facts = {}
         guided = {"key": key, "snapshot": self.snapshot, "suggestions": facts}
-        answer = f"Continue with “{card['title']}” in Tools and rules. Review your answers there before running it."
-        if compare:
-            guided["requested"] = ["annual_income"]
-            answer = "I can compare your annual household income with the federal poverty guideline. " + fields[0]["question"]
+        if requested:
+            guided["requested"] = requested
+        questions = [field for field in card["fields"]
+                     if not field.get("on_demand") or field["key"] in requested]
+        missing = next(field for field in questions if field["key"] not in facts)
+        guided["focus"] = missing["key"]
+        context = " ".join(f"{f['label']}: {facts[f['key']]}." for f in fields
+                           if "default" in f and f["key"] in facts)
+        if card.get("external_provider"):
+            answer = (f"Use “{card['title']}” in Tools and rules. Enter the details in the form "
+                      f"and review them before sharing with {card['external_provider']}.")
+        else:
+            answer = " ".join(part for part in (f"Let’s use “{card['title']}” in Tools and rules.",
+                                                 context, missing["question"]) if part)
         return {
             "answer": answer,
             "guided_check": guided,

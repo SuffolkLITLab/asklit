@@ -1,6 +1,7 @@
 """Versioned, deterministic HHS poverty guideline lookup (not program eligibility)."""
 
 import json
+from datetime import datetime, timezone
 from decimal import Decimal
 
 import httpx
@@ -57,6 +58,10 @@ def _zone_code(zone):
     return _ZONE_CODES.get(" ".join(zone.casefold().split()).removeprefix("the ")) if isinstance(zone, str) else None
 
 
+def geographic_area(value):
+    return value if _zone_code(value) else None
+
+
 def poverty_guideline(year, zone, household_size):
     """Return the published annual 100% guideline in USD; never infer year or zone."""
     year = _whole_number(year)
@@ -72,18 +77,26 @@ def poverty_guideline(year, zone, household_size):
     return values[size - 1] if size <= 8 else values[-1] + (size - 8) * increment
 
 
+def current_year():
+    return datetime.now(timezone.utc).year
+
+
 def poverty_check_card():
     return {
         "key": KEY, "title": TITLE,
+        "aliases": ["FPL", "federal poverty level", "federal poverty line", "federal poverty guidelines"],
         "fields": [
-            {"key": "year", "label": "Guideline year", "type": "number",
+            {"key": "year", "label": "Guideline year", "type": "number", "default": current_year(),
              "question": "Which guideline year should I look up? Enter the four-digit year."},
-            {"key": "zone", "label": "Geographic area", "type": "text",
+            {"key": "zone", "label": "Geographic area", "type": "text", "format": "us_state",
              "question": "Which U.S. state or Washington, DC should I use?"},
             {"key": "household_size", "label": "Household size", "type": "number",
              "question": "How many people are in the household for this lookup?", "whole": True},
             {"key": "annual_income", "label": "Annual household income in dollars", "type": "number",
-             "on_demand": True, "question": "What annual household income should I compare with the guideline? Enter a yearly amount in dollars."},
+             "on_demand": True,
+             "request_terms": ["earn", "make", "below", "under", "above", "over", "less than", "more than", "compare"],
+             "exclude_terms": ["%", "percent"],
+             "question": "What annual household income should I compare with the guideline? Enter a yearly amount in dollars."},
         ],
     }
 
@@ -137,9 +150,9 @@ def _lookup(year, zone, size):
 
 
 def run_poverty_check(facts):
-    if set(facts) - {"annual_income"} != {"year", "zone", "household_size"}:
-        raise ValueError("Provide the guideline year, geographic area, and household size.")
-    year = _whole_number(facts["year"])
+    if set(facts) - {"year", "annual_income"} != {"zone", "household_size"}:
+        raise ValueError("Provide the geographic area and household size.")
+    year = _whole_number(facts.get("year", current_year()))
     size = _whole_number(facts["household_size"])
     zone = _zone_code(facts["zone"])
     if "annual_income" in facts:

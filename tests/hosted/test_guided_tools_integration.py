@@ -154,7 +154,7 @@ def test_live_resource_directory_replacement_is_atomic_and_org_scoped(hosted):
     assert titles(first) == ["Original directory"]
 
     # The first row is valid and the second is not. Neither should be committed.
-    rejected = upload("school", replacement + "Cambridge,unknown,Bad row,https://example.org/bad,,,\n")
+    rejected = upload("school", replacement + "Cambridge,,Bad row,https://example.org/bad,,,\n")
     assert rejected.status_code == 422
     assert "Row 3" in rejected.text
     assert titles(first) == ["Original directory"]

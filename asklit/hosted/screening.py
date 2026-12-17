@@ -33,6 +33,10 @@ def screen(store, settings, runtime, body, authorize, *, audience, throttle=None
         if not checking:
             direct = direct_screen_fact(rule, body.focus, body.description)
             if direct:
+                field = next(f for f in rule["fields"] if f["key"] == body.focus)
+                # Complex formats (e.g. multiple income sources) still need review.
+                if field.get("format") in (None, "date", "us_state"):
+                    return {"facts": direct, "direct": True}
                 return {"facts": direct}
             preset = config.get("model_preset", settings.default_model_preset)
             if throttle:

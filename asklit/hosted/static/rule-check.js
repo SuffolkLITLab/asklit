@@ -137,6 +137,12 @@ window.AskLitChecks = (() => {
     root.append(details);
     details.addEventListener("toggle", () => { if (!details.open) stop(); });
 
+    mounted.get(root).pick = (version) => {
+      if (version !== snapshot) return;
+      details.open = true;
+      start(true);
+      details.scrollIntoView({block: "nearest"});
+    };
     mounted.get(root).open = (check) => {
       if (check.snapshot !== snapshot) return;
       const match = rules.find(rule => rule.key === check.key);
@@ -146,6 +152,13 @@ window.AskLitChecks = (() => {
       mode = "cards";
       suggestions = check.suggestions || {};
       for (const key of check.requested || []) requested.add(key);
+      const fields = visible();
+      const firstMissing = fields.findIndex(field => field.key === check.focus);
+      const supplied = fields.slice(0, Math.max(0, firstMissing));
+      if (supplied.every(field => Object.hasOwn(suggestions, field.key) && field.key !== "consent")) {
+        for (const field of supplied) answers[field.key] = suggestions[field.key];
+        step = supplied.length;
+      }
       details.open = true;
       question(match.title);
       details.scrollIntoView({block: "nearest"});
@@ -164,6 +177,15 @@ window.AskLitChecks = (() => {
       title.tabIndex = -1;
       card.append(title);
       return title;
+    }
+
+    function applyDefaults() {
+      // Skip leading defaults, keeping the last step for review before submission.
+      for (const field of visible().slice(0, -1)) {
+        if (!Object.hasOwn(field, "default") || Object.hasOwn(suggestions, field.key)) break;
+        answers[field.key] = field.default;
+        step++;
+      }
     }
 
     function start(focus = false) {
@@ -199,7 +221,10 @@ window.AskLitChecks = (() => {
       go.className = "secondary";
       const talk = button("Talk through it", () => {
         selection = rules.find(({key}) => key === select.value);
-        if (!selection.manual_only) conversation("", false, note.value);
+        if (!selection.manual_only) {
+          applyDefaults();
+          conversation("", false, note.value);
+        }
       }, "");
       const status = node("p");
       status.setAttribute("role", "status");
@@ -243,7 +268,10 @@ window.AskLitChecks = (() => {
             return;
           }
         }
-        if (root.contains(form)) question();
+        if (root.contains(form)) {
+          applyDefaults();
+          question();
+        }
       };
       if (focus) title.focus();
     }
@@ -281,11 +309,24 @@ window.AskLitChecks = (() => {
         question();
       }, "quiet");
       actions.append(sendButton, confirm, switchMode, button("Start over", () => start(true), "quiet"));
+      for (const field of visible()) {
+        if (Object.hasOwn(field, "default") && Object.hasOwn(answers, field.key)) {
+          actions.append(button("Change " + field.label.toLowerCase(), () => {
+            if (waiting) return;
+            delete answers[field.key];
+            pending = {};
+            confirm.hidden = true;
+            next();
+            input.focus();
+          }, "quiet"));
+        }
+      }
       form.append(label, actions);
       card.append(log, form);
       let pending = {};
       let waiting = false;
       let lastReply = "";
+      let dictated = false;
       const active = () => root.contains(form);
       const missing = () => visible().find((f) => !Object.hasOwn(answers, f.key));
       const present = (value) => typeof value === "boolean" ? value ? "Yes" : "No" : String(value);
@@ -332,10 +373,19 @@ window.AskLitChecks = (() => {
       }
       mountVoice(form, {
         getText: () => input.value,
-        setText: (text) => { if (active() && !waiting) input.value = text.slice(0, 3000); },
+        setText: (text) => {
+          if (active() && !waiting) {
+            dictated = true;
+            input.value = text.slice(0, 3000);
+          }
+        },
         getReply: () => lastReply,
       });
       if (message) reply(message);
+      for (const field of visible()) {
+        if (Object.hasOwn(field, "default") && Object.hasOwn(answers, field.key))
+          reply(field.label + ": " + answers[field.key] + ".");
+      }
       reply("Answer in your own words. Leave out names and other private details.");
       if (!editing) next();
       title.focus();
@@ -343,6 +393,8 @@ window.AskLitChecks = (() => {
         event.preventDefault();
         const description = input.value.trim();
         if (!description || waiting) return;
+        const typed = !dictated;
+        dictated = false;
         stop();
         input.value = "";
         const short = description.toLowerCase().replace(/[.!?]+$/, "").trim().replace(/’/g, "'");
@@ -373,7 +425,7 @@ window.AskLitChecks = (() => {
         confirm.hidden = true;
         waiting = true;
         input.readOnly = sendButton.disabled = switchMode.disabled = true;
-        const busy = node("p", "Checking what you said…");
+        const busy = node("p", "Checking your answer…");
         busy.setAttribute("role", "status");
         form.append(busy);
         try {
@@ -385,10 +437,19 @@ window.AskLitChecks = (() => {
           const future = visible({...answers, ...pending});
           const fields = future.filter((f) => Object.hasOwn(pending, f.key));
           pending = Object.fromEntries(fields.map(({key}) => [key, pending[key]]));
+          if (typed && proposed.direct === true && fields.length === 1 && fields[0].key === focus) {
+            waiting = false;
+            await accept();
+            return;
+          }
           if (fields.length) {
             const complete = future.every((f) => Object.hasOwn(pending, f.key) || Object.hasOwn(answers, f.key));
-            const values = fields.map((f) => `${f.label}: ${present(pending[f.key])}`).join("; ");
-            reply(`I heard: ${values}. Is that right?` + (complete ? " If yes, I’ll run the check." : ""));
+            const values = fields.map((f) => {
+              const value = pending[f.key];
+              const label = f.choices?.find(([key]) => key === value)?.[1] ?? present(value);
+              return `${f.label}: ${label}`;
+            }).join(". ");
+            reply(`${values}. Is that right?` + (complete ? " If yes, I’ll run the check." : ""));
             confirm.textContent = complete ? "Confirm and run" : "Yes, that’s right";
             confirm.hidden = false;
           } else {
@@ -427,12 +488,35 @@ window.AskLitChecks = (() => {
       let readAnswer;
       if (message) card.append(node("p", message));
       card.append(position);
+      if (step > 0 && fields.slice(0, step).some(f => Object.hasOwn(suggestions, f.key) || Object.hasOwn(f, "default"))) {
+        const previous = fields.slice(0, step).map(f => {
+          const value = answers[f.key];
+          const label = f.choices?.find(([key]) => key === value)?.[1] ?? value;
+          return f.label + ": " + label;
+        });
+        card.append(node("p", previous.join(" · ") + ". Use Back to change an answer."));
+      }
       if (consent) card.append(node("p", `Address to share: ${answers.address}`));
       const editField = window.AskLitFieldEditors?.get(field.format);
       if (editField) {
         readAnswer = editField(form, value, selection, send, {node, button, selectControl});
       } else if (field.choices) {
         const choice = selectControl(field.label, field.choices, value);
+        if (field.choices.length > 15) {
+          const search = node("input");
+          search.type = "search";
+          const filter = node("label", "Filter choices");
+          filter.append(search);
+          search.addEventListener("input", () => {
+            const term = search.value.trim().toLowerCase();
+            const matches = field.choices.filter(([, text]) => text.toLowerCase().includes(term));
+            const options = selectControl(field.label, matches, choice.select.value).select;
+            const selected = options.value;
+            choice.select.replaceChildren(...options.children);
+            choice.select.value = selected;
+          });
+          form.append(filter);
+        }
         form.append(choice.label);
         readAnswer = () => choice.select.value;
       } else if (field.type === "boolean") {
@@ -537,7 +621,7 @@ window.AskLitChecks = (() => {
       for (const field of fields) {
         const value = results[field.key];
         list.append(node("dt", field.label),
-          node("dd", typeof value === "boolean" ? value ? "Yes" : "No" : String(value)));
+          node("dd", typeof value === "boolean" ? value ? "Yes" : "No" : field.choices?.find(([key]) => key === value)?.[1] ?? String(value)));
       }
       review.append(list);
       card.append(explanation);
@@ -606,6 +690,7 @@ window.AskLitChecks = (() => {
       const links = publishedResources(result.tool_links);
       if (links.children.length) message.append(links);
     }
+    if (result.tool_picker && root) mounted.get(root)?.pick?.(result.tool_picker);
     if (result.guided_check && root) mounted.get(root)?.open?.(result.guided_check);
   }
 

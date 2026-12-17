@@ -11,6 +11,7 @@ function element(tag) {
     addEventListener(event, handler) { this[event] = handler; },
     setAttribute() {},
     focus() {},
+    remove() {},
     find(predicate) {
       if (predicate(this)) return this;
       for (const child of this.children) {
@@ -125,3 +126,79 @@ test('the optional answer is visible and stays editable when switching to conver
   form.find(child => child.textContent === 'Talk through it').click();
   assert.equal(root.find(child => child.tag === 'textarea').value, 'Twelve guests');
 });
+
+test('partial tool requests open on the missing question and allow editing earlier answers', () => {
+  const window = {};
+  vm.runInNewContext(fs.readFileSync('asklit/hosted/static/rule-check.js', 'utf8'), {
+    window, document: {createElement: element},
+  });
+  const root = element('div');
+  const check = {key: 'example', title: 'Example', fields: [
+    {key: 'start', label: 'Start', question: 'Start date?', type: 'text'},
+    {key: 'days', label: 'Days', question: 'How many days?', type: 'number'},
+  ]};
+  window.AskLitChecks.mount(root, [check], '1', () => assert.fail('unexpected submission'), 'demo');
+  root.children[0].scrollIntoView = () => {};
+  const show = result => window.AskLitChecks.showTool(element('div'), result, root);
+  show({guided_check: {key: check.key, snapshot: '1', focus: 'days', suggestions: {start: '2026-01-01'}}});
+  assert.ok(root.find(child => child.textContent === 'How many days?'));
+  root.find(child => child.textContent === 'Back').click();
+  assert.equal(root.find(child => child.tag === 'input').value, '2026-01-01');
+  show({tool_picker: '1'});
+  assert.ok(root.find(child => child.textContent === 'Use question cards'));
+});
+
+test('typed replies use a neutral confirmation and the default guideline year can be changed', async () => {
+  const window = {};
+  vm.runInNewContext(fs.readFileSync('asklit/hosted/static/rule-check.js', 'utf8'), {
+    window, document: {createElement: element},
+  });
+  const root = element('div');
+  const check = {key: 'federal_poverty_guideline', title: 'Guideline', fields: [
+    {key: 'year', label: 'Guideline year', type: 'number', question: 'Which year?', default: 2031},
+    {key: 'zone', label: 'State', type: 'text', question: 'Which state?'},
+  ]};
+  const byText = text => root.find(child => child.textContent === text);
+  window.AskLitChecks.mount(root, [check], '1', async body => {
+    assert.equal(body.focus, 'zone');
+    return {facts: {zone: 'Hawaii'}};
+  }, 'demo');
+  byText('Talk through it').click();
+  assert.ok(byText('Guideline year: 2031.'));
+  assert.ok(byText('Which state?'));
+  assert.ok(!byText('Which year?'));
+  root.find(child => child.tag === 'textarea').value = 'Hawaii';
+  await root.find(child => child.tag === 'form').onsubmit({preventDefault() {}});
+  assert.ok(byText('State: Hawaii. Is that right? If yes, I’ll run the check.'));
+  byText('Change guideline year').click();
+  assert.ok(byText('Which year?'));
+});
+
+for (const dictated of [false, true]) {
+  test(`direct answers advance immediately only when typed (dictated=${dictated})`, async () => {
+    let voice;
+    const window = {
+      AskLitRuleVoice: { mount(host, options) { voice = options; return {stop() {}, destroy() {}}; } },
+    };
+    vm.runInNewContext(fs.readFileSync('asklit/hosted/static/rule-check.js', 'utf8'), {
+      window, document: {createElement: element},
+    });
+    const root = element('div');
+    const check = {key: 'example', title: 'Example', fields: [
+      {key: 'zone', label: 'State', type: 'text', question: 'Which state?'},
+      {key: 'size', label: 'Household size', type: 'number', question: 'How many people?'},
+    ]};
+    const byText = text => root.find(child => child.textContent === text);
+    window.AskLitChecks.mount(root, [check], '1', async body => {
+      assert.equal(body.action, 'suggest');
+      assert.equal(body.focus, 'zone');
+      return {facts: {zone: 'MA'}, direct: true};
+    }, 'demo', {});
+    byText('Talk through it').click();
+    if (dictated) voice.setText('MA');
+    else root.find(child => child.tag === 'textarea').value = 'MA';
+    await root.find(child => child.tag === 'form').onsubmit({preventDefault() {}});
+    assert.equal(!!byText('How many people?'), !dictated);
+    assert.equal(!!byText('State: MA. Is that right?'), dictated);
+  });
+}

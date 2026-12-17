@@ -16,7 +16,7 @@ from .local_accounts import username
 from .security import audit, digest, token
 from .usage import platform_operator, usage_report
 from .tool_registry import REGISTRY, granted_tools, may_share_rules
-from .resource_directory import CSV_BYTES, export_csv, parse_csv
+from .resource_directory import CSV_BYTES, categories, export_csv, parse_csv
 
 
 class NewOrganization(BaseModel):
@@ -193,7 +193,7 @@ def admin_organizations_router(settings, store):
             org = active_tool_org(db, org_id, lock=True)
             org.resource_directory = rows
             audit(db, actor.id, org.id, "resource_directory.replace", str(len(rows)))
-        return {"count": len(rows)}
+        return {"count": len(rows), "categories": categories(rows)}
 
     @router.get("/organizations/{org_id}/tool-grants")
     def get_tool_grants(org_id: str, request: Request):

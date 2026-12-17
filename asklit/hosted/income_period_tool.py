@@ -14,7 +14,7 @@ FREQUENCIES = {
 
 
 def card():
-    return {"key": KEY, "title": TITLE, "fields": [
+    return {"key": KEY, "title": TITLE, "aliases": ["monthly income", "income converter"], "fields": [
         {"key": "amount", "label": "Amount per payment (USD)", "type": "number",
          "question": "How much is one regular payment before taxes? Enter dollars and cents."},
         {"key": "frequency", "label": "Payment frequency", "type": "text",

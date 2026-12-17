@@ -1,11 +1,11 @@
 """Small allowlist of operator-defined checks; never execute author code."""
 
 from .deadline_example import KEY as DEADLINE, deadline_check_card, run_deadline_check
-from .poverty_guidelines import KEY as POVERTY, poverty_check_card, run_poverty_check
+from .poverty_guidelines import KEY as POVERTY, geographic_area, poverty_check_card, run_poverty_check
 from .snap_intake import KEY as SNAP, run_snap_check, snap_check_card, canonical_income, asset_answer
 from .paystub_evidence import enabled as paystub_enabled
 
-FIELD_PARSERS = {"income_sources": canonical_income, "amount_or_unknown": asset_answer}
+FIELD_PARSERS = {"us_state": geographic_area, "income_sources": canonical_income, "amount_or_unknown": asset_answer}
 
 BUILT_IN_CHECKS = {
     SNAP: (

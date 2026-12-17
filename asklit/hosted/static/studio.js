@@ -336,8 +336,13 @@ function renderDirectory(item, checkbox, directory) {
   download.href = "/api/operator/organizations/" + encodeURIComponent(orgId) + "/resource-directory.csv";
   item.querySelector(".directory-template-link").href =
     "data:text/csv;charset=utf-8," + encodeURIComponent(directory.headers.join(",") + "\n");
-  function update(count) {
+  function update(count, categories = directory.categories) {
     directory.count = count;
+    directory.categories = categories;
+    const labels = categories.slice(0, 10).map(([, label]) => label);
+    const extra = categories.length - labels.length;
+    item.querySelector(".directory-categories").textContent = count
+      ? "Current categories include " + labels.join(", ") + (extra ? " and " + extra + " more." : ".") : "";
     checkbox.disabled = !count;
     download.hidden = !count;
     item.querySelector(".directory-count").textContent = directory.organization + " · " +
@@ -348,6 +353,25 @@ function renderDirectory(item, checkbox, directory) {
   item.querySelector(".directory-contact").hidden = true;
   const controls = item.querySelector(".directory-operator");
   controls.hidden = false;
+  const converter = controls.querySelector(".open311-import");
+  converter.querySelector("button").onclick = async () => {
+    const status = converter.querySelector('[role="status"]');
+    const file = converter.querySelector('input[type="file"]').files[0];
+    try {
+      if (!file || file.size > 2 * 1024 * 1024) throw new Error("Choose a JSON file up to 2 MB.");
+      const csv = window.AskLitOpen311(await file.text(), converter.querySelector(".open311-town").value,
+        converter.querySelector(".open311-url").value, directory.headers);
+      if (!item.isConnected) return;
+      const link = el("a");
+      link.href = URL.createObjectURL(new Blob([csv], {type: "text/csv;charset=utf-8"}));
+      link.download = "open311-resources.csv";
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+      status.textContent = "Review the CSV before uploading. The live directory is unchanged.";
+    } catch (error) {
+      status.textContent = error.message;
+    }
+  };
   controls.querySelector("button").onclick = () =>
     uploadDirectory(orgId, directory.organization, controls.querySelector("input"),
       controls.querySelector("button"), controls.querySelector('[role="status"]'),
@@ -1220,14 +1244,14 @@ $("upload").onsubmit = (e) => {
     await refreshResources();
   });
 };
-function mountPreviewRuleChecks() {
+function mountPreviewRuleChecks(force = false) {
   const {id, version, config} = bot;
   AskLitChecks.mount($("preview-rule-check"), bot.rule_checks || [], String(version),
     (body) => api(body instanceof FormData ? `/bots/${id}/snap-evidence/${version}` : `/bots/${id}/rule-check`, "POST", body), id + ":" + version,
     config.voice_enabled !== false && config.voice_mode !== "stt-llm-tts" &&
       config.voice_listen !== "service" && config.voice_speak !== "service"
       ? {lang: () => $("preview-voice-lang").value, beforeStart: () => previewVoice.stop()}
-      : null);
+      : null, force);
 }
 function renderPreviewIntro() {
   $("transcript").querySelectorAll(".message > details").forEach((reference) => {
@@ -2591,7 +2615,14 @@ async function uploadDirectory(id, name, input, button, status, isCurrent, onSav
       typeof body.detail === "string" ? body.detail : "Could not save the directory.";
     if (response.ok) {
       input.value = "";
-      onSave?.(body.count);
+      onSave?.(body.count, body.categories);
+      if (bot?.org_id === id && bot.resource_directory) {
+        const card = bot.rule_checks.find(check => check.key === bot.resource_directory.tool.key);
+        if (card) {
+          card.fields.find(field => field.key === "intent").choices = body.categories;
+          mountPreviewRuleChecks(true);
+        }
+      }
     }
   } catch {
     if (isCurrent()) status.textContent = "Could not save the directory.";

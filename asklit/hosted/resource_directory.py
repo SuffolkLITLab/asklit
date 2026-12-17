@@ -8,10 +8,10 @@ import unicodedata
 from urllib.parse import urlsplit
 
 KEY = "resource_directory_v1"
-TITLE = "Find local legal resources"
-DESCRIPTION = "Look up public legal aid or court-help resources by city or town."
+TITLE = "Find local resources"
+DESCRIPTION = "Find local services by city or town and type of help, including community resources and municipal 311 services."
 HEADERS = ("town", "intent", "title", "url", "phone", "description", "updated")
-INTENTS = {"court_help": "Court help", "legal_aid": "Legal aid"}
+CODE_HEADERS = (*HEADERS, "service_code")
 CSV_BYTES = 2 * 1024 * 1024
 MAX_ROWS = 5000
 MAX_MATCHES = 8
@@ -19,6 +19,20 @@ MAX_MATCHES = 8
 
 def normalize(text):
     return " ".join(unicodedata.normalize("NFKC", text).split()).casefold()
+
+
+def category_key(value):
+    # Keep existing intent IDs usable alongside ordinary spreadsheet labels.
+    return normalize(value.replace("_", " ")).replace(" ", "_")
+
+
+def categories(rows):
+    choices = {}
+    for row in rows:
+        value = row["intent"]
+        label = " ".join(value.replace("_", " ").split())
+        choices.setdefault(category_key(value), label[:1].upper() + label[1:])
+    return sorted(choices.items(), key=lambda item: item[1].casefold())
 
 
 def public_url(value):
@@ -35,7 +49,8 @@ def public_url(value):
 
 def export_csv(rows):
     output = io.StringIO(newline="")
-    writer = csv.DictWriter(output, fieldnames=HEADERS, lineterminator="\n")
+    headers = CODE_HEADERS if any("service_code" in row for row in rows) else HEADERS
+    writer = csv.DictWriter(output, fieldnames=headers, lineterminator="\n")
     writer.writeheader()
     writer.writerows(rows)
     return output.getvalue()
@@ -47,7 +62,8 @@ def parse_csv(raw):
         raise ValueError("Choose a nonempty CSV file up to 2 MB.")
     try:
         records = csv.reader(io.StringIO(raw.decode("utf-8-sig"), newline=""), strict=True)
-        if tuple(next(records, ())) != HEADERS:
+        headers = tuple(next(records, ()))
+        if headers not in (HEADERS, CODE_HEADERS):
             raise ValueError("Use headers: " + ",".join(HEADERS) + ".")
         rows, buckets, seen = [], {}, set()
         for line, fields in enumerate(records, 2):
@@ -55,18 +71,18 @@ def parse_csv(raw):
                 continue
             if len(rows) >= MAX_ROWS:
                 raise ValueError("Use no more than 5,000 resource rows.")
-            if len(fields) != len(HEADERS) or any(
+            if len(fields) != len(headers) or any(
                 not all(c.isprintable() for c in value) for value in fields
             ):
-                raise ValueError(f"Row {line}: expected seven single-line fields.")
+                raise ValueError(f"Row {line}: expected {len(headers)} single-line fields.")
             cells = [unicodedata.normalize("NFKC", value).strip() for value in fields]
-            row = dict(zip(HEADERS, cells))
-            if any(len(value) > bound for value, bound in zip(cells, (80, 16, 120, 1000, 40, 250, 10))):
+            row = dict(zip(headers, cells))
+            if any(len(value) > bound for value, bound in zip(cells, (80, 120, 120, 1000, 40, 250, 10, 100))):
                 raise ValueError(f"Row {line}: a field is too long.")
             if any(value.startswith(("=", "+", "-", "@")) for key, value in row.items() if key != "phone"):
                 raise ValueError(f"Row {line}: enter each value as plain text.")
-            if not row["town"] or row["intent"] not in INTENTS or not row["title"] or not public_url(row["url"]):
-                raise ValueError(f"Row {line}: city/town, court_help or legal_aid, a title, and a public HTTPS link are required.")
+            if not row["town"] or not any(c.isalnum() for c in row["intent"]) or not row["title"] or not public_url(row["url"]):
+                raise ValueError(f"Row {line}: a city or town, a service category, a title, and a public HTTPS link are required.")
             if row["phone"] and not re.fullmatch(r"\+?[0-9(). -]{6,39}(?:[xX][0-9]{1,5})?", row["phone"]):
                 raise ValueError(f"Row {line}: enter a public phone number or leave it blank.")
             if row["updated"]:
@@ -75,7 +91,7 @@ def parse_csv(raw):
                         raise ValueError
                 except ValueError:
                     raise ValueError(f"Row {line}: use YYYY-MM-DD for the update date.") from None
-            bucket = (normalize(row["town"]), row["intent"])
+            bucket = (normalize(row["town"]), category_key(row["intent"]))
             marker = (*bucket, normalize(row["title"]), row["url"])
             if marker in seen:
                 raise ValueError(f"Row {line}: this resource is already listed for the city and purpose.")
@@ -91,22 +107,27 @@ def parse_csv(raw):
     return rows
 
 
-def card():
-    return {"key": KEY, "title": TITLE, "manual_only": True, "fields": [
+def card(directory=()):
+    return {"key": KEY, "title": TITLE, "manual_only": True, "aliases": ["local resources", "311 services"], "fields": [
         {"key": "town", "label": "City or town", "type": "text",
          "question": "What city or town are you looking in? Enter the full name."},
         {"key": "intent", "label": "Kind of help", "type": "text",
-         "choices": list(INTENTS.items()), "question": "Are you looking for court help or legal aid?"},
+         "choices": categories(directory), "question": "What kind of help are you looking for?"},
     ]}
 
 
 def run(facts, directory):
-    if set(facts) != {"town", "intent"} or not isinstance(facts["town"], str) or not 0 < len(facts["town"]) <= 80 or not isinstance(facts["intent"], str) or facts["intent"] not in INTENTS:
-        raise ValueError("Enter a city or town and choose court help or legal aid.")
+    if (set(facts) != {"town", "intent"} or not isinstance(facts["town"], str)
+            or not 0 < len(facts["town"].strip()) <= 80 or not isinstance(facts["intent"], str)):
+        raise ValueError("Enter a city or town and select a service category.")
     town = normalize(facts["town"])
+    category = category_key(facts["intent"])
+    matching = [row for row in directory if category_key(row["intent"]) == category]
+    if not matching:
+        raise ValueError("Select a category in the current directory. Refresh the page to see updated choices.")
     resources = [
         {key: row[key] for key in ("title", "url", "phone", "description", "updated") if row[key]}
-        for row in directory if normalize(row["town"]) == town and row["intent"] == facts["intent"]
+        for row in matching if normalize(row["town"]) == town
     ]
     return {
         "status": "matched" if resources else "no_match",

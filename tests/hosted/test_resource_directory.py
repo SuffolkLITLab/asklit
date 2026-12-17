@@ -40,10 +40,41 @@ def test_dashboard_upload_requires_platform_operator_and_does_not_write_partiall
     assert c.put(s, headers=headers, content=SAMPLE).status_code == 403
     operator(hosted)
     assert c.put(s, headers={**headers, "X-CSRF-Token": "bad"}, content=SAMPLE).status_code == 403
-    assert c.put(s, headers=headers, content=SAMPLE).json() == {"count": 2}
+    assert c.put(s, headers=headers, content=SAMPLE).json() == {
+        "count": 2, "categories": [["court_help", "Court help"], ["legal_aid", "Legal aid"]],
+    }
     assert c.put(s, headers=headers, content=SAMPLE.replace(b"town,", b"bad,")).status_code == 422
     assert c.get(s).json() == {"count": 2}
     from asklit.hosted.contributors import DEFAULT_ID
     assert c.put(f"/api/operator/organizations/{DEFAULT_ID}/resource-directory", headers=headers, content=SAMPLE).status_code == 404
     with store.transaction() as db:
         assert db.get(Organization, "other").resource_directory is None
+
+
+def test_local_categories_and_open311_csv_round_trip():
+    from asklit.hosted.resource_directory import card, export_csv
+
+    sheet = b"""town,intent,title,url,phone,description,updated,service_code
+Cambridge,Pothole repair,Report pothole,https://example.org/road,,,,001
+Boston,Food assistance,Food pantry,https://example.org/food,,,,001
+Cambridge,food_assistance,Community meals,https://example.org/meals,,,,
+"""
+    rows = parse_csv(sheet)
+    assert parse_csv(export_csv(rows).encode()) == rows
+    assert card(rows)["fields"][1]["choices"] == [
+        ("food_assistance", "Food assistance"), ("pothole_repair", "Pothole repair")]
+    assert run({"town": "Cambridge", "intent": "Food assistance"}, rows)["resources"] == [
+        {"title": "Community meals", "url": "https://example.org/meals"}]
+    assert run({"town": "Boston", "intent": "pothole_repair"}, rows)["status"] == "no_match"
+    with pytest.raises(ValueError, match="category"):
+        run({"town": "Boston", "intent": "legal_aid"}, rows)
+    for invalid in [b"", b"=formula", b"---"]:
+        with pytest.raises(ValueError):
+            parse_csv(sheet.replace(b"Pothole repair", invalid))
+
+
+def test_category_variants_share_duplicate_and_listing_limits():
+    sheet = b"town,intent,title,url,phone,description,updated\n"
+    first = b"Cambridge,FOOD assistance,Meals,https://example.org/meals,,,\n"
+    with pytest.raises(ValueError, match="already listed"):
+        parse_csv(sheet + first + first.replace(b"FOOD assistance", b"food_assistance"))

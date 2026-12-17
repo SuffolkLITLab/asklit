@@ -26,7 +26,7 @@ class _NoRedirect(HTTPRedirectHandler):
 
 def card():
     return {
-        "key": KEY, "title": TITLE, "manual_only": True,
+        "key": KEY, "title": TITLE, "manual_only": True, "aliases": ["ZIP code", "ZIP lookup"],
         "external_provider": "U.S. Census Bureau",
         "fields": [
             {"key": "address", "label": "Street address, city, and state", "type": "text",

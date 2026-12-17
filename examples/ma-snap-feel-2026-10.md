@@ -10,7 +10,7 @@ In an empty AskLIT running the rules branch, open **Settings → Import workspac
 and select [the example workspace](ma-snap-feel-2026-10.yaml). In **Rules**,
 open **Calculated facts (FEEL)** to see the actual expressions. Use
 **Test this rule** first. To try as a participant, open the published test
-AskLIT in a fresh browser session and select **Check a rule → Use question cards**.
+AskLIT in a fresh browser session and select **Tools and rules → Use question cards**.
 Publish only on a local or designated test deployment.
 
 Use these fictional answers in both views:

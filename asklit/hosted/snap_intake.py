@@ -63,6 +63,14 @@ def canonical_income(text):
     return "; ".join(f"{kind} {amount:f} {frequency}" for kind, amount, frequency in sources) or "none"
 
 
+def asset_answer(raw):
+    if raw.casefold() in {"not sure", "unknown", "i don't know"}:
+        return "not sure"
+    if raw.casefold() in {"none", "zero"}:
+        return "0"
+    return raw if re.fullmatch(r"[$]?[0-9][0-9,.]*", raw) else None
+
+
 def snap_check_card():
     scope = {"ma": True, "countable_known": True}
     clear_ipv = {**scope, "ipv": ["yes", "no"]}
@@ -92,7 +100,8 @@ def snap_check_card():
               choices=[["2026-10", "October 2026"], ["2026-11", "November 2026"], ["2026-12", "December 2026"]]),
         field("income_sources", "Countable income sources",
               "What income does your household get before taxes? Add each countable source and how often it’s paid.",
-              "text", format="income_sources"),
+              "text", format="income_sources", max_length=800,
+              hint="For example, earned 600 weekly; unearned 200 monthly. Say “none” if you have no countable income."),
         field("monthly_child_support_paid", "Monthly child support paid",
               "How much legally required child support do you pay each month to someone outside your SNAP household? Enter 0 if none.", "number"),
         field("monthly_dependent_care", "Monthly dependent care",
@@ -107,6 +116,7 @@ def snap_check_card():
               "number"),
         field("utilities", "Utility allowance",
               "Which best describes your household’s separate utilities? Choose the highest that applies.", "text",
+              aliases={"heat": "heating", "heat or ac": "heating", "other": "nonheating", "phone only": "phone"},
               choices=[["heating", "Heating, cooling, or qualifying fuel assistance"], ["nonheating", "Other qualifying utilities"],
                        ["phone", "Phone only"], ["none", "None"], ["not sure", "Not sure"]]),
         field("countable_assets", "Countable assets (optional)",
@@ -199,6 +209,7 @@ def run_snap_check(facts):
     result = _snap_result(snap_estimate(inputs), sources)
     if result["reason"] == "assets_needed" and "countable_assets" not in facts:
         result["requires_field"] = "countable_assets"
+        result["follow_up"] = "This estimate also needs to check countable assets."
     return result
 
 

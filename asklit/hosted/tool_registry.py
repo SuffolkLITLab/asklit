@@ -5,7 +5,7 @@ from datetime import timedelta
 from types import MappingProxyType
 from typing import Callable
 
-from . import address_zip_tool, income_period_tool, place_zip_tool, resource_directory
+from . import address_zip_tool, income_period_tool, resource_directory
 from .contributors import DEFAULT_ID
 from .deadline_example import _date
 
@@ -63,11 +63,14 @@ REGISTRY = MappingProxyType({
                                  income_period_tool.DESCRIPTION, income_period_tool.card, income_period_tool.run),
     address_zip_tool.KEY: Tool(address_zip_tool.KEY, address_zip_tool.TITLE, address_zip_tool.DESCRIPTION,
                                address_zip_tool.card, address_zip_tool.run),
-    place_zip_tool.KEY: Tool(place_zip_tool.KEY, place_zip_tool.TITLE, place_zip_tool.DESCRIPTION,
-                             place_zip_tool.card, place_zip_tool.run),
     resource_directory.KEY: Tool(resource_directory.KEY, resource_directory.TITLE, resource_directory.DESCRIPTION,
                                   resource_directory.card, resource_directory.run, requires_directory=True),
 })
+
+
+# Ignore old deployment settings without granting a replacement tool. The
+# address lookup sends data externally and must always be selected explicitly.
+RETIRED_TOOLS = frozenset({"place_zip_v1"})
 
 
 def read_grants(value, name, allowed=None):
@@ -82,13 +85,14 @@ def read_grants(value, name, allowed=None):
         if not isinstance(data, dict) or any(
             not org or org.strip() != org or not isinstance(keys, list)
             or any(not isinstance(key, str) or not key or key.strip() != key
-                   or (allowed is not None and key not in allowed) for key in keys)
+                   or (allowed is not None and key not in allowed and key not in RETIRED_TOOLS) for key in keys)
             or len(keys) != len(set(keys)) for org, keys in data.items()
         ):
             raise ValueError
     except (ValueError, TypeError, RecursionError):
         raise ValueError(f"{name} must map organization IDs to lists of valid IDs.") from None
-    return {org: frozenset(keys) for org, keys in data.items()}
+    retired = RETIRED_TOOLS if allowed is not None else frozenset()
+    return {org: frozenset(keys) - retired for org, keys in data.items()}
 
 
 def granted_tools(settings, org_id, org=None):

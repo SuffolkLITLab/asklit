@@ -58,8 +58,8 @@ function renderRules(message = "") {
     const description = field(dialog, row ? "What should change?" : "When should this row match?", "",
       clearProposal, {multiline: true});
     description.maxLength = 2000;
-    description.placeholder = row ? "Example: Raise the income limit to 1,800."
-      : "Example: Monthly income is at most 1,500.";
+    description.placeholder = row ? "Example: Increase the room capacity to 40."
+      : "Example: The group needs at most 30 seats.";
     const answer = field(dialog, "Fixed answer", row?.answer ?? "", () => {
       apply.disabled = !proposal || !answer.value.trim();
     }, {multiline: true});
@@ -400,14 +400,16 @@ function renderRules(message = "") {
       refresh(() => rules.push({key: "rule_" + n, title: "", description: "", fields: [], rows: [], fallback: ""}), "rule-" + rules.length);
     });
     addRule.id = "add-rule";
-    root.append(addRule);
+    addRule.disabled = rules.length >= 8;
+    root.prepend(addRule);
+    if (!rules.length) root.append(el("p", "For example, ask for a group size and show a different answer when it exceeds the room capacity.", "muted"));
   }
 
   async function loadLibrary() {
     const response = await api(path + "/library");
     if (generation !== ruleRenderGeneration || bot?.id !== id || $("tab-rules").hidden) return;
     canPublish = response.can_publish;
-    library.replaceChildren(el("h3", "Organization rule library"));
+    library.replaceChildren();
     if (!response.rules.length) library.append(el("p", "No shared rules yet."));
     if (!canPublish) library.append(el("p", "Only administrators and approved authors can publish to an organization library."));
     for (const rule of response.rules) {
@@ -417,6 +419,7 @@ function renderRules(message = "") {
       rule.fields.forEach((f) => facts.append(el("li", f.label || f.key)));
       if (facts.children.length) item.append(facts);
       item.append(action("Add a copy to this AskLIT", () => {
+        if (rules.length >= 8) throw new Error("Use up to eight rules per AskLit.");
         if (rules.some((r) => r.key === rule.key)) throw new Error("This AskLIT already has a rule with that ID.");
         refresh(() => rules.push(structuredClone(rule)), "rule-" + rules.length);
         status.textContent = "Copy added. Save to keep it.";

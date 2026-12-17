@@ -7,7 +7,7 @@ from urllib.error import URLError
 from urllib.parse import quote, urlencode
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
-from .place_zip_tool import USPS_LOOKUP
+USPS_LOOKUP = "https://tools.usps.com/zip-code-lookup.htm"
 
 KEY = "address_zip_v1"
 TITLE = "Look up a ZIP code by address"

@@ -1,7 +1,7 @@
 # Massachusetts SNAP benefit estimate test (October 2026 edition)
 
-Enable **Massachusetts SNAP benefit estimate (test)** next to the Studio
-prompt under **Built-in checks**, then save and choose it in Preview. Use only
+Enable **Massachusetts SNAP benefit estimate (test)** in Studio
+under **Tools → Benefits**, then save and choose it in Preview. Use only
 fictional cases for development. This estimates one ongoing month under
 the October–December 2026 reference figures; Massachusetts DTA determines
 eligibility. It does not calculate an initial partial month's benefit.

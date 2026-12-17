@@ -567,6 +567,7 @@ def test_studio_editor_tab_order_and_section_layout(hosted):
             if tag == "nav" and "tabs" in attr.get("class", "").split():
                 self.in_tab_nav = True
             elif self.in_tab_nav and tag == "button" and "data-tab" in attr:
+                assert "hidden" not in attr
                 self.current_tab_button = []
             if elem_id:
                 for parent_tag, parent_attr in self.stack:
@@ -602,6 +603,7 @@ def test_studio_editor_tab_order_and_section_layout(hosted):
     assert parser.nav_tabs == [
         "Knowledge bases",
         "Instructions (prompts)",
+        "Tools",
         "Rules",
         "Appearance",
         "Preview",
@@ -612,7 +614,10 @@ def test_studio_editor_tab_order_and_section_layout(hosted):
     prompt_ids = parser.tab_ids["tab-prompt"]
     for required in ("prompt", "prompt-examples", "starters", "uploads-enabled", "upload-prompt"):
         assert required in prompt_ids
-    assert {"open-rules", "builtin-poverty", "builtin-deadline", "builtin-snap", "insert-today-token"} <= set(prompt_ids)
+    assert {"open-tools", "open-rules", "insert-today-token"} <= set(prompt_ids)
+    tools = {"builtin-poverty", "builtin-deadline", "builtin-snap", "snap-paystub", "approved-tool-choices"}
+    assert tools <= set(parser.tab_ids["tab-tools"])
+    assert tools.isdisjoint(prompt_ids + parser.tab_ids["tab-rules"])
     assert "preview-rule-check" in parser.tab_ids["tab-chat"]
     assert "prompt-examples-dialog" in parser.all_ids
     assert "student-instructions" not in prompt_ids

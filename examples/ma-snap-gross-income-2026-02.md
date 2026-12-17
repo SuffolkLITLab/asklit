@@ -5,7 +5,7 @@ This importable `DecisionRule` JSON is a **test fixture**, not a replacement for
 The [Massachusetts DTA categorical gross monthly income table](https://www.mass.gov/doc/gross-monthly-categorical-eligibility-income-standards-as-referenced-at-106-cmr-364976/download) is effective February 1, 2026. The sample covers household sizes 1–8 and uses an inclusive upper bound. Above that bound, the result describes the guideline, not whether the person qualifies. It gives an out-of-scope result for households with a member age 60+ or receiving disability benefits; [different rules may apply](https://www.mass.gov/info-details/how-to-calculate-snap-benefits). The thresholds are static and must be checked before reuse. MLRI's benefit estimator is a different calculation, currently effective October 1, 2026.
 
 The draft also offers the **Massachusetts SNAP benefit estimate (test)**
-under Instructions → Built-in checks. Unlike this minimal decision table,
+under **Tools → Benefits**. Unlike this minimal decision table,
 it collects typed, countable income streams and deductions, calculates
 monthly facts, and checks them against the October 2026 edition. See
 [the estimator notes](ma-snap-estimate-2026-10.md).

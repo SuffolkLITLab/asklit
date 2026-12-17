@@ -4,13 +4,13 @@ asklit_workspace:
   app_config:
     app:
       title: Massachusetts SNAP estimate in FEEL (test)
-      welcome_message: Use Check a rule to try a fictional October 2026 case.
+      welcome_message: Use Tools and rules to try a fictional October 2026 case.
     prompt_profiles:
       - key: snap-demo
         label: SNAP test
         knowledgebase: default
         files_enabled: false
-        prompt: This is a fictional test. Direct users to Check a rule. Do not provide a benefit amount or make an eligibility determination in chat.
+        prompt: This is a fictional test. Direct users to Tools and rules. Do not provide a benefit amount or make an eligibility determination in chat.
     hosted_presentation:
       student_instructions: For fictional cases only. This example estimates one ongoing month for a Massachusetts household of two with the non-heating utility allowance. Massachusetts DTA determines actual eligibility and benefits.
     hosted_decision_rules:

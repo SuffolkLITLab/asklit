@@ -1,7 +1,7 @@
 # Suggest gross pay from a pay stub (SNAP test)
 
-In Studio, select the Massachusetts SNAP built-in check and separately enable
-**Offer one-time pay stub suggestions in the SNAP check**. The participant
+In **Tools → Benefits**, select the Massachusetts SNAP estimator and enable
+**Suggest income from a pay stub**. The participant
 chooses question cards and can expand the option on the income question.
 A text-based PDF (1 MB, two pages) can supply a labeled current gross pay
 amount, and a frequency when explicitly labeled. The exact matching line

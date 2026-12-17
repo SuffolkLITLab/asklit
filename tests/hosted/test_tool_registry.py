@@ -72,6 +72,7 @@ def test_cross_org_and_default_are_not_grantable_by_authors(hosted):
     as_user("alice")
     default = create(c, DEFAULT_ID)
     assert default["available_tools"] == []
+    assert not default["supports_tool_grants"]
     assert attach(c, default, [KEY]).status_code == 403
     settings.org_feel_publishers = {DEFAULT_ID: {"alice"}}
     assert c.get(library(default)).json() == {"can_publish": False, "rules": []}
@@ -115,3 +116,22 @@ def test_bad_tool_grant_configuration_fails_closed(bad):
 def test_calendar_rejects_invalid_inputs(facts):
     with pytest.raises(ValueError):
         REGISTRY[KEY].run(facts)
+
+
+def test_retired_place_lookup_cannot_enable_address_sharing(hosted):
+    from asklit.hosted.models import Bot
+
+    settings, store, _, client, as_user, _ = hosted
+    old = "place_zip_v1"
+    assert old not in REGISTRY
+    settings.org_tool_grants = read_grants('{"school":["place_zip_v1","calendar_days_v1"]}', "tools", REGISTRY)
+    assert settings.org_tool_grants["school"] == {KEY}
+    as_user("alice")
+    bot = create(client)
+    path = f"/api/bots/{bot['id']}"
+    with store.transaction() as db:
+        saved = db.get(Bot, bot["id"])
+        saved.draft = {**saved.draft, "registered_tools": [old, KEY]}
+    assert [item["key"] for item in client.get(path).json()["rule_checks"]] == [KEY]
+    client.post(path + "/publish", json={"version": bot["version"]}).raise_for_status()
+    assert attach(client, bot, [old, KEY]).json()["config"]["registered_tools"] == [KEY]

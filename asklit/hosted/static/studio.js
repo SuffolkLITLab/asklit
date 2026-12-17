@@ -311,13 +311,17 @@ $("multiple-prompts").addEventListener("change", () => {
 $("uploads-enabled").addEventListener("change", () => {
   $("upload-prompt-group").hidden = !$("uploads-enabled").checked;
 });
-$("builtin-poverty").addEventListener("change", markDirty);
-$("builtin-deadline").addEventListener("change", markDirty);
-$("builtin-snap").addEventListener("change", () => {
+function updateToolSummary() {
+  const count = $("tab-tools").querySelectorAll('.tool-option > label > input:checked').length;
+  $("tools-count").textContent = count === 1 ? "1 tool selected" : count + " tools selected";
+  $("open-tools").textContent = "Tools (" + count + ")";
+  $("open-rules").textContent = "Rules (" + (bot.config.rules?.length || 0) + ")";
+}
+$("tab-tools").addEventListener("change", () => {
   $("snap-paystub-option").hidden = !$("builtin-snap").checked;
+  updateToolSummary();
   markDirty();
 });
-$("snap-paystub").addEventListener("change", markDirty);
 $("insert-today-token").onclick = () => {
   const prompt = $("prompt");
   prompt.setRangeText("{{today}}", prompt.selectionStart, prompt.selectionEnd, "end");
@@ -330,7 +334,10 @@ function renderApprovedTools() {
   const revoked = [...selected].some((key) => !available.some((tool) => tool.key === key));
   const list = $("approved-tool-choices");
   list.replaceChildren();
-  $("approved-tools").hidden = !available.length && !revoked;
+  $("approved-tools").hidden = !bot.supports_tool_grants;
+  $("tool-availability").textContent = available.length
+    ? "Your organization has approved these tools."
+    : "Ask your platform administrator to enable calculators or lookups for your organization.";
   $("approved-tools-revoked").hidden = !revoked;
   available.forEach((tool, i) => {
     const input = el("input");
@@ -340,11 +347,13 @@ function renderApprovedTools() {
     const description = el("p", tool.description, "muted");
     description.id = "approved-tool-description-" + i;
     input.setAttribute("aria-describedby", description.id);
-    input.addEventListener("change", markDirty);
     const choice = el("label", undefined, "choice");
     choice.append(input, el("span", tool.title));
-    list.append(choice, description);
+    const item = el("div", undefined, "tool-option");
+    item.append(choice, description);
+    list.append(item);
   });
+  updateToolSummary();
 }
 function readConfig() {
   readProfile();
@@ -365,8 +374,8 @@ function readConfig() {
     snap_paystub_suggestions: $("builtin-snap").checked && $("snap-paystub").checked,
     built_in_checks: [
       $("builtin-poverty").checked && "federal_poverty_guideline",
-      $("builtin-deadline").checked && "fictional_two_year_deadline",
       $("builtin-snap").checked && "massachusetts_snap_estimate",
+      $("builtin-deadline").checked && "fictional_two_year_deadline",
     ].filter(Boolean),
     registered_tools: [...$("approved-tool-choices").querySelectorAll("input:checked")]
       .map((input) => input.value),
@@ -423,6 +432,7 @@ async function save() {
     instructor_shared: $("instructor-shared").checked,
     instructor_password: $("instructor-password").value || null,
   });
+  $("snap-paystub").checked = bot.config.snap_paystub_suggestions;
   renderApprovedTools();
   $("instructor-password").value = "";
   dirty = false;
@@ -693,13 +703,12 @@ async function openBot(id) {
     return;
   clearInterval(polling);
   bot = await api(`/bots/${id}`);
-  setRulesTab(Boolean(bot.config.rules?.length));
+  $("shared-rules").open = false;
   $("builtin-poverty").checked = bot.config.built_in_checks?.includes("federal_poverty_guideline") ?? false;
   $("builtin-deadline").checked = bot.config.built_in_checks?.includes("fictional_two_year_deadline") ?? false;
   $("builtin-snap").checked = bot.config.built_in_checks?.includes("massachusetts_snap_estimate") ?? false;
   $("snap-paystub").checked = bot.config.snap_paystub_suggestions ?? false;
   $("snap-paystub-option").hidden = !$("builtin-snap").checked;
-  $("approved-tools").open = !!bot.config.registered_tools?.length;
   renderApprovedTools();
   mountPreviewRuleChecks();
   updateGalleryNav(bot.org_id);
@@ -766,18 +775,12 @@ async function openBot(id) {
     4000,
   );
 }
-function setRulesTab(visible) {
-  const tab = document.querySelector('[data-tab="rules"]');
-  tab.hidden = !visible;
-  $("open-rules").textContent = visible ? "Open Rules" : "Add decision rules";
-  return tab;
+for (const name of ["tools", "rules"]) {
+  $("open-" + name).onclick = () => {
+    selectTab(name);
+    document.querySelector('[data-tab="' + name + '"]').focus();
+  };
 }
-
-$("open-rules").onclick = () => {
-  const rulesTab = setRulesTab(true);
-  selectTab("rules");
-  rulesTab.focus();
-};
 
 function selectTab(tab) {
   if (tab !== "chat") { previewVoice.stop(); AskLitChecks.stop($("preview-rule-check")); }
@@ -799,6 +802,7 @@ function selectTab(tab) {
       e.setAttribute("aria-current", String(e.dataset.tab === tab)),
     );
   if (tab === "rules") renderRules();
+  if (tab === "prompt") updateToolSummary();
 }
 document
   .querySelectorAll("[data-tab]")

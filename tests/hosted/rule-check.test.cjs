@@ -52,3 +52,19 @@ for (const matched of [true, false]) {
     assert.ok(byText('Use question cards'));
   });
 }
+
+test('the participant picker separates tools from authored rules', () => {
+  const window = {};
+  vm.runInNewContext(fs.readFileSync('asklit/hosted/static/rule-check.js', 'utf8'), {
+    window, document: { createElement: element },
+  });
+  const root = element('div');
+  window.AskLitChecks.mount(root, [
+    {key: 'workshop', title: 'Will my group fit?', fields: []},
+    {key: 'calendar', title: 'Add calendar days', fields: [], tool: true},
+  ], '1', () => {}, 'demo');
+  const picker = root.find(child => child.tag === 'select');
+  assert.deepEqual(picker.children.map(group => [group.label, group.children[0].value]),
+    [['Tools', 'calendar'], ['Rules', 'workshop']]);
+  assert.equal(picker.value, 'calendar');
+});

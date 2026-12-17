@@ -45,7 +45,7 @@ from .rules import (
 )
 from .screening import screen
 from .paystub_evidence import suggest_paystub
-from .tool_registry import available_tools, may_share_rules, selected_tools
+from .tool_registry import RETIRED_TOOLS, available_tools, may_share_rules, selected_tools
 from .schemas import (
     GenerateScenarios,
     ScenarioCSV,
@@ -84,6 +84,7 @@ def bot_view(db, bot, settings):
         "published_id": bot.published_id,
         "config": bot.draft,
         "rule_checks": rule_cards(bot.draft, selected_tools(bot.draft, settings, bot.org_id, org).values()),
+        "supports_tool_grants": bot.org_id != DEFAULT_ID and not org.archived,
         "available_tools": [tool.summary() for tool in available_tools(settings, bot.org_id, org).values()],
         "instructor_notes": bot.instructor_notes,
         "instructor_shared": bool(bot.instructor_password_hash),
@@ -91,7 +92,7 @@ def bot_view(db, bot, settings):
 
 
 def require_tool_grants(db, config, settings, org_id):
-    if set(config.get("registered_tools", [])) - available_tools(settings, org_id, db.get(Organization, org_id)).keys():
+    if set(config.get("registered_tools", [])) - RETIRED_TOOLS - available_tools(settings, org_id, db.get(Organization, org_id)).keys():
         raise HTTPException(403, "Remove tools that are not approved for this organization before saving or publishing.")
 
 
@@ -981,7 +982,7 @@ def management_router(settings, store, runtime):
         with store.transaction() as db:
             session = login_session(db, request, True)
             bot = accessible_bot(db, bot_id, session.user_id, True)
-            if bot.draft.get("registered_tools"):
+            if set(bot.draft.get("registered_tools", [])) - RETIRED_TOOLS:
                 raise HTTPException(422, "Deployment-approved tools cannot be exported to Streamlit.")
             if bot.draft.get("rules") or bot.draft.get("built_in_checks"):
                 raise HTTPException(422, "Rule checks run in Studio only. Download workspace YAML to keep them.")

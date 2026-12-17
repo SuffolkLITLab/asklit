@@ -1,0 +1,42 @@
+asklit_workspace:
+  schema_version: 1
+  app_config:
+    app:
+      title: Workshop planner
+      welcome_message: Open Tools and rules to see if your group fits in the workshop.
+    prompt_profiles:
+      - key: workshop
+        label: Workshop
+        knowledgebase: default
+        files_enabled: false
+        prompt: Help people plan a workshop. Direct group size questions to the workshop rule. You cannot reserve seats.
+    hosted_decision_rules:
+      - key: workshop_capacity
+        title: Will my group fit?
+        description: Check whether a group fits in a room with 30 seats, including those already reserved.
+        fields:
+          - key: reserved
+            type: number
+            label: Seats already reserved
+            question: How many seats are already reserved?
+          - key: guests
+            type: number
+            label: Group size
+            question: How many people are in your group?
+        computed_facts:
+          - key: valid_sizes
+            label: Valid seat counts
+            type: boolean
+            expression: reserved >= 0 and reserved <= 30 and guests >= 1 and floor(guests) = guests and floor(reserved) = reserved
+          - key: total_seats
+            label: Total seats needed
+            type: number
+            expression: reserved + guests
+        rows:
+          - conditions:
+              - {field: valid_sizes, op: equals, value: false}
+            answer: Enter whole numbers. Use 0 to 30 reserved seats and at least one guest.
+          - conditions:
+              - {field: total_seats, op: less_than_or_equal, value: 30}
+            answer: Your group fits in the room. Contact the organizer to reserve seats.
+        fallback: Your group would exceed the 30-seat limit. Ask the organizer about another session.

@@ -298,8 +298,8 @@ select {
 }
 .tabs {
   display: flex;
-  gap: 1.4rem;
-  overflow: auto;
+  gap: 0 1.2rem;
+  flex-wrap: wrap;
   margin-top: 2rem;
   border-bottom: 1px solid var(--line);
 }
@@ -490,7 +490,7 @@ footer img {
     gap: 1rem;
   }
   .tabs {
-    gap: 1rem;
+    gap: 0 1rem;
   }
   .tabs button {
     font-size: 0.85rem;
@@ -843,6 +843,25 @@ footer nav { margin-top: 1rem; font-size: .875rem; }
 }
 
 /* Keep the parts of a decision together without nested heavy boxes. */
+#tab-tools h2 { margin: 0; }
+#tab-tools h3 { margin: 1.6rem 0 .5rem; }
+#tools-count { color: var(--navy); font-weight: 600; }
+.assistant-features { margin-bottom: 1rem; }
+.tool-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 21rem), 1fr));
+  gap: .75rem;
+}
+.tool-option {
+  padding: 1rem;
+  border: 1px solid var(--line);
+  border-radius: .5rem;
+}
+.tool-option:has(> label input:checked) { background: #f3f8fc; border-color: #527397; }
+.tool-option .choice { margin: 0; font-weight: 600; cursor: pointer; }
+.tool-option p { margin: .4rem 0 0 1.55rem; color: #42536a; font-size: .95rem; }
+#snap-paystub-option { margin: .8rem 0 0 1.55rem; padding-top: .8rem; border-top: 1px solid var(--line); }
+#shared-rules { margin-bottom: 1rem; }
 #tab-rules fieldset {
   min-inline-size: 0;
 }

@@ -82,9 +82,17 @@ deployment prerequisites, not embedded development authentication bypasses.
 
 ## Decision rules in Studio
 
-Authors who need rules can choose **Add decision rules** next to the prompt to
-reveal the Rules tab. AskLITs with existing rules show it automatically. The tab attaches up to
-eight tables to an AskLIT. Authors define typed
+Use **Tools** to turn on ready-made calculations and lookups. **Rules** lets
+you write a decision table or copy one from the organization library. Both
+apply across all prompts. Save, then open **Preview → Tools and rules** to
+try the participant experience.
+
+For a working example, import the [workshop planner](../examples/workshop-capacity.yaml)
+into a new AskLit under **Settings → Import workspace**. In **Rules**, try 28
+reserved seats with two guests and then three. The rule compares the total
+with a 30-seat limit.
+
+Authors can attach up to eight tables to an AskLit. They define typed
 facts, the question to ask if a fact is missing, ordered rows, and an answer
 for no match. The table tester evaluates supplied facts without a model call.
 Authors can also describe a new row or request a change to an existing one.
@@ -94,7 +102,7 @@ The model sees the author’s description and fact definitions, not the fixed
 answer or chat data. It cannot save, publish, or generate the row’s answer.
 Use fictional or general descriptions, not client information.
 
-In public chat and Studio Preview, **Check a rule** starts a guided sequence
+In public chat and Studio Preview, **Tools and rules** starts a guided sequence
 against a published revision or saved draft, respectively. The optional AI
 step sees only the supplied description and field definitions; it proposes
 exact quoted values and cannot choose or produce an outcome. Participants
@@ -122,8 +130,7 @@ library. Standalone bundle export and native voice-to-voice do not run rules.
 
 ## Built-in lookups and prompt dates
 
-Authors can opt into the federal poverty guideline lookup under **Built-in
-checks** next to the prompt. The lookup checks the official HHS API by year,
+Authors can opt into the federal poverty guideline lookup under **Tools → Benefits**. The lookup checks the official HHS API by year,
 geographic zone, and household size. It verifies the returned inputs because
 the API may default unsupported inputs. If the API cannot verify the result,
 the service uses a published table only for the exact requested year. Without
@@ -183,7 +190,7 @@ There are three separate paths:
 | Who | What they can do |
 | --- | --- |
 | Deployment operator | Register and deploy a reviewed, versioned Python callable and approve it for named organizations. |
-| AskLIT author | Write deterministic decision tables and FEEL expressions. In **Instructions (prompts) → Approved tools**, attach one of the packaged tools approved for their organization. |
+| AskLIT author | Write deterministic decision tables and FEEL expressions. In **Tools → Calculations and lookups**, attach one of the packaged tools approved for their organization. |
 | Participant | Supply and confirm answers to an attached check on the AskLIT they can access. They cannot supply code, select a callable, or run an unapproved tool. |
 
 The shipped built-in checks remain separate options. New operator tools are
@@ -259,22 +266,21 @@ same-name towns in different states, include the state consistently in the
 CSV and search text. Results match city/town and kind of help; they do not
 determine eligibility, service coverage, or where to file.
 
-The income converter uses one payment, an explicit frequency, and either
-a generic calendar average or the Massachusetts SNAP full-month method.
-It exposes the result and method, not an eligibility decision. The generic
-tool does not automatically supply an input to a decision table. For the
-built-in SNAP test, a separate author opt-in can
+The income converter multiplies a recurring payment by the number of
+payments per year and divides by 12. It displays the monthly average without
+passing it to a decision table. The optional Massachusetts SNAP estimator
+handles its own program-specific conversion. Authors can separately enable a feature to
 [suggest pay stub facts](../examples/ma-snap-paystub-evidence.md); the
 participant must review the evidence and confirm inputs before they are used.
 
-The local place-to-ZIP pilot knows Cambridge and Brookline, Massachusetts,
-and returns possible codes rather than inferring a postal address. The
-separate address lookup sends only the exact reviewed street address to
+The address lookup sends only the exact reviewed street address to
 the U.S. Census Bureau, only after affirmative permission. No AI suggestion
 or voice provider runs for that check. Declining in the UI sends no request.
 Census ZIP suggestions are not USPS delivery validation. The provider is
 fixed in code, requests are bounded, and timeouts give a USPS link instead
-of a guess. Use approved org grants to expose either check.
+of a guess. The retired town lookup never grants access to the address lookup.
+Remove `place_zip_v1` from older deployment settings. Studio ignores that
+ID in old grants and drops it from drafts on save.
 
 To run the pure lookup benchmark against 3,000 synthetic resources:
 `python -m scripts.benchmark_resource_directory`.

@@ -7,7 +7,7 @@ from .voice_pilots import Pilot
 from asklit.prompt_dates import validate_date_tokens
 from .rules import DecisionRule, RULE_LIMIT
 from .built_in_checks import BUILT_IN_CHECKS
-from .tool_registry import REGISTRY
+from .tool_registry import REGISTRY, RETIRED_TOOLS
 
 
 class Strict(BaseModel):
@@ -110,6 +110,10 @@ class BotConfig(Strict):
     footer: str = Field(default="Made with AskLit", max_length=1000)
     top_k: int = Field(default=3, ge=1, le=10)
 
+    @field_validator("registered_tools")
+    @classmethod
+    def drop_retired_tools(cls, keys):
+        return [key for key in keys if key not in RETIRED_TOOLS]
 
     @model_validator(mode="after")
     def apply_voice_mode(self):

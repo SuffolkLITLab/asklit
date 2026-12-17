@@ -79,7 +79,7 @@ def test_only_verbatim_user_facts_and_invalid_chat_routing():
     assert general_chat_answer("Not valid JSON.", [rule]) == UNKNOWN
     assert general_chat_answer('{"answer":"Hello"}', [rule]) == "Hello"
     answer = general_chat_answer('{"rule":"example_screen"}', [rule])
-    assert "Check a rule" in answer
+    assert "Tools and rules" in answer
     assert rule["rows"][0]["answer"] not in answer
 
 
@@ -205,7 +205,7 @@ def test_guided_check_stays_on_the_saved_rule_and_never_uses_model_for_results(h
         headers={"Authorization":"Bearer " + conversation["token"]},
     )
     assert response.status_code == 200
-    assert "Check a rule" in response.json()["answer"]
+    assert "Tools and rules" in response.json()["answer"]
 
 
 def test_workspace_round_trip(hosted):
@@ -364,3 +364,27 @@ def test_conversation_focus_keeps_plain_language_suggestions_separate_from_execu
     runtime.completion = completion
     assert c.post(public + "/rule-check", json={**body, "focus":"period",
         "description":"My paycheck is monthly."}).json() == {"facts":{"period":"monthly"}}
+
+
+def test_workshop_example_import_and_capacity_boundary(hosted):
+    from pathlib import Path
+
+    _, _, _, client, as_user, calls = hosted
+    as_user("alice")
+    bot = create(client)
+    path = f"/api/bots/{bot['id']}"
+    example = Path(__file__).resolve().parents[2] / "examples/workshop-capacity.yaml"
+    imported = client.post(path + "/workspace", json={"version": bot["version"], "yaml": example.read_text()})
+    imported.raise_for_status()
+    draft = imported.json()["bot"]
+    assert draft["config"]["built_in_checks"] == []
+    assert draft["config"]["registered_tools"] == []
+    assert [card["key"] for card in draft["rule_checks"]] == ["workshop_capacity"]
+    for guests, expected in [(2, "fits"), (3, "exceed"), (1.5, "whole numbers")]:
+        result = client.post(path + "/rule-check", json={
+            "key": "workshop_capacity", "action": "run", "confirmed": True,
+            "snapshot": str(draft["version"]), "facts": {"reserved": 28, "guests": guests},
+        })
+        result.raise_for_status()
+        assert expected in result.json()["answer"]
+    assert not calls

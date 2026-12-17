@@ -34,7 +34,13 @@ def embed(texts, model):
 
 
 def validate_config(value, settings):
-    config = BotConfig.model_validate(value).model_dump()
+    model = value if isinstance(value, BotConfig) else BotConfig.model_validate(value)
+    for rule in model.rules:
+        try:
+            rule.validate_calculations()
+        except ValueError as error:
+            raise HTTPException(422, str(error)) from None
+    config = model.model_dump()
     if config["model_preset"] not in settings.models:
         raise HTTPException(422, "Select an operator-configured model.")
     keys = [p["key"] for p in config["profiles"]]

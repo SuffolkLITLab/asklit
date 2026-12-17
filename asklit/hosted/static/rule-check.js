@@ -682,7 +682,10 @@ window.AskLitChecks = (() => {
         const links = publishedResources(result.resources);
         if (links.children.length) card.append(links);
       }
-      if (result.rule.kind !== "unavailable" && (!result.source_url || result.rule.groups.length)) card.append(ruleSummary(result.rule));
+      const {kind, groups} = result.rule;
+      if (kind !== "unavailable" && (groups.length || kind === "general")) {
+        card.append(ruleSummary(result.rule));
+      }
       const calculated = result.calculation || result.calculated;
       if (calculated?.length) {
         const breakdown = node("details");

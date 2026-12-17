@@ -170,8 +170,9 @@ rounding or integer minor units where exact comparisons matter, and test
 both sides of policy cutoffs. SNAP’s versioned calculator uses its own
 decimal arithmetic and does not depend on FEEL numeric rounding.
 
-For local hosted development and tests, install Node.js 24 and run
-`npm ci --prefix asklit/hosted/feel_runtime --ignore-scripts`. The hosted
+For local hosted development, install Node.js 24 with npm. `./run_all.sh`
+installs the FEEL dependencies. To run tests without starting Studio, run
+`npm ci --prefix asklit/hosted/feel_runtime --ignore-scripts` first. The hosted
 Dockerfile and CI install the pinned dependencies. The worker receives only a
 bounded JSON request and has no app credentials or custom callbacks.
 

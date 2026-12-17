@@ -84,6 +84,10 @@ class DecisionRule(RuleData):
                 raise ValueError("An unconditional row must be the last row.")
             for condition in row.conditions:
                 validate_condition(by_key, condition)
+        return self
+
+    def validate_calculations(self):
+        """Run Node only after the caller has checked access to the bot."""
         if self.computed_facts:
             try:
                 run_feel(
@@ -94,7 +98,6 @@ class DecisionRule(RuleData):
             except FeelError as error:
                 label = next((f.label for f in self.computed_facts if f.key == error.key), "Calculated facts")
                 raise ValueError(f"{label}: {error}") from None
-        return self
 
     @model_serializer(mode="wrap")
     def omit_empty_calculations(self, serialize):

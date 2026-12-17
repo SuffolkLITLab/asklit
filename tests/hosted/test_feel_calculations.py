@@ -3,7 +3,6 @@
 import copy
 
 import pytest
-from pydantic import ValidationError
 
 from asklit.hosted.feel_calculations import FeelError, run_feel
 from asklit.hosted.rules import DecisionRule, evaluate, run_screen
@@ -73,8 +72,8 @@ def test_feel_leap_day_supplies_a_date_condition():
 def test_rejects_out_of_scope_feel_and_unknown_or_forward_references(formula):
     rule = example()
     rule["computed_facts"][0]["expression"] = formula
-    with pytest.raises(ValidationError):
-        DecisionRule.model_validate(rule)
+    with pytest.raises(ValueError):
+        DecisionRule.model_validate(rule).validate_calculations()
 
 
 @pytest.mark.parametrize("formula", ["weekly_pay / 0", '"not a number"', 'if weekly_pay > 0 then "text" else 3'])
@@ -117,8 +116,8 @@ def test_formulas_survive_save_export_and_publish_but_are_not_public_metadata(ho
 def test_rejects_privileged_and_duplicate_field_names():
     rule = example()
     rule["fields"][0]["key"] = "constructor"
-    with pytest.raises(ValidationError):
-        DecisionRule.model_validate(rule)
+    with pytest.raises(ValueError):
+        DecisionRule.model_validate(rule).validate_calculations()
     with pytest.raises(FeelError):
         run_feel([expression("1 + 1")], {"constructor":1}, {})
 
@@ -138,3 +137,37 @@ def test_intermediate_failure_is_not_hidden_by_a_comparison_or_if():
 def test_calculated_dates_outside_the_date_domain_fail_closed():
     with pytest.raises(FeelError):
         run_feel([expression('date("0001-01-01") - duration("P1Y")', "date")], {}, {})
+
+
+def test_authorize_before_feel_validation_and_validate_once_per_save(hosted, monkeypatch):
+    _, _, _, client, as_user, _ = hosted
+    as_user("alice")
+    bot = create(client)
+    path = f"/api/bots/{bot['id']}"
+    rule = example()
+    payload = {"version": bot["version"], "config": {**bot["config"], "rules": [rule]}}
+    trial = {"rule": rule, "facts": {}}
+    calls = []
+
+    def track(*args, **kwargs):
+        calls.append(kwargs.get("syntax_only"))
+        return run_feel(*args, **kwargs)
+
+    monkeypatch.setattr("asklit.hosted.rules.run_feel", track)
+    client.cookies.clear()
+    for user, status in [(None, 401), ("outsider", 404)]:
+        if user:
+            as_user(user)
+        assert client.put(path, json=payload).status_code == status
+        assert client.post(path + "/rules/test", json=trial).status_code == status
+    as_user("alice")
+    assert client.put(path, json=payload, headers={"x-csrf-token": "bad"}).status_code == 403
+    assert calls == []
+    response = client.put(path, json=payload)
+    response.raise_for_status()
+    assert calls == [True]
+    payload["version"] = response.json()["version"]
+    rule["computed_facts"][0]["expression"] = "unknown_field + 1"
+    assert client.put(path, json=payload).status_code == 422
+    assert client.post(path + "/rules/test", json=trial).status_code == 422
+    assert client.get(path).json()["version"] == payload["version"]

@@ -13,12 +13,13 @@ at a time; scale worker processes to increase background concurrency.
 
 ## Fast local development: SQLite and fixed credentials
 
-From the repository root, run `./run_all.sh` to create a local `.venv`, install
-dependencies, migrate the database, and start the API with auto-reload plus the
+Install Node.js 24 with npm. From the repository root, run `./run_all.sh` to
+create a local `.venv`, install Python and FEEL dependencies, migrate the
+database, and start the API with auto-reload plus the
 background worker. It uses your existing `.env.hosted`, or copies the development
-example if that file is missing. Open `http://localhost:8000`; Ctrl+C stops both
-processes. The first run installs dependencies; later runs skip installation
-unless the requirements files have changed. Restart the script after changing
+example if that file is missing. Open `http://localhost:8000`. Ctrl+C stops both
+processes. The script reuses installed dependencies until their requirements
+or lockfiles change. Restart the script after changing
 worker code or `.env.hosted`.
 
 No PostgreSQL or SSO registration is needed. From `~/asklit`, activate your Python
@@ -26,6 +27,7 @@ virtual environment, install `requirements-hosted.txt`, then:
 
 ```sh
 cp -n .env.hosted.dev.example .env.hosted
+npm ci --prefix asklit/hosted/feel_runtime --ignore-scripts
 python -m asklit.hosted init-db
 uvicorn asklit.hosted.app:create_app --factory --reload --port 8000 --no-access-log
 ```

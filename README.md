@@ -14,7 +14,7 @@ for steps to build your first AskLit and help with common tasks:
 - [Troubleshooting](https://assemblyline.suffolklitlab.org/docs/asklits/studio-troubleshooting)
 - [Workspace administration](https://assemblyline.suffolklitlab.org/docs/asklits/studio-administration)
 
-For local development, run `./run_all.sh` and open `http://localhost:8000`.
+For local development, install Node.js 24 with npm, run `./run_all.sh` and open `http://localhost:8000`.
 See the [local setup instructions](docs/hosted-deployment.md#fast-local-development-sqlite-and-fixed-credentials).
 
 The older Streamlit scaffolder and standalone apps remain documented below for

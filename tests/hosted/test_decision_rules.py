@@ -212,13 +212,18 @@ def test_workspace_round_trip(hosted):
     _, _, _, c, as_user, _ = hosted
     rule = sample()
     as_user("alice")
-    bot = save(c, create(c), rule)
+    bot = create(c)
+    bot["config"].update(built_in_checks=["massachusetts_snap_estimate"], snap_paystub_suggestions=True)
+    bot = save(c, bot, rule)
     download = c.get(f"/api/bots/{bot['id']}/workspace")
     assert download.status_code == 200
     other = create(c)
     response = c.post(f"/api/bots/{other['id']}/workspace", json={"version": other["version"], "yaml": download.text})
     assert response.status_code == 200, response.text
-    assert response.json()["bot"]["config"]["rules"] == [rule]
+    config = response.json()["bot"]["config"]
+    assert config["rules"] == [rule]
+    assert config["built_in_checks"] == ["massachusetts_snap_estimate"]
+    assert config["snap_paystub_suggestions"] is True
 
 
 def test_plain_language_add_and_edit_are_author_only_and_never_save(hosted):

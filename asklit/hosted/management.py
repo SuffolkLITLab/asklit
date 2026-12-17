@@ -427,13 +427,17 @@ def management_router(settings, store, runtime):
 
     @router.put("/bots/{bot_id}")
     def save_bot(bot_id: str, body: SaveBot, request: Request):
-        config = validate_config(body.config.model_dump(), settings)
+        # Authorize expensive work before starting Node or hashing passwords.
+        # Recheck under the write lock below in case access or the draft changed.
+        if body.instructor_password or any(rule.computed_facts for rule in body.config.rules):
+            with store.transaction() as db:
+                session = login_session(db, request, True)
+                bot = accessible_bot(db, bot_id, session.user_id, allow_operator=True)
+                check_version(bot, body.version)
+        config = validate_config(body.config, settings)
         hashed = None
         if body.instructor_password:
             from .local_accounts import password_hash
-            with store.transaction() as db:
-                session = login_session(db, request, True)
-                accessible_bot(db, bot_id, session.user_id, allow_operator=True)
             hashed = password_hash(body.instructor_password)
         with store.transaction() as db:
             session = login_session(db, request, True)
@@ -540,6 +544,10 @@ def management_router(settings, store, runtime):
         with store.transaction() as db:
             session = login_session(db, request, True)
             accessible_bot(db, bot_id, session.user_id)
+        try:
+            body.rule.validate_calculations()
+        except ValueError as error:
+            raise HTTPException(422, str(error)) from None
         return evaluate_decision_rule(body.rule.model_dump(), body.facts)
 
     @router.delete("/bots/{bot_id}")

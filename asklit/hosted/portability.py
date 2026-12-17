@@ -61,6 +61,8 @@ def workspace_yaml(config, settings, docs):
         source["hosted_decision_rules"] = config["rules"]
     if config.get("built_in_checks"):
         source["hosted_built_in_checks"] = config["built_in_checks"]
+    if config.get("snap_paystub_suggestions"):
+        source["hosted_snap_paystub_suggestions"] = True
     source["hosted_presentation"] = {
         "show_citations": config.get("show_citations", True),
         "student_instructions": config.get("student_instructions", ""),
@@ -89,6 +91,7 @@ def read_workspace(value, settings):
     config = BotConfig(
         rules=source.get("hosted_decision_rules", []),
         built_in_checks=source.get("hosted_built_in_checks", []),
+        snap_paystub_suggestions=source.get("hosted_snap_paystub_suggestions", False),
         source_details=source.get("hosted_source_details", []),
         show_citations=presentation.get("show_citations", True),
         student_instructions=presentation.get("student_instructions", ""),
@@ -104,7 +107,7 @@ def read_workspace(value, settings):
         evaluation=source.get("hosted_evaluation", {}),
         footer=source.get("branding", {}).get("footer_text", "Made with AskLit"),
         top_k=source.get("retrieval", {}).get("top_k", 5),
-    ).model_dump()
+    )
     return validate_config(config, settings), imported["source_files_to_reupload"]
 
 

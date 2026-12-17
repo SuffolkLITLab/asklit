@@ -1,0 +1,54 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+
+function element(tag) {
+  return {
+    tag, children: [],
+    append(...items) { this.children.push(...items); },
+    replaceChildren(...items) { this.children = items; },
+    addEventListener(event, handler) { this[event] = handler; },
+    setAttribute() {},
+    focus() {},
+    find(predicate) {
+      if (predicate(this)) return this;
+      for (const child of this.children) {
+        const match = child.find(predicate);
+        if (match) return match;
+      }
+    },
+    contains(item) { return !!this.find(child => child === item); },
+  };
+}
+
+for (const matched of [true, false]) {
+  test(`directory check retains review and restart controls (matched=${matched})`, async () => {
+    const window = {};
+    vm.runInNewContext(fs.readFileSync('asklit/hosted/static/rule-check.js', 'utf8'), {
+      window, document: { createElement: element }, URL, requestAnimationFrame: fn => fn(),
+    });
+    const root = element('div');
+    const byText = text => root.find(child => child.textContent === text);
+    const submit = () => root.find(child => child.tag === 'form').onsubmit({preventDefault() {}});
+    const check = {
+      title: 'Directory', key: 'resource_directory_v1', manual_only: true,
+      fields: [{ key: 'town', type: 'text', label: 'Town', question: 'Which town?' }],
+    };
+    window.AskLitChecks.mount(root, [check], '1', async () => ({
+      answer: matched ? 'Match' : 'No match',
+      resources: matched ? [{title: 'Local help', url: 'https://example.org/'}] : [],
+      rule: { title: check.title, kind: 'calculated', groups: [] },
+    }), 'demo');
+    await submit();
+    root.find(child => child.tag === 'input').value = 'Cambridge';
+    await submit();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.ok(byText(matched ? 'Match' : 'No match'));
+    if (matched) assert.equal(byText('Local help').href, 'https://example.org/');
+    assert.ok(byText('Answers we used'));
+    assert.ok(byText('Change an answer'));
+    byText('Start over').click();
+    assert.ok(byText('Use question cards'));
+  });
+}

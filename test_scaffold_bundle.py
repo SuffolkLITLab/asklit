@@ -256,3 +256,20 @@ def test_deployment_secrets_include_selected_apim_gateway_url():
     assert (
         'AZURE_APIM_BASE_URL = "https://custom-gateway.azure-api.net/asklit"' in output
     )
+
+
+def test_exported_prompts_import_without_source_checkout(tmp_path):
+    import shutil
+    import subprocess
+    import sys
+
+    from asklit.scaffold.config import default_scaffold_config
+
+    bundle = bundle_module.create_bundle(default_scaffold_config(), tmp_path)
+    try:
+        subprocess.run(
+            [sys.executable, "-I", "-c", "import sys; sys.path.insert(0, '.'); import asklit.prompts"],
+            cwd=bundle, check=True,
+        )
+    finally:
+        shutil.rmtree(bundle)

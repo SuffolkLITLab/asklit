@@ -388,3 +388,43 @@ def test_workshop_example_import_and_capacity_boundary(hosted):
         result.raise_for_status()
         assert expected in result.json()["answer"]
     assert not calls
+
+
+def test_full_rule_authoring_model_access_and_review(hosted):
+    settings, _, runtime, _, as_user, _ = hosted
+    alice = as_user("alice")
+    bot = create(alice)
+    path = f"/api/bots/{bot['id']}"
+    draft = path + "/rules/draft"
+    terra = "gpt-6.1-terra"
+    settings.models[terra] = dict(settings.models["default"])
+    settings.models["private"] = dict(settings.models["default"], hidden=True)
+    inputs = {"description": "Compare monthly pay to the limit."}
+    rule = sample()
+    rule["computed_facts"] = [{"key": "annual", "label": "Annual", "type": "number", "expression": "pay * 12"}]
+    seen = []
+
+    def completion(messages, preset):
+        seen.append((preset, json.loads(messages[-1]["content"])))
+        return json.dumps({"status": "draft", "rule": rule})
+
+    runtime.completion = completion
+    assert as_user("outsider").post(draft, json=inputs).status_code == 404
+    alice = as_user("alice")
+    for name in ["private", "unknown"]:
+        assert alice.post(draft, json={**inputs, "model_preset": name}).status_code == 422
+    assert not seen
+    assert alice.post(draft, json=inputs).json()["rule"] == rule
+    assert alice.post(draft, json={**inputs, "model_preset": "default"}).status_code == 200
+    settings.models[terra]["hidden"] = True
+    assert alice.post(draft, json=inputs).status_code == 200
+    assert seen == [(terra, inputs), ("default", inputs), ("default", inputs)]
+    stored = alice.get(path).json()
+    assert stored["version"] == bot["version"]
+    assert not stored["config"]["rules"]
+    rule["computed_facts"][0]["expression"] = "pay * ("
+    assert alice.post(draft, json=inputs).status_code == 502
+    rule["rows"][0]["conditions"][0]["field"] = "missing"
+    assert alice.post(draft, json=inputs).status_code == 502
+    runtime.completion = lambda *_: '{"status":"clarify","question":"What is the limit?"}'
+    assert alice.post(draft, json=inputs).json()["question"] == "What is the limit?"

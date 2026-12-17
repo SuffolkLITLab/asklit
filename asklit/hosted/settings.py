@@ -214,6 +214,13 @@ class Settings:
         return self.base_url.startswith("https://")
 
     @property
+    def rule_model_preset(self):
+        terra = "gpt-6.1-terra"
+        if terra in self.models and not self.models[terra].get("hidden"):
+            return terra
+        return self.default_model_preset
+
+    @property
     def default_model_preset(self):
         for key, preset in self.models.items():
             if preset.get("default") and not preset.get("hidden", False):

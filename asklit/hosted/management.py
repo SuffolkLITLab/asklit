@@ -40,8 +40,8 @@ from .models import (
 )
 from .runtime import MAX_CHUNKS, profile_for, selected_documents, validate_config
 from .rules import (
-    LIBRARY_LIMIT, RowDraftRequest, RulePublish, RuleTest, ScreenInput,
-    evaluate as evaluate_decision_rule, rule_cards, suggest_conditions,
+    LIBRARY_LIMIT, RowDraftRequest, RuleDraftRequest, RulePublish, RuleTest, ScreenInput,
+    evaluate as evaluate_decision_rule, rule_cards, suggest_conditions, suggest_rule,
 )
 from .screening import screen
 from .chat_tools import ChatTools
@@ -522,24 +522,31 @@ def management_router(settings, store, runtime):
             audit(db, session.user_id, bot.org_id, "rule.publish", body.key)
             return {"can_publish": True, "rules": org.decision_rules}
 
+    @router.post("/bots/{bot_id}/rules/draft")
+    def draft_rule(bot_id: str, body: RuleDraftRequest, request: Request):
+        return author_rule(bot_id, body, request, suggest_rule, "rule.draft", "a rule")
+
     @router.post("/bots/{bot_id}/rules/draft-row")
     def draft_rule_row(bot_id: str, body: RowDraftRequest, request: Request):
+        return author_rule(bot_id, body, request, suggest_conditions, "rule.draft_row", "conditions")
+
+    def author_rule(bot_id, body, request, suggest, event, subject):
         with store.transaction() as db:
             session = login_session(db, request, True)
             bot = accessible_bot(db, bot_id, session.user_id)
-            preset = bot.draft.get("model_preset", settings.default_model_preset)
-            if preset not in settings.models:
-                raise HTTPException(422, "Save this AskLIT with an available model first.")
+            preset = body.model_preset or settings.rule_model_preset
+            if preset not in settings.models or settings.models[preset].get("hidden"):
+                raise HTTPException(422, "Choose an available drafting model.")
             reserve_calls(db, bot.org_id, settings)
-            audit(db, session.user_id, bot.org_id, "rule.draft_row", bot.id)
+            audit(db, session.user_id, bot.org_id, event, bot.id)
         try:
             with meter(store, bot, "rule_authoring"):
-                return suggest_conditions(runtime.call, preset, body)
+                return suggest(runtime.call, preset, body)
         except HTTPException:
             raise
         except Exception:
             raise HTTPException(
-                502, "Could not draft conditions. Try rephrasing or edit the row directly."
+                502, f"Could not draft {subject}. Try rephrasing or edit the table directly."
             ) from None
 
     @router.post("/bots/{bot_id}/rule-check")

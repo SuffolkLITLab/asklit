@@ -271,6 +271,7 @@ def auth_router(settings, store):
                      "local_accounts_enabled": o.local_accounts_enabled} for o, m in orgs
                 ],
                 "models": [key for key, model in settings.models.items() if not model.get("hidden", False)],
+                "rule_model_preset": settings.rule_model_preset,
                 "model_labels": {
                     key: preset.get("label", preset["model"])
                     for key, preset in settings.models.items()

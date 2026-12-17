@@ -121,11 +121,20 @@ with a 30-seat limit.
 Authors can attach up to eight tables to an AskLit. They define typed
 facts, the question to ask if a fact is missing, ordered rows, and an answer
 for no match. The table tester evaluates supplied facts without a model call.
-Authors can also describe a new row or request a change to an existing one.
-The configured model proposes conditions over existing facts; an author reviews
-those conditions, supplies the fixed answer, and applies the row before saving.
-The model receives only the author’s description and fact definitions.
-Use fictional or general descriptions.
+
+Choose **Rules → Draft rule with AI** to describe a complete table. Include
+the criteria and what to say for each outcome. **Generate draft** sends
+your description to the selected drafting model. If it asks a question,
+add the missing detail to the description and generate again. Review the
+questions, calculations, row order and fallback, then choose **Add to editor**.
+Test boundary cases before saving. Studio validates the structure and FEEL
+syntax. Authors verify that the logic reflects their intended policy.
+
+For **Describe a row** and **Revise with AI**, the drafting model receives
+the description, fact definitions and current conditions. Authors supply
+the fixed answer. Both workflows default to `gpt-6.1-terra` when available
+and otherwise use the host default. The drafting model selection leaves the
+chat model unchanged. Use fictional or general descriptions.
 
 In public chat and Studio Preview, **Tools and rules** starts a guided sequence
 against a published revision or saved draft, respectively. The optional AI

@@ -127,7 +127,12 @@ class DraftFact(RuleData):
     type: FactType
 
 
-class RowDraftRequest(RuleData):
+class RuleDraftRequest(RuleData):
+    description: str = Field(min_length=1, max_length=6000)
+    model_preset: str | None = Field(default=None, exclude=True)
+
+
+class RowDraftRequest(RuleDraftRequest):
     calculated: list[DraftFact] = Field(default_factory=list, max_length=8)
     description: str = Field(min_length=1, max_length=2000)
     fields: list[RuleField] = Field(min_length=1, max_length=8)
@@ -155,6 +160,48 @@ _draft_response = TypeAdapter(
 )
 
 
+class SuggestedRule(RuleData):
+    status: Literal["draft"]
+    rule: DecisionRule
+
+
+_rule_response = TypeAdapter(
+    Annotated[SuggestedRule | DraftClarification, Field(discriminator="status")]
+)
+
+
+def suggest_rule(call, preset, request):
+    messages = [
+        {"role": "system", "content": (
+            "Draft one editable first-match decision table from the author's description. "
+            'Return only JSON {"status":"draft","rule":<object>} or '
+            '{"status":"clarify","question":"one specific question"}. '
+            "Ask for missing criteria or ambiguous outcomes. Never invent policy, thresholds, "
+            "exceptions or legal requirements. Use plain language for questions and answers. "
+            "The description in the rule tells chat when to invoke it. Use short lowercase "
+            "snake_case keys starting with a letter. Conditions in each row are ANDed. "
+            "Use separate rows for OR. Use fallback if no row matches. Use typed literals "
+            "(dates as YYYY-MM-DD). Only numbers and dates support ordering comparisons. "
+            "Use computed_facts only when a calculation is needed. Write FEEL expressions "
+            "using input keys and earlier calculated keys. Follow this rule JSON schema: "
+        ) + json.dumps(DecisionRule.model_json_schema(), separators=(",", ":"))},
+        {"role": "user", "content": request.model_dump_json()},
+    ]
+    proposed = _rule_response.validate_json(draft_json(call(messages, preset), 32000))
+    if isinstance(proposed, SuggestedRule):
+        proposed.rule.validate_calculations()
+    return proposed.model_dump()
+
+
+def draft_json(raw, limit):
+    if not isinstance(raw, str) or len(raw) > limit:
+        raise ValueError("Invalid draft.")
+    raw = raw.strip()
+    if raw.startswith("```json") and raw.endswith("```"):
+        raw = raw[7:-3].strip()
+    return raw
+
+
 def suggest_conditions(call, preset, request):
     """Translate authoring prose only; never make or save a decision."""
     messages = [
@@ -176,13 +223,7 @@ def suggest_conditions(call, preset, request):
         },
         {"role": "user", "content": request.model_dump_json()},
     ]
-    raw = call(messages, preset)
-    if not isinstance(raw, str) or len(raw) > 6000:
-        raise ValueError("Invalid row suggestion.")
-    raw = raw.strip()
-    if raw.startswith("```json") and raw.endswith("```"):
-        raw = raw[7:-3].strip()
-    proposed = _draft_response.validate_json(raw)
+    proposed = _draft_response.validate_json(draft_json(call(messages, preset), 6000))
     if isinstance(proposed, SuggestedConditions):
         by_key = {field.key: field for field in [*request.fields, *request.calculated]}
         for condition in proposed.conditions:

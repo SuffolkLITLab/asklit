@@ -1,17 +1,25 @@
 // Evaluate a deliberately bounded subset of *actual* FEEL using bpmn-io's engine.
 // No custom functions. Input is plain JSON; the worker has no app credentials.
-import { evaluate, FeelDate, parseDate, parseExpression } from "@bpmn-io/feelin";
+import { evaluate, FeelDate, FeelTime, FeelDateTime, FeelDuration, FeelRange, parseDate, parseExpression } from "@bpmn-io/feelin";
 
 const functions = new Set([
   "abs", "ceiling", "floor", "decimal", "round up", "round down",
   "sum", "min", "max", "count", "mean", "not", "string", "number",
+]);
+// Existing rules may already use these names as fact IDs.
+const additionalFunctions = new Set([
+  "string length", "starts with", "ends with", "contains", "substring", "lower case", "upper case",
+  "list contains", "distinct values", "all", "any", "product", "median",
+  "day of week", "month of year", "years and months duration",
 ]);
 const allowed = new Set([
   "Expression", "ArithmeticExpression", "ArithOp", "NumericLiteral", "StringLiteral", "BooleanLiteral",
   "IfExpression", "if", "then", "else", "Comparison", "CompareOp", "Conjunction", "Disjunction",
   "and", "or", "ParenthesizedExpression", "VariableName", "Identifier", "FunctionInvocation",
   "PositionalParameters", "List", "DateTimeLiteral", "DateTimeConstructor", "date", "duration",
-  "(", ")", "[", "]",
+  "(", ")", "[", "]", "time", "AtLiteral", "SpecialFunctionName", "years", "months",
+  "between", "in", "PositiveUnaryTest", "SimplePositiveUnaryTest", "Interval", "..",
+  "Context", "ContextEntry", "{", "}", "Key", "Name", "PathExpression", ".", "PathName", "FilterExpression",
 ]);
 const safeKey = /^[a-z][a-z0-9_]{0,39}$/;
 const reserved = new Set([...functions, "date", "duration", "true", "false", "null", "constructor", "prototype"]);
@@ -38,7 +46,9 @@ function validate(text, context) {
       }
       if (node.name === "FunctionInvocation") {
         const target = node.node.firstChild;
-        if (target?.name !== "VariableName" || !functions.has(text.slice(target.from, target.to))) {
+        const name = target && text.slice(target.from, target.to);
+        if (!["VariableName", "SpecialFunctionName"].includes(target?.name) ||
+            (!functions.has(name) && !additionalFunctions.has(name)) || Object.hasOwn(context, name)) {
           throw new Error("Use one of the supported, deterministic FEEL functions.");
         }
       }
@@ -49,8 +59,17 @@ function validate(text, context) {
           throw new Error(`Unknown fact: ${source}.`);
         }
       }
-      if (node.name === "DateTimeConstructor" && !["date", "duration"].includes(source)) {
-        throw new Error("Use date() or duration() for date arithmetic.");
+      if (node.name === "DateTimeConstructor" && !["date", "time", "date and time", "duration"].includes(source)) {
+        throw new Error("Use a supported date, time or duration constructor.");
+      }
+      if (["Key", "PathName"].includes(node.name) &&
+          (!safeKey.test(source) || reserved.has(source))) {
+        throw new Error("Use a simple, non-reserved field ID.");
+      }
+      if (node.name === "FilterExpression") {
+        const index = node.node.lastChild?.prevSibling;
+        if (index?.name !== "NumericLiteral" || !/^[1-9][0-9]*$/.test(text.slice(index.from, index.to)))
+          throw new Error("Use a positive integer list position.");
       }
       if (node.name === "ArithOp" && !["+", "-", "*", "/"].includes(source)) {
         throw new Error("Use +, -, *, or / for arithmetic.");
@@ -64,7 +83,8 @@ function validate(text, context) {
 function checkedValue(text, tree, context) {
   const values = new Map();
   const checkable = new Set(["ArithmeticExpression", "Comparison", "Conjunction", "Disjunction",
-    "IfExpression", "FunctionInvocation", "DateTimeLiteral", "List"]);
+    "IfExpression", "FunctionInvocation", "DateTimeLiteral", "List", "Context",
+    "FilterExpression", "PathExpression", "Interval"]);
   const children = (node) => {
     const list = [];
     for (let child = node.firstChild; child; child = child.nextSibling) list.push(child);
@@ -111,7 +131,26 @@ function checkedValue(text, tree, context) {
   return read(tree.topNode);
 }
 
+// Bound nested structures before serializing. Repeated references to prior
+// calculations can otherwise expand exponentially across a few expressions.
+function checkSize(value, budget = {remaining: 128}, depth = 0) {
+  if (--budget.remaining < 0 || depth > 8) throw new Error("Use a smaller list or context.");
+  if (Array.isArray(value) || (value && Object.getPrototypeOf(value) === Object.prototype)) {
+    for (const child of Object.values(value)) checkSize(child, budget, depth + 1);
+  }
+}
+
 function typed(type, value) {
+  if (type === "time" && value instanceof FeelTime) return value;
+  if (type === "date_time" && value instanceof FeelDateTime) return value;
+  if (value instanceof FeelDuration && type === (value.yearsMonths ? "years_months_duration" : "days_time_duration")) return value;
+  if (type === "range" && value instanceof FeelRange) return value;
+  if ((type === "list" && Array.isArray(value)) ||
+      (type === "context" && Object.getPrototypeOf(value) === Object.prototype)) {
+    checkSize(value);
+    if (JSON.stringify(value).length <= 2000) return value;
+    throw new Error("Use a shorter list or context.");
+  }
   if (type === "number" && typeof value === "number" && Number.isFinite(value) && Math.abs(value) <= 1e12) return value;
   if (type === "boolean" && typeof value === "boolean") return value;
   if (type === "text" && typeof value === "string" && value.trim().length && value.length <= 160) return value;
@@ -144,7 +183,11 @@ try {
     if (syntaxOnly) {
       context[key] = 0;
     } else {
-      context[key] = values[key] = typed(type, checkedValue(expression, tree, context));
+      const value = typed(type, checkedValue(expression, tree, context));
+      context[key] = value;
+      // Keep native values for later FEEL expressions and scalar traces for chat.
+      values[key] = ["list", "context"].includes(type) ? JSON.stringify(value)
+        : type === "range" ? value.toString() : value;
     }
   }
   process.stdout.write(JSON.stringify({ values }));

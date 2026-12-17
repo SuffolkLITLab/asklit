@@ -34,10 +34,14 @@ class RuleField(RuleData):
     type: FactType
 
 
+CalculationType = Literal[FactType, "time", "date_time", "days_time_duration",
+                          "years_months_duration", "list", "context", "range"]
+
+
 class CalculatedFact(RuleData):
     key: Key
     label: str = Field(min_length=1, max_length=80)
-    type: FactType
+    type: CalculationType
     expression: str = Field(min_length=1, max_length=500)
 
 
@@ -109,6 +113,8 @@ def validate_condition(by_key, condition):
     if condition.field not in by_key:
         raise ValueError(f"Unknown field: {condition.field}.")
     field_type = by_key[condition.field].type
+    if field_type not in {"number", "text", "date", "boolean"}:
+        raise ValueError("Use this fact in a formula that returns a number, text, date or boolean for the table.")
     if not valid_fact(field_type, condition.value):
         raise ValueError(f"Use a {field_type} value for {condition.field}.")
     if field_type not in {"number", "date"} and condition.op not in {"equals", "not_equals"}:

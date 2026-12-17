@@ -182,11 +182,13 @@ the calculated value and the fixed row answer.
 
 AskLIT runs actual FEEL using
 [@bpmn-io/feelin](https://github.com/bpmn-io/feelin), not Python or a custom
-expression language. The initial subset supports decimal-literal arithmetic,
-comparisons, Boolean conditions, lists for aggregates, and date/duration
-calculations. It does not accept unrestricted FEEL or DMN import: no author
-functions, dynamic invocations, clock calls, list comprehensions, or general
-object access. Unknown names are rejected; an invalid, missing or
+expression language. The [Studio FEEL guide](../asklit/hosted/static/feel.html) covers
+numeric and text operations, comparisons, Boolean conditions, ranges, lists,
+contexts and temporal calculations. Decision rows compare numbers, text,
+Booleans and dates. Other results remain typed for later expressions and
+are displayed as text in the calculation trace. The worker permits simple
+field names and positive literal list positions. It excludes author functions,
+dynamic calls, clock calls, list comprehensions and DMN import. Unknown names are rejected; an invalid, missing or
 mismatched calculation stops the check rather than choosing a fallback.
 The underlying engine uses JavaScript numbers; use explicit `decimal(..., n)`
 rounding or integer minor units where exact comparisons matter, and test

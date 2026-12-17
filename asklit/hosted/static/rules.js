@@ -13,6 +13,12 @@ function renderRules(message = "") {
   const rules = bot.config.rules ??= [];
   let canPublish = false;
   const types = [["number", "Number"], ["text", "Text"], ["boolean", "Yes / No"], ["date", "Date"]];
+  const calculationTypes = [...types,
+    ["time", "Time"], ["date_time", "Date and time"],
+    ["days_time_duration", "Days and time duration"], ["years_months_duration", "Years and months duration"],
+    ["list", "List"], ["context", "Context"], ["range", "Range"],
+  ];
+  const tableFact = (fact) => types.some(([type]) => type === fact.type);
   const ops = [
     ["equals", "is"], ["not_equals", "is not"],
     ["greater_than", "is greater than"], ["greater_than_or_equal", "is at least"],
@@ -95,7 +101,7 @@ function renderRules(message = "") {
       try {
         const result = await api(path + "/draft-row", "POST", {
           description: description.value.trim(), fields: rule.fields,
-          calculated: (rule.computed_facts || []).map(({key, label, type}) => ({key, label, type})),
+          calculated: (rule.computed_facts || []).filter(tableFact).map(({key, label, type}) => ({key, label, type})),
           current_conditions: row?.conditions ?? [],
         });
         if (!active()) return;
@@ -206,8 +212,19 @@ function renderRules(message = "") {
       const allFacts = [...rule.fields, ...calculated];
       const calcs = el("details", undefined, "rule-section rule-calculated");
       calcs.open = calculated.length > 0;
+      const help = el("details", undefined, "feel-help");
+      const guide = el("a", "Open the FEEL guide and examples (new tab)");
+      guide.href = "/static/feel.html";
+      guide.target = "_blank";
+      guide.rel = "noopener";
+      const example = el("p", "If you ask for the number of guests and give that answer the ID ");
+      example.append(el("code", "guests"), ", use ", el("code", "guests + 2"),
+        " to count two hosts as well. Choose Number as the result type.");
+      help.append(el("summary", "What is FEEL?"),
+        el("p", "FEEL stands for Friendly Enough Expression Language. Write a formula like one in a spreadsheet. It uses fact IDs from your questions or earlier calculations."),
+        example, guide);
       calcs.append(el("summary", "Calculated facts (FEEL)"),
-        el("p", "Calculate a value to use in the table. Use input fact IDs or the ID of a calculation above this one.", "muted"));
+        el("p", "Use a formula to calculate a fact before the decision table runs.", "muted"), help);
       calculated.forEach((fact, j) => {
         const group = el("fieldset", undefined, "rule-fact");
         group.append(el("legend", "Calculation " + (j + 1)));
@@ -220,13 +237,18 @@ function renderRules(message = "") {
             if (entry.value === old) entry.value = v;
           });
         }));
-        field(group, "Type", fact.type, (v) => refresh(() => {
+        const typeSelect = field(group, "Type", fact.type, (v) => refresh(() => {
           fact.type = v;
           for (const row of rule.rows) for (const c of row.conditions) if (c.field === fact.key) {
             c.op = "equals";
             c.value = v === "number" ? 0 : v === "boolean" ? false : "";
           }
-        }, key + "-calc-" + j), {choices: types});
+        }, key + "-calc-" + j), {choices: calculationTypes});
+        if (rule.rows.some((row) => row.conditions.some((c) => c.field === fact.key))) {
+          for (const option of typeSelect.options) option.disabled = !tableFact({type: option.value});
+          group.append(el("p", "The table uses this fact directly. Remove its conditions first to use a list, context, range, time, date and time, or duration.", "muted"));
+        } else if (!tableFact(fact)) group.append(el("p",
+          "Use this value in a later formula. For the decision table, calculate a number, text, yes/no or date.", "muted"));
         const expr = field(group, "FEEL expression", fact.expression,
           (v) => mutate(() => fact.expression = v), {multiline: true});
         expr.id = key + "-calc-" + j;
@@ -305,7 +327,7 @@ function renderRules(message = "") {
             const nextType = allFacts.find((f) => f.key === v)?.type;
             condition.value = nextType === "number" ? 0 : nextType === "boolean" ? false : "";
             condition.op = "equals";
-          }, conditionId), {choices: allFacts.map((f) => [f.key, f.label || f.key])});
+          }, conditionId), {choices: allFacts.filter(tableFact).map((f) => [f.key, f.label || f.key])});
           factSelect.id = conditionId;
           factSelect.dataset.ruleFact = "";
           field(controls, "Comparison", condition.op, (v) => mutate(() => condition.op = v), {choices: ["number", "date"].includes(type) ? ops : ops.slice(0, 2)});
@@ -382,15 +404,21 @@ function renderRules(message = "") {
       }), result);
       panel.append(test);
 
-      if (canPublish) panel.append(action("Publish to organization", async () => {
-        if (!confirm("Share this rule with other AskLIT builders in this organization?")) return;
-        const ruleKey = rule.key;
-        if (dirty) await save();
-        if (bot.id !== id) return;
-        await api(path + "/library", "POST", {version: bot.version, key: ruleKey});
-        if (bot.id !== id) return;
-        if (!$("tab-rules").hidden) renderRules("Rule published to the organization library.");
-      }));
+      if (canPublish) {
+        const sharing = el("details", undefined, "rule-sharing");
+        sharing.append(el("summary", "Share with my organization? (optional)"),
+          el("p", "Saving your draft is enough to use this rule here. Sharing saves the draft and lets other builders in your organization copy this rule from the library."));
+        sharing.append(action("Share a copy with my organization", async () => {
+          if (!confirm("Share this rule with your organization? If you’re an administrator, this replaces any library rule with the same ID.")) return;
+          const ruleKey = rule.key;
+          if (dirty) await save();
+          if (bot.id !== id) return;
+          await api(path + "/library", "POST", {version: bot.version, key: ruleKey});
+          if (bot.id !== id) return;
+          if (!$("tab-rules").hidden) renderRules("Rule shared with your organization.");
+        }, "quiet"));
+        panel.append(sharing);
+      }
       panel.append(action("Remove rule " + (i + 1), () => refresh(() => rules.splice(i, 1), "add-rule"), "quiet"));
       root.append(panel);
     });
@@ -411,7 +439,7 @@ function renderRules(message = "") {
     canPublish = response.can_publish;
     library.replaceChildren();
     if (!response.rules.length) library.append(el("p", "No shared rules yet."));
-    if (!canPublish) library.append(el("p", "Only administrators and approved authors can publish to an organization library."));
+    if (!canPublish) library.append(el("p", "Only administrators and approved authors can share rules with the organization."));
     for (const rule of response.rules) {
       const item = el("details");
       item.append(el("summary", rule.title), el("p", rule.description));

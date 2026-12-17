@@ -171,3 +171,66 @@ def test_authorize_before_feel_validation_and_validate_once_per_save(hosted, mon
     assert client.put(path, json=payload).status_code == 422
     assert client.post(path + "/rules/test", json=trial).status_code == 422
     assert client.get(path).json()["version"] == payload["version"]
+
+
+def test_structured_calculations_feed_a_decision_table():
+    rule = example()
+    rule["computed_facts"] = [
+        dict(expression("[weekly_pay, other]", "list"), key="amounts"),
+        dict(expression("{total: sum(amounts), first: amounts[1]}", "context"), key="details"),
+        dict(expression("[10..100]", "range"), key="limits"),
+        expression("(details.total in limits) and (details.first between 1 and 10)", "boolean"),
+    ]
+    rule["rows"][0]["conditions"] = [{"field": "derived_value", "op": "equals", "value": True}]
+    validated = DecisionRule.model_validate(rule)
+    validated.validate_calculations()
+    assert evaluate(validated.model_dump(), {"weekly_pay": 10, "other": 90})["status"] == "matched"
+    assert evaluate(validated.model_dump(), {"weekly_pay": 10, "other": 91})["status"] == "no_match"
+    rule["rows"][0]["conditions"][0]["field"] = "details"
+    with pytest.raises(ValueError, match="Use this fact in a formula"):
+        DecisionRule.model_validate(rule)
+
+
+def test_temporal_values_retain_their_feel_types_between_calculations():
+    calculations = [
+        dict(expression('time("09:00:00")', "time"), key="opening"),
+        dict(expression('date and time(day_input, opening)', "date_time"), key="start_at"),
+        dict(expression('duration("PT90M")', "days_time_duration"), key="length"),
+        dict(expression('duration("P1M")', "years_months_duration"), key="period"),
+        expression("start_at + length + period", "date_time"),
+    ]
+    result = run_feel(calculations, {"day_input": "2024-01-31"}, {"day_input": "date"})
+    assert result["derived_value"] == "2024-02-29T10:30:00"
+    with pytest.raises(FeelError):
+        run_feel([expression('duration("P1M")', "days_time_duration")], {}, {})
+
+
+@pytest.mark.parametrize("formula", [
+    "{constructor: 3}", "{item: 3}.prototype", "[1, 2][true]", "x.unknown",
+    "contains(\"text\", \"t\").constructor",
+])
+def test_invalid_paths_and_filters_are_rejected(formula):
+    with pytest.raises(FeelError):
+        run_feel([expression(formula)], {}, {}, syntax_only=True)
+
+
+def test_nested_results_are_bounded():
+    calculations = [dict(expression("[1, 2, 3]", "list"), key="items")]
+    for i in range(6):
+        previous = calculations[-1]["key"]
+        calculations.append(dict(expression(f"[{previous}, {previous}, {previous}]", "list"), key=f"x{i}"))
+    with pytest.raises(FeelError, match="smaller list"):
+        run_feel(calculations, {}, {})
+
+
+def test_text_and_list_functions_and_calendar_components():
+    calculations = [
+        dict(expression('lower case("Open")', "text"), key="state"),
+        dict(expression('distinct values([state, state, "closed"])', "list"), key="states"),
+        dict(expression('list contains(states, "open") and starts with(state, "op")', "boolean"),
+             key="available"),
+        dict(expression('years and months duration(date("2025-01-01"), date("2026-03-01"))',
+                        "years_months_duration"), key="interval_value"),
+        expression('if available then interval_value.months + count(states) else 0'),
+    ]
+    assert run_feel(calculations, {}, {})["derived_value"] == 4

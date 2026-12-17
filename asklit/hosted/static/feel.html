@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Writing FEEL formulas · AskLit Studio</title>
+  <link rel="stylesheet" href="/static/studio.css">
+</head>
+<body>
+<header><span class="brand">AskLit Studio</span> Rules guide</header>
+<main class="feel-guide">
+  <h1>Writing FEEL formulas</h1>
+  <p>FEEL stands for Friendly Enough Expression Language. Think of a calculated fact as a spreadsheet formula that uses answers to your questions. A decision table can then use the result to choose a response.</p>
+  <nav aria-label="On this page"><a href="#first">First formula</a> · <a href="#types">Result types</a> · <a href="#functions">Functions</a> · <a href="#testing">Troubleshooting</a></nav>
+  <section class="panel" id="first">
+    <h2>Will everyone fit in the room?</h2>
+    <ol>
+      <li>In <strong>Facts to ask for</strong>, ask how many guests are coming. Use the fact ID <code>guests</code> and choose Number.</li>
+      <li>Open <strong>Calculated facts (FEEL)</strong> and add a calculation. Give it the label “People including hosts”, the ID <code>people</code> and type Number.</li>
+      <li>Enter <code>guests + 2</code> to include two hosts. Leave off the leading equals sign.</li>
+      <li>In the decision table, add a condition where People including hosts is at most 30. Give that row the answer “Everyone fits.” Set the fallback to “Choose a larger room.”</li>
+      <li>Open <strong>Test this rule</strong>. Try 28 guests and then 29. The calculated total should change from 30 to 31 and the answer should change with it.</li>
+    </ol>
+    <p>Save your draft to keep the rule. Sharing a copy in the organization library is optional.</p>
+  </section>
+  <h2 id="types">Choose the result type</h2>
+  <p>Use the exact fact ID, such as <code>guests</code>. Each calculation can use the answers and calculations above it. Use double quotes around literal text.</p>
+  <h3>Values you can compare directly in the decision table</h3>
+  <dl>
+    <dt>Number</dt><dd><code>decimal(guests / 4, 2)</code> rounds to two decimal places. Use <code>ceiling(guests / 4)</code> for the number of whole tables needed.</dd>
+    <dt>Text</dt><dd><code>if guests &gt; 28 then "Large" else "Small"</code> chooses a label.</dd>
+    <dt>Yes / No</dt><dd><code>guests between 1 and 28</code> includes both endpoints. You can also use <code>true</code> and <code>false</code>.</dd>
+    <dt>Date</dt><dd><code>date("2026-04-01") + duration("P7D")</code> gives April 8. You can use a date fact in place of the fixed date.</dd>
+  </dl>
+  <h3>Values you can use in another formula</h3>
+  <p>Choose one of these types for an intermediate step. Then add a calculation that returns a value the table can compare. For example, name a range <code>limits</code> and use <code>guests in limits</code> as a Yes / No calculation.</p>
+  <dl>
+    <dt>Time</dt><dd><code>time("09:30:00")</code> represents 9:30 a.m.</dd>
+    <dt>Date and time</dt><dd><code>date and time("2026-04-01T09:30:00")</code> combines both. Read the hour with <code>start_at.hour</code> if its ID is <code>start_at</code>.</dd>
+    <dt>Days and time duration</dt><dd><code>duration("P2D")</code> means two days. <code>duration("PT30M")</code> means 30 minutes.</dd>
+    <dt>Years and months duration</dt><dd><code>duration("P1M")</code> adds one calendar month when used with a date.</dd>
+    <dt>List</dt><dd><code>[guests, 2]</code> groups two values. For a list named <code>counts</code>, use <code>sum(counts)</code> or read its first item with <code>counts[1]</code>.</dd>
+    <dt>Context</dt><dd><code>{capacity: 30, hosts: 2}</code> groups named values. For a context named <code>room</code>, use <code>room.capacity - room.hosts</code>.</dd>
+    <dt>Range</dt><dd><code>[1..28]</code> includes both ends. Use parentheses to exclude an end, as in <code>(0..28]</code>.</dd>
+  </dl>
+  <h2 id="functions">Operators and functions in Studio</h2>
+  <p>Use <code>+ - * /</code> for arithmetic and <code>= != &lt; &lt;= &gt; &gt;=</code> for comparisons. Combine tests with <code>and</code> or <code>or</code>. Put parentheses around each membership test, as in <code>(guests in limits) and (guests &gt; 0)</code>.</p>
+  <ul>
+    <li>Use <code>abs</code>, <code>ceiling</code>, <code>floor</code>, <code>decimal</code>, <code>round up</code> and <code>round down</code> for numbers.</li>
+    <li>Summarize lists with <code>sum</code>, <code>product</code>, <code>min</code>, <code>max</code>, <code>count</code>, <code>mean</code>, <code>median</code>, <code>distinct values</code> or <code>list contains</code>. Use <code>all</code>, <code>any</code> and <code>not</code> for logic.</li>
+    <li>Work with text using <code>string length</code>, <code>starts with</code>, <code>ends with</code>, <code>contains</code>, <code>substring</code>, <code>lower case</code> and <code>upper case</code>. Convert with <code>string</code> or <code>number</code>.</li>
+    <li>Alongside the date and time examples above, try <code>day of week</code>, <code>month of year</code> or <code>years and months duration</code>.</li>
+  </ul>
+  <h2 id="testing">When a calculation fails</h2>
+  <p>Check the spelling and order of your fact IDs, the selected result type and any divisions by zero. Use simple lowercase IDs with underscores. Missing or invalid results stop the check. Test values on both sides of a cutoff and round explicitly when comparing decimals.</p>
+  <p>Studio supports up to eight calculations per rule and 500 characters per formula. Keep lists and contexts small. Formulas cannot call tools, use the system clock, define functions or run loops. Participants can see calculated values, so use public labels and avoid private data.</p>
+</main>
+</body>
+</html>

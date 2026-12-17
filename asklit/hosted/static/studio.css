@@ -867,6 +867,22 @@ footer nav { margin-top: 1rem; font-size: .875rem; }
 .tool-option .directory-settings p { margin: .75rem 0; }
 .directory-settings input { max-width: 100%; }
 #snap-paystub-option { margin: .8rem 0 0 1.55rem; padding-top: .8rem; border-top: 1px solid var(--line); }
+#tab-rules .feel-help, #tab-rules .rule-sharing {
+  margin-block: .75rem;
+  padding: .65rem 1rem;
+  border-radius: .6rem;
+  background: #eef5fb;
+}
+.feel-help summary::before {
+  content: "?";
+  display: inline-block;
+  width: 1.4em;
+  margin-inline-end: .4em;
+  text-align: center;
+  color: white;
+  background: var(--navy);
+  border-radius: 50%;
+}
 #shared-rules { margin-bottom: 1rem; }
 #tab-rules fieldset {
   min-inline-size: 0;
@@ -1002,3 +1018,9 @@ footer nav { margin-top: 1rem; font-size: .875rem; }
 .rule-check-card .choice input[type="checkbox"] { width: auto; display: inline-block; }
 
 .rule-calculated .rule-feel-expression { font-family: ui-monospace, monospace; }
+
+.feel-guide { max-width: 50rem; overflow-wrap: anywhere; }
+.feel-guide dt { font-weight: 650; }
+.feel-guide dd { margin: .25rem 0 1rem; }
+.feel-guide li { margin-bottom: .5rem; }
+.feel-guide code, .feel-help code { background: #e3ebf4; padding: .1rem .25rem; }

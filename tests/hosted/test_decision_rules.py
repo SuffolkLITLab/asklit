@@ -428,3 +428,39 @@ def test_full_rule_authoring_model_access_and_review(hosted):
     assert alice.post(draft, json=inputs).status_code == 502
     runtime.completion = lambda *_: '{"status":"clarify","question":"What is the limit?"}'
     assert alice.post(draft, json=inputs).json()["question"] == "What is the limit?"
+
+
+@pytest.mark.parametrize("route", ["draft", "draft-row"])
+def test_rule_drafting_keeps_clarifications_across_turns(hosted, route):
+    _, _, runtime, _, as_user, _ = hosted
+    alice = as_user("alice")
+    bot = create(alice)
+    path = f"/api/bots/{bot['id']}/rules/{route}"
+    rule = sample()
+    inputs = {"description": "Screen by pay."}
+    proposal = {"rule": rule}
+    if route == "draft-row":
+        inputs["fields"] = rule["fields"]
+        proposal = {"conditions": rule["rows"][0]["conditions"]}
+    seen = []
+
+    def completion(messages, preset):
+        data = json.loads(messages[-1]["content"])
+        seen.append(data)
+        if len(seen) <= 2:
+            return json.dumps({"status": "clarify", "question": ["Which period?", "What limit?"][len(seen) - 1]})
+        return json.dumps({"status": "draft", **proposal})
+
+    runtime.completion = completion
+    replies = []
+    for answer in ("Monthly", "1500"):
+        result = alice.post(path, json={**inputs, "clarifications": replies}).json()
+        replies.append({"question": result["question"], "answer": answer})
+    result = alice.post(path, json={**inputs, "clarifications": replies})
+    assert result.json() == {"status": "draft", **proposal}
+    assert seen[-1]["description"] == inputs["description"]
+    assert seen[-1]["clarifications"] == replies
+    assert seen[1]["clarifications"] == replies[:1]
+    replies[-1]["answer"] = " "
+    assert alice.post(path, json={**inputs, "clarifications": replies}).status_code == 422
+    assert len(seen) == 3

@@ -82,6 +82,8 @@ function renderRules(message = "") {
       apply.disabled = !proposal || !answer.value.trim();
     }, {multiline: true});
     if (answer) answer.maxLength = 1000;
+    const replies = new Map();
+    const followUps = el("div");
     const preview = el("div");
     const feedback = el("p");
     feedback.setAttribute("role", "status");
@@ -106,18 +108,29 @@ function renderRules(message = "") {
       status.textContent = "Row updated. Save the AskLIT to keep it.";
     });
     apply.disabled = true;
-    const draft = action(whole ? "Generate draft" : "Draft conditions", async () => {
+    const generateLabel = whole ? "Generate draft" : "Draft conditions";
+    const draft = action(generateLabel, async () => {
       clearProposal();
       if (!description.value.trim()) {
         feedback.textContent = whole ? "Describe the rule first." : "Describe when the row should match or what should change.";
         description.focus();
         return;
       }
+      const clarifications = [];
+      for (const [question, input] of replies) {
+        if (!input.value.trim()) {
+          feedback.textContent = "Enter your answer before continuing.";
+          input.focus();
+          return;
+        }
+        clarifications.push({question, answer: input.value.trim()});
+      }
       busy = true;
+      for (const input of replies.values()) input.readOnly = true;
       description.readOnly = model.disabled = true;
       feedback.textContent = whole ? "Drafting rule…" : "Drafting conditions…";
       try {
-        const inputs = {description: description.value.trim(), model_preset: model.value};
+        const inputs = {description: description.value.trim(), model_preset: model.value, clarifications};
         const result = whole ? await api(path + "/draft", "POST", inputs)
           : await api(path + "/draft-row", "POST", {
             ...inputs, fields: rule.fields,
@@ -126,9 +139,25 @@ function renderRules(message = "") {
           });
         if (!active()) return;
         if (result.status === "clarify") {
-          feedback.textContent = result.question + " Update the description and try again.";
+          const question = result.question;
+          if (replies.has(question)) {
+            feedback.textContent = "The model asked this again. Add detail to your answer and continue.";
+            replies.get(question).focus();
+            return;
+          }
+          if (replies.size >= 12) {
+            feedback.textContent = question + " Add further details to the original description and try again.";
+            return;
+          }
+          const reply = field(followUps, question, "", clearProposal, {multiline: true});
+          reply.maxLength = 2000;
+          replies.set(question, reply);
+          draft.textContent = "Send answer";
+          feedback.textContent = "Answer the question above to continue drafting.";
+          reply.focus();
           return;
         }
+        draft.textContent = generateLabel;
         if (whole) {
           proposal = result.rule;
           const base = proposal.key.slice(0, 36);
@@ -164,12 +193,13 @@ function renderRules(message = "") {
         if (dialog.open) feedback.textContent = error.message;
       } finally {
         busy = false;
+        for (const input of replies.values()) input.readOnly = false;
         description.readOnly = model.disabled = false;
       }
     });
     const cancel = action("Cancel", () => dialog.close(), "quiet");
     actions.append(cancel, draft, apply);
-    dialog.append(feedback, preview, actions);
+    dialog.append(followUps, feedback, preview, actions);
     document.body.append(dialog);
     dialog.addEventListener("close", () => {
       dialog.remove();

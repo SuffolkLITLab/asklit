@@ -125,7 +125,9 @@ for no match. The table tester evaluates supplied facts without a model call.
 Choose **Rules → Draft rule with AI** to describe a complete table. Include
 the criteria and what to say for each outcome. **Generate draft** sends
 your description to the selected drafting model. If it asks a question,
-add the missing detail to the description and generate again. Review the
+type your reply below the question and choose **Send answer**. The model
+receives the original description and all replies in this dialog. You can
+edit earlier answers before sending another reply. Review the
 questions, calculations, row order and fallback, then choose **Add to editor**.
 Test boundary cases before saving. Studio validates the structure and FEEL
 syntax. Authors verify that the logic reflects their intended policy.

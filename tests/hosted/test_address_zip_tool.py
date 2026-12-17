@@ -51,3 +51,25 @@ def test_busy_lookup_never_sends_address(monkeypatch):
     result = run({"address": OFFICE, "consent": True}, lookup=no_lookup)
     assert "busy" in result["answer"]
     assert OFFICE not in str(result)
+
+
+def test_second_comma_is_optional_and_address_stays_as_reviewed():
+    address = "120 main st, cambridge ma"
+    sent = []
+
+    def lookup(value):
+        sent.append(value)
+        return fake_response(value, ["00000"])
+
+    run({"address": address, "consent": True}, lookup=lookup)
+    assert sent == [address]
+
+
+@pytest.mark.parametrize("question", [
+    "What's the ZIP for Cambridge MA?",
+    "ZIP for 120 Main St, Cambridge MA and 25 Other St, Boston MA?",
+    "ZIP for 120 Main St, Cambridge MA. My case is 123",
+])
+def test_avoid_prefilling_incomplete_or_ambiguous_addresses(question):
+    from asklit.hosted.address_zip_tool import address_from_question
+    assert address_from_question(question) is None

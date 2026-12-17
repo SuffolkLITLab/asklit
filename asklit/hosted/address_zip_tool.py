@@ -26,11 +26,11 @@ class _NoRedirect(HTTPRedirectHandler):
 
 def card():
     return {
-        "key": KEY, "title": TITLE, "manual_only": True, "aliases": ["ZIP code", "ZIP lookup"],
+        "key": KEY, "title": TITLE, "manual_only": True, "aliases": ["ZIP code", "ZIP lookup", "ZIP"],
         "external_provider": "U.S. Census Bureau",
         "fields": [
             {"key": "address", "label": "Street address, city, and state", "type": "text",
-             "question": "Enter the U.S. street address, city, and two-letter state abbreviation. Leave out names or case details."},
+             "question": "Enter the U.S. street address, city, and two-letter state abbreviation. For example, 120 Main St, Cambridge MA."},
             {"key": "consent", "label": "Send this address to the U.S. Census Bureau", "type": "boolean",
              "question": "May we send only this address to the U.S. Census Bureau to look up a ZIP code?"},
         ],
@@ -42,11 +42,25 @@ def _address(raw):
         raise ValueError("Enter only a street address, city, and state.")
     address = raw.strip()
     # Deliberately require separate street/city/state. No URLs, lines, case notes or recipient names.
-    if not re.fullmatch(r"[0-9]+[A-Za-z-]* [\w .#'’/-]+, *[^\W\d_][\w .'’-]*, *[A-Za-z]{2}(?: +[0-9]{5}(?:-[0-9]{4})?)?", address):
-        raise ValueError("Use Street Address, City, ST. Leave out names or other details.")
+    if not re.fullmatch(r"[0-9]+[A-Za-z-]* [\w .#'’/-]+, *[^\W\d_][\w .'’-]*(?:, *| )[A-Za-z]{2}(?: +[0-9]{5}(?:-[0-9]{4})?)?", address):
+        raise ValueError("Separate the street and city with a comma and use a two-letter state, as in 120 Main St, Cambridge MA.")
     if "www." in address.lower() or "/" in address:
         raise ValueError("Enter the street address as plain text.")
     return address
+
+
+def address_from_question(question):
+    """Suggest only a complete address from the participant's own words."""
+    text = question.strip().rstrip("?.!")
+    # Avoid selecting one of several addresses or including unrelated numbers.
+    start = re.search(r"(?<!\S)[0-9]+[a-zA-Z-]* +", text)
+    if not start:
+        return None
+    candidate = text[start.start():]
+    try:
+        return _address(candidate)
+    except ValueError:
+        return None
 
 
 def _lookup(address):

@@ -3,7 +3,7 @@
 import json
 import re
 
-from . import income_period_tool, poverty_guidelines, resource_directory, tool_registry
+from . import address_zip_tool, income_period_tool, poverty_guidelines, resource_directory, tool_registry
 from .built_in_checks import BUILT_IN_CHECKS, DEADLINE, POVERTY
 from .models import Organization
 from .rules import (
@@ -131,6 +131,8 @@ class ChatTools:
         if len(exact) == 1:
             return self._dispatch(exact[0], {}, question)
         named = self._named(question)
+        if named == [address_zip_tool.KEY] and address_zip_tool.address_from_question(question):
+            return self._dispatch(named[0], {}, question)
         if len(named) == 1 and self._requested(named[0], question):
             return self._dispatch(named[0], {}, question)
         return None
@@ -187,6 +189,10 @@ class ChatTools:
         requested = self._requested(key, question)
         fields = [f for f in card["fields"] if not f.get("on_demand")]
         facts = quoted_inputs(fields, quotes, question) if key in AUTOMATIC else {}
+        if key == address_zip_tool.KEY:
+            address = address_zip_tool.address_from_question(question)
+            if address:
+                facts["address"] = address
         for field in fields:
             name = field["key"]
             if key == POVERTY and name == "zone":
@@ -242,8 +248,9 @@ class ChatTools:
         context = " ".join(f"{f['label']}: {facts[f['key']]}." for f in fields
                            if "default" in f and f["key"] in facts)
         if card.get("external_provider"):
-            answer = (f"Use “{card['title']}” in Tools and rules. Enter the details in the form "
-                      f"and review them before sharing with {card['external_provider']}.")
+            action = "Review the address" if "address" in facts else "Enter the address"
+            answer = (f"{action} in Tools and rules, then choose whether to share it "
+                      f"with the {card['external_provider']}.")
         else:
             answer = " ".join(part for part in (f"Let’s use “{card['title']}” in Tools and rules.",
                                                  context, missing["question"]) if part)

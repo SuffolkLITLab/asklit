@@ -7,6 +7,7 @@ function element(tag) {
   return {
     tag, children: [],
     append(...items) { this.children.push(...items); },
+    prepend(...items) { this.children.unshift(...items); },
     replaceChildren(...items) { this.children = items; },
     addEventListener(event, handler) { this[event] = handler; },
     setAttribute() {},
@@ -202,3 +203,29 @@ for (const dictated of [false, true]) {
     assert.equal(!!byText('State: MA. Is that right?'), dictated);
   });
 }
+
+test('a failed ZIP submission returns to the editable address and clears permission', async () => {
+  const window = {};
+  vm.runInNewContext(fs.readFileSync('asklit/hosted/static/rule-check.js', 'utf8'), {
+    window, document: {createElement: element},
+  });
+  const root = element('div');
+  const check = {key: 'zip', title: 'ZIP', manual_only: true, external_provider: 'Census', fields: [
+    {key: 'address', label: 'Address', type: 'text', question: 'Which address?'},
+    {key: 'consent', label: 'Allow sharing', type: 'boolean', question: 'Share?'},
+  ]};
+  const form = () => root.find(child => child.tag === 'form');
+  const submit = () => form().onsubmit({preventDefault() {}});
+  window.AskLitChecks.mount(root, [check], '1', async () => { throw new Error('Check the city.'); }, 'demo');
+  root.children[0].scrollIntoView = () => {};
+  window.AskLitChecks.showTool(element('div'), {guided_check: {
+    key: 'zip', snapshot: '1', focus: 'consent', suggestions: {address: '120 Main'},
+  }}, root);
+  root.find(child => child.tag === 'fieldset').querySelector = () => ({value: 'true'});
+  submit();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.ok(root.find(child => child.textContent === 'Check the city.'));
+  assert.equal(root.find(child => child.tag === 'input').value, '120 Main');
+  submit();
+  assert.equal(root.find(child => child.type === 'radio').checked, false);
+});

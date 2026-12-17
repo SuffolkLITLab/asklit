@@ -322,3 +322,19 @@ def test_fpl_current_year_and_explicit_year_in_chat(hosted, monkeypatch):
         assert check["focus"] == "zone"
         assert "zone" not in check["suggestions"]
     assert send("Was I below the FPL last year?", "relative")["guided_check"]["focus"] == "year"
+
+
+def test_zip_chat_prefills_address_but_waits_for_consent(hosted, monkeypatch):
+    key = address_zip_tool.KEY
+    client, runtime, bot, path = setup_chat(hosted, [key])
+    runtime.completion = lambda *_: pytest.fail("Explicit ZIP lookup should skip the model")
+    monkeypatch.setitem(address_zip_tool.run.__kwdefaults__, "lookup", lambda _: pytest.fail("address sent"))
+    question = "what's the zip for 120 main st, cambridge ma?"
+    preview = client.post(path + "/preview", json={"message": question}).json()
+    public = public_chat(client, bot, path)(question)
+    for result in (preview, public):
+        check = result["guided_check"]
+        assert check["key"] == key and check["focus"] == "consent"
+        assert check["suggestions"] == {"address": "120 main st, cambridge ma"}
+        assert "120 main" not in result["answer"]
+        assert "tool_used" not in result

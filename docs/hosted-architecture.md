@@ -107,7 +107,7 @@ the enabled titles and aliases. One recognizable match opens a form.
 Ambiguous requests open the chooser. Only verified input from a strict
 tool request can trigger automatic execution.
 
-Authored rules, the SNAP estimator and address lookups use the guided flow. The address lookup always requires separate consent. Studio
+Authored rules, the SNAP estimator and address lookups use the guided flow. For a ZIP request ending in a complete street address, Studio fills the form from the message locally and opens the consent step. The visitor can use **Back** to edit the address. A failed submission returns to the address and clears permission. The address lookup always requires separate consent. Studio
 never accepts a model's assertion that someone granted permission. Only
 enter an address in the lookup form if you want to keep it out of model chat.
 

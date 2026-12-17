@@ -488,7 +488,7 @@ window.AskLitChecks = (() => {
       let readAnswer;
       if (message) card.append(node("p", message));
       card.append(position);
-      if (step > 0 && fields.slice(0, step).some(f => Object.hasOwn(suggestions, f.key) || Object.hasOwn(f, "default"))) {
+      if (!consent && step > 0 && fields.slice(0, step).some(f => Object.hasOwn(suggestions, f.key) || Object.hasOwn(f, "default"))) {
         const previous = fields.slice(0, step).map(f => {
           const value = answers[f.key];
           const label = f.choices?.find(([key]) => key === value)?.[1] ?? value;
@@ -597,7 +597,14 @@ window.AskLitChecks = (() => {
       } catch (error) {
         if (root.contains(title)) {
           if (mode === "conversation") conversation(error.message);
-          else question(error.message);
+          else {
+            if (selection.external_provider) {
+              // A failed submission needs editable inputs and fresh permission.
+              delete answers.consent;
+              step = 0;
+            }
+            question(error.message);
+          }
         }
         return;
       }

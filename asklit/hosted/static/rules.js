@@ -406,7 +406,7 @@ function renderRules(message = "") {
 
       if (canPublish) {
         const sharing = el("details", undefined, "rule-sharing");
-        sharing.append(el("summary", "Share with my organization? (optional)"),
+        sharing.append(el("summary", "Share with my organization"),
           el("p", "Saving your draft is enough to use this rule here. Sharing saves the draft and lets other builders in your organization copy this rule from the library."));
         sharing.append(action("Share a copy with my organization", async () => {
           if (!confirm("Share this rule with your organization? If you’re an administrator, this replaces any library rule with the same ID.")) return;

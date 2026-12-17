@@ -27,17 +27,22 @@ def test_operator_tool_revoke_applies_to_an_existing_publication(hosted):
     assert c.get(path).status_code == 403
 
     operator(hosted)
-    assert c.get(path).json()[0]["approved"] is True
+
+    def calendar_approved(response):
+        response.raise_for_status()
+        return next(tool["approved"] for tool in response.json() if tool["key"] == KEY)
+
+    assert calendar_approved(c.get(path)) is True
     assert c.put(path + "/" + KEY, json={"approved": False}, headers={"x-csrf-token": "bad"}).status_code == 403
     assert c.put(path + "/unknown_tool", json={"approved": False}).status_code == 404
     revoked = c.put(path + "/" + KEY, json={"approved": False})
-    assert revoked.status_code == 200 and revoked.json()[0]["approved"] is False
+    assert calendar_approved(revoked) is False
     assert settings.org_tool_grants["school"] == {KEY}  # Still overridden.
     assert c.get(public).json()["rule_checks"] == []
     assert c.post(public + "/rule-check", json=check).status_code == 404
     assert c.get(route).json()["available_tools"] == []
     assert c.post(route + f"/revisions/{rev}/activate").status_code == 403
-    assert c.put(path + "/" + KEY, json={"approved": True}).json()[0]["approved"] is True
+    assert calendar_approved(c.put(path + "/" + KEY, json={"approved": True})) is True
     assert c.post(public + "/rule-check", json=check).status_code == 200
     with store.transaction() as db:
         operations = [(a.action, a.target) for a in db.scalars(select(Audit).where(Audit.action.in_(("tool.approve", "tool.revoke"))))]

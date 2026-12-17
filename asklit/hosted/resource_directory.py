@@ -10,7 +10,7 @@ from urllib.parse import urlsplit
 
 KEY = "resource_directory_v1"
 TITLE = "Find local resources"
-DESCRIPTION = "Find local services by city or town and type of help, including community resources and municipal 311 services."
+DESCRIPTION = "Search your organization’s uploaded listings by city or town and category."
 HEADERS = ("town", "intent", "title", "url", "phone", "description", "updated")
 CODE_HEADERS = (*HEADERS, "service_code")
 DIRECTORY_BYTES = 2 * 1024 * 1024
@@ -155,7 +155,7 @@ def has_open311(rows):
 
 
 def card(directory=()):
-    return {"key": KEY, "title": TITLE, "manual_only": True, "aliases": ["local resources", "311 services"], "fields": [
+    return {"key": KEY, "title": TITLE, "manual_only": True, "aliases": ["local resources", "organization directory"], "fields": [
         {"key": "town", "label": "City or town", "type": "text",
          "question": "What city or town are you looking in? Enter the full name."},
         {"key": "intent", "label": "Kind of help", "type": "text",

@@ -6,7 +6,7 @@ from datetime import timedelta
 from types import MappingProxyType
 from typing import Callable
 
-from . import address_zip_tool, income_period_tool, resource_directory
+from . import address_zip_tool, income_period_tool, resource_directory, service_finders
 from .contributors import DEFAULT_ID
 from .deadline_example import _date
 
@@ -58,6 +58,11 @@ def _calendar_run(facts):
     }
 
 
+def _finder(card, run):
+    info = card()
+    return Tool(info["key"], info["title"], info["description"], card, run)
+
+
 REGISTRY = MappingProxyType({
     KEY: Tool(KEY, TITLE, "Add whole calendar days to a date, including weekends and holidays.", _calendar_card, _calendar_run),
     income_period_tool.KEY: Tool(income_period_tool.KEY, income_period_tool.TITLE,
@@ -66,6 +71,8 @@ REGISTRY = MappingProxyType({
                                address_zip_tool.card, address_zip_tool.run),
     resource_directory.KEY: Tool(resource_directory.KEY, resource_directory.TITLE, resource_directory.DESCRIPTION,
                                   resource_directory.card, resource_directory.run, requires_directory=True),
+    service_finders.COMMUNITY: _finder(service_finders.community_card, service_finders.community),
+    service_finders.MUNICIPAL: _finder(service_finders.municipal_card, service_finders.municipal),
 })
 
 

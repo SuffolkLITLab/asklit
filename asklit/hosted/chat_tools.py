@@ -3,7 +3,14 @@
 import json
 import re
 
-from . import address_zip_tool, income_period_tool, poverty_guidelines, resource_directory, tool_registry
+from . import (
+    address_zip_tool,
+    income_period_tool,
+    poverty_guidelines,
+    resource_directory,
+    service_finders,
+    tool_registry,
+)
 from .built_in_checks import BUILT_IN_CHECKS, DEADLINE, POVERTY
 from .models import Organization
 from .rules import (
@@ -21,6 +28,8 @@ AUTOMATIC = frozenset(
         tool_registry.KEY,
         income_period_tool.KEY,
         resource_directory.KEY,
+        service_finders.COMMUNITY,
+        service_finders.MUNICIPAL,
         POVERTY,
         DEADLINE,
     }
@@ -189,6 +198,8 @@ class ChatTools:
         requested = self._requested(key, question)
         fields = [f for f in card["fields"] if not f.get("on_demand")]
         facts = quoted_inputs(fields, quotes, question) if key in AUTOMATIC else {}
+        if key in (service_finders.COMMUNITY, service_finders.MUNICIPAL):
+            service_finders.complete_inputs(key, facts, question)
         if key == address_zip_tool.KEY:
             address = address_zip_tool.address_from_question(question)
             if address:
@@ -228,6 +239,7 @@ class ChatTools:
             if run and self.throttle:
                 self.throttle(db)
             directory = org.resource_directory if tool and tool.requires_directory else None
+        clarification = None
         if run:
             try:
                 if tool:
@@ -235,6 +247,9 @@ class ChatTools:
                 else:
                     result = BUILT_IN_CHECKS[key][1](facts)
                 return tool_answer(key, card, result)
+            except service_finders.AmbiguousTown as error:
+                facts.pop("town")
+                clarification = str(error)
             except ValueError:
                 # The normal guided form can explain and correct invalid input.
                 facts = {}
@@ -253,7 +268,7 @@ class ChatTools:
                       f"with the {card['external_provider']}.")
         else:
             answer = " ".join(part for part in (f"Let’s use “{card['title']}” in Tools and rules.",
-                                                 context, missing["question"]) if part)
+                                                 context, clarification or missing["question"]) if part)
         return {
             "answer": answer,
             "guided_check": guided,

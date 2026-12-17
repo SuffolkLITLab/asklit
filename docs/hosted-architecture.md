@@ -287,6 +287,12 @@ revoked grant. Downgrading the schema drops these overrides.
 
 ### Resource, income, and ZIP tools
 
+The [resource guide](resource-directory.md) explains the three independently approved tools.
+`community_211_v1` selects public directories and topic links locally. `municipal_311_v1`
+checks a fixed Open311 endpoint selected by municipality. Each worker caches up to
+256 catalogs, refreshing on access in the next hourly window. Both support automatic
+selection and guided questions. `resource_directory_v1` searches an organization's uploaded listings.
+
 Platform operators can upload the public directory under **Admin → Organizations
 → Manage organization** or beside **Find local resources** in **Tools**
 after approval. Start from the [sample directory](../examples/ma-public-resource-directory.csv)

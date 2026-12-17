@@ -16,7 +16,7 @@ from .local_accounts import username
 from .security import audit, digest, token
 from .usage import platform_operator, usage_report
 from .tool_registry import REGISTRY, granted_tools, may_share_rules
-from .resource_directory import CSV_BYTES, categories, export_csv, parse_csv
+from .resource_directory import DIRECTORY_BYTES, categories, export_csv, has_open311, parse_csv, parse_open311
 
 
 class NewOrganization(BaseModel):
@@ -172,20 +172,33 @@ def admin_organizations_router(settings, store):
                 "Cache-Control": "no-store",
             })
 
+    @router.get("/organizations/{org_id}/resource-directory.json")
+    def download_open311(org_id: str, request: Request, response: Response):
+        with store.transaction() as db:
+            platform_operator(db, request)
+            rows = active_tool_org(db, org_id).resource_directory
+            if not has_open311(rows):
+                raise HTTPException(404, "This directory has no Open311 source.")
+            response.headers["Content-Disposition"] = 'attachment; filename="services.json"'
+            response.headers["Cache-Control"] = "no-store"
+            return [row["open311"] for row in rows]
+
     @router.put("/organizations/{org_id}/resource-directory")
-    async def save_resource_directory(org_id: str, request: Request):
+    async def save_resource_directory(org_id: str, request: Request, town: str = "", website: str = ""):
         with store.transaction() as db:
             platform_operator(db, request, True)
             active_tool_org(db, org_id)
-        if request.headers.get("content-type", "").split(";", 1)[0].strip() != "text/csv":
-            raise HTTPException(415, "Upload a CSV exported from your spreadsheet.")
+        media = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+        if media not in ("text/csv", "application/json"):
+            raise HTTPException(415, "Upload a CSV or an Open311 JSON service list.")
         raw = bytearray()
         async for chunk in request.stream():
-            if len(raw) + len(chunk) > CSV_BYTES:
-                raise HTTPException(413, "Choose a CSV file up to 2 MB.")
+            if len(raw) + len(chunk) > DIRECTORY_BYTES:
+                raise HTTPException(413, "Choose a file up to 2 MB.")
             raw.extend(chunk)
         try:
-            rows = parse_csv(bytes(raw))
+            rows = (parse_open311(bytes(raw), town, website) if media == "application/json"
+                    else parse_csv(bytes(raw)))
         except ValueError as error:
             raise HTTPException(422, str(error)) from None
         with store.transaction() as db:

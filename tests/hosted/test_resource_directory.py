@@ -78,3 +78,38 @@ def test_category_variants_share_duplicate_and_listing_limits():
     first = b"Cambridge,FOOD assistance,Meals,https://example.org/meals,,,\n"
     with pytest.raises(ValueError, match="already listed"):
         parse_csv(sheet + first + first.replace(b"FOOD assistance", b"food_assistance"))
+
+
+def test_open311_import_preserves_source_and_limits_public_fields(hosted):
+    _, store, _, c, as_user, _ = hosted
+    path = "/api/operator/organizations/school/resource-directory"
+    params = {"town": "Cambridge", "website": "https://example.org/311"}
+    services = [{
+        "service_code": "001", "service_name": "Street repair",
+        "description": "Report damage.\n" + "A" * 500,
+        "group": "Roads", "metadata": True, "extension": {"values": ["one", "two"]},
+        "url": "javascript:ignored",
+    }]
+    as_user("owner")
+    assert c.put(path, params=params, json=services).status_code == 403
+    operator(hosted)
+    assert c.put(path, params=params, json=services).json() == {
+        "count": 1, "categories": [["street_repair", "Street repair"]],
+    }
+    with store.transaction() as db:
+        rows = db.get(Organization, "school").resource_directory
+        assert rows[0]["open311"] == services[0]
+        assert run({"town": "Cambridge", "intent": "street repair"}, rows)["resources"] == [{
+            "title": "Street repair", "url": params["website"], "description": "Report damage. " + "A" * 235,
+        }]
+    assert parse_csv(c.get(path + ".csv").content)[0]["service_code"] == "001"
+    for bad in ([], {}, [None], services + [{}], [{**services[0], "service_code": "=1"}]):
+        assert c.put(path, params=params, json=bad).status_code == 422
+    assert c.put(path, json=services).status_code == 422
+    assert c.put(path, params={**params, "website": "javascript:bad"}, json=services).status_code == 422
+    assert c.get(path + ".json").json() == services
+    as_user("alice")
+    assert c.get(path + ".json").status_code == 403
+    operator(hosted)
+    c.put(path, headers={"Content-Type": "text/csv"}, content=SAMPLE).raise_for_status()
+    assert c.get(path + ".json").status_code == 404

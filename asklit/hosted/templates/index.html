@@ -205,26 +205,27 @@
         <template id="directory-template">
           <p class="directory-count"></p>
           <details class="directory-settings">
-            <summary>How to use this tool and manage its CSV</summary>
-            <p>AskLit stores the public listings separately from the knowledge base. Upload a fresh CSV whenever you change the spreadsheet.</p>
-            <p>Select this tool and save. In Preview, ask a question like “Where can I find food assistance in Cambridge?” Use a town and category in your CSV.</p>
+            <summary>How to use this tool and manage the directory</summary>
+            <p>AskLit stores the public listings separately from the knowledge base. Your Studio host can upload a CSV spreadsheet or an Open311 JSON service list.</p>
+            <p>Select this tool and save. In Preview, ask a question like “Where can I find food assistance in Cambridge?” Use a town and category in your directory.</p>
             <p class="directory-categories"></p>
             <p><a class="directory-template-link" download="resource-template.csv">Download blank CSV</a></p>
             <p>Enter one listing per row. In <code>intent</code>, write any service category, such as Food assistance, Housing, Pothole repair or Legal aid. Each distinct category becomes a choice. Use the same wording across towns.</p>
             <p>Include the town served, title and public HTTPS link. Keep the phone, description and updated (YYYY-MM-DD) columns even if blank. You can add <code>service_code</code> as a final column for local IDs.</p>
             <p>Use public information only. Export as UTF-8 CSV, up to 2 MB and 5,000 rows. Each upload immediately replaces all listings for this organization, including in published AskLits.</p>
-            <p class="directory-contact">Contact <a href="mailto:{{ tool_request_email }}?subject=AskLit%20resource%20directory">{{ tool_request_email }}</a> to request a copy or have your Studio host upload a new CSV.</p>
+            <p class="directory-contact">Contact <a href="mailto:{{ tool_request_email }}?subject=AskLit%20resource%20directory">{{ tool_request_email }}</a> to request a copy or have your Studio host upload a new directory.</p>
             <div class="directory-operator" hidden>
-              <p><a class="directory-download">Download current CSV</a></p>
+              <p><a class="directory-download">Download current CSV</a> <a class="directory-json" hidden>Download Open311 JSON</a></p>
               <label>Choose a public directory CSV<input type="file" accept=".csv,text/csv"></label>
               <button type="button">Upload CSV</button>
               <p role="status"></p>
-              <h4>Start with an Open311 service list</h4>
-              <p>Choose a city’s GeoReport v2 <code>services.json</code> file. Studio converts it in your browser. Review the CSV, add any other listings you want to keep, then upload the complete file above.</p>
+              <h4>Import an Open311 service list</h4>
+              <p>Choose a city’s GeoReport v2 <code>services.json</code> file. Import JSON to keep the full service records. Each service name becomes a category and links to the city website you enter. You can also download a simplified CSV for editing.</p>
               <div class="open311-import">
                 <label>City or town<input type="text" maxlength="80" class="open311-town"></label>
                 <label>Public 311 website for this city<input type="text" class="open311-url" inputmode="url" maxlength="1000" placeholder="https://…"></label>
                 <label>Service list (JSON)<input type="file" accept=".json,application/json"></label>
+                <button type="button" class="upload-json">Import JSON</button>
                 <button type="button" class="secondary">Download CSV for review</button>
                 <p role="status"></p>
               </div>
@@ -430,7 +431,7 @@
 <p class="muted">Approved tools appear under Tools → Calculations and lookups. Authors choose which to include in each AskLit. Revoking approval turns a tool off immediately, including in published AskLits.</p><div id="admin-tool-grants-list"></div></section>
 <p id="admin-tool-grants-status" role="status"></p>
 <details id="admin-resource-directory" hidden><summary>Public resource directory</summary>
-<p>To enable Find local resources, approve the tool above and upload a CSV of public contact information. Replacing it updates the lookup on published AskLITs.</p>
+<p>To enable Find local resources, approve the tool above. Upload a public CSV here or import Open311 JSON under Tools → Find local resources. Replacing it updates the lookup on published AskLITs.</p>
 <p>Headers in order: <code>town,intent,title,url,phone,description,updated</code>. Enter any category under <code>intent</code>. You can append <code>service_code</code> for Open311 IDs. Phone, description, and update date can be blank.</p>
 <form id="admin-resource-upload"><label>Directory CSV<input id="admin-resource-file" type="file" accept=".csv,text/csv" required></label>
 <button type="submit">Replace directory</button></form><p id="admin-resource-status" role="status"></p></details>

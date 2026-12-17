@@ -101,6 +101,7 @@ def bot_view(db, bot, settings):
             "organization": org.name,
             "count": len(org.resource_directory or []),
             "headers": resource_directory.HEADERS,
+            "open311": resource_directory.has_open311(org.resource_directory),
             "categories": resource_directory.categories(org.resource_directory or []),
         } if directory else None,
         "supports_tool_grants": bot.org_id != DEFAULT_ID and not org.archived,

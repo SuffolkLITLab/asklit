@@ -333,10 +333,15 @@ function renderDirectory(item, checkbox, directory) {
   const orgId = bot.org_id;
   item.append($("directory-template").content.cloneNode(true));
   const download = item.querySelector(".directory-download");
-  download.href = "/api/operator/organizations/" + encodeURIComponent(orgId) + "/resource-directory.csv";
+  const source = item.querySelector(".directory-json");
+  const base = "/api/operator/organizations/" + encodeURIComponent(orgId) + "/resource-directory";
+  download.href = base + ".csv";
+  source.href = base + ".json";
   item.querySelector(".directory-template-link").href =
     "data:text/csv;charset=utf-8," + encodeURIComponent(directory.headers.join(",") + "\n");
-  function update(count, categories = directory.categories) {
+  function update(count, categories = directory.categories, open311 = directory.open311) {
+    directory.open311 = open311;
+    source.hidden = !open311;
     directory.count = count;
     directory.categories = categories;
     const labels = categories.slice(0, 10).map(([, label]) => label);
@@ -346,7 +351,7 @@ function renderDirectory(item, checkbox, directory) {
     checkbox.disabled = !count;
     download.hidden = !count;
     item.querySelector(".directory-count").textContent = directory.organization + " · " +
-      (count ? count + (count === 1 ? " public listing" : " public listings") : "Upload a CSV to enable this tool.");
+      (count ? count + (count === 1 ? " public listing" : " public listings") : "Upload a CSV or Open311 JSON to enable this tool.");
   }
   update(directory.count);
   if (!me.platform_admin) return;
@@ -354,7 +359,14 @@ function renderDirectory(item, checkbox, directory) {
   const controls = item.querySelector(".directory-operator");
   controls.hidden = false;
   const converter = controls.querySelector(".open311-import");
-  converter.querySelector("button").onclick = async () => {
+  const upload = converter.querySelector(".upload-json");
+  upload.onclick = () => uploadDirectory(orgId, directory.organization,
+    converter.querySelector('input[type="file"]'), upload, converter.querySelector('[role="status"]'),
+    () => item.isConnected, update, {
+      town: converter.querySelector(".open311-town").value.trim(),
+      website: converter.querySelector(".open311-url").value.trim(),
+    });
+  converter.querySelector(".secondary").onclick = async () => {
     const status = converter.querySelector('[role="status"]');
     const file = converter.querySelector('input[type="file"]').files[0];
     try {
@@ -2593,20 +2605,25 @@ $("admin-resource-upload").onsubmit = (event) => {
     $("admin-resource-upload").querySelector("button"), $("admin-resource-status"),
     () => adminSchool?.id === id);
 };
-async function uploadDirectory(id, name, input, button, status, isCurrent, onSave) {
+async function uploadDirectory(id, name, input, button, status, isCurrent, onSave, open311) {
   const file = input.files[0];
-  if (!id || !file) return;
-  if (!file.name.toLowerCase().endsWith(".csv") || file.size > 2 * 1024 * 1024) {
-    status.textContent = "Choose a CSV file up to 2 MB.";
+  if (!id) return;
+  if (!file || !file.name.toLowerCase().endsWith(open311 ? ".json" : ".csv") || file.size > 2 * 1024 * 1024) {
+    status.textContent = open311 ? "Choose a JSON file up to 2 MB." : "Choose a CSV file up to 2 MB.";
+    return;
+  }
+  if (open311 && (!open311.town || !open311.website.startsWith("https://"))) {
+    status.textContent = "Enter the town and its public HTTPS service website.";
     return;
   }
   if (!confirm(`Replace the entire public directory for ${name}? This immediately affects all AskLits using it, including published ones. Use only public information.`)) return;
   button.disabled = true;
   status.textContent = "Saving directory…";
   try {
-    const response = await fetch(`/api/operator/organizations/${encodeURIComponent(id)}/resource-directory`, {
+    const query = open311 ? "?" + new URLSearchParams(open311) : "";
+    const response = await fetch(`/api/operator/organizations/${encodeURIComponent(id)}/resource-directory` + query, {
       method: "PUT",
-      headers: {"Content-Type": "text/csv", "X-CSRF-Token": me.csrf},
+      headers: {"Content-Type": open311 ? "application/json" : "text/csv", "X-CSRF-Token": me.csrf},
       body: file,
     });
     const body = await response.json();
@@ -2615,7 +2632,7 @@ async function uploadDirectory(id, name, input, button, status, isCurrent, onSav
       typeof body.detail === "string" ? body.detail : "Could not save the directory.";
     if (response.ok) {
       input.value = "";
-      onSave?.(body.count, body.categories);
+      onSave?.(body.count, body.categories, !!open311);
       if (bot?.org_id === id && bot.resource_directory) {
         const card = bot.rule_checks.find(check => check.key === bot.resource_directory.tool.key);
         if (card) {

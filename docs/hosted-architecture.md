@@ -290,13 +290,13 @@ revoked grant. Downgrading the schema drops these overrides.
 Platform operators can upload the public directory under **Admin → Organizations
 → Manage organization** or beside **Find local resources** in **Tools**
 after approval. Start from the [sample directory](../examples/ma-public-resource-directory.csv)
-and follow the [CSV instructions](resource-directory.md). Use only public
+and follow the [CSV and Open311 JSON instructions](resource-directory.md). Use only public
 contact information. Each upload replaces the organization’s directory,
 including listings used by published AskLits. The directory belongs to
 the organization and stays there when authors export a workspace. Approve
 the tool and upload listings to enable it. The lookup matches the city or
 town and kind of help. For same-name towns in different states, include the
-state consistently in the CSV and search text.
+state consistently in the directory and search text.
 
 The income converter multiplies a recurring payment by the number of
 payments per year and divides by 12. It displays the monthly average without

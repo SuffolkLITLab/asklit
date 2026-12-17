@@ -26,22 +26,22 @@ Use one row per resource, town, and kind of help. If a provider serves two towns
 ## Starting with a city’s Open311 service list
 
 [Open311 GeoReport v2](https://github.com/open311/open311.github.io/blob/master/GeoReport/v2/index.md)
-lets cities assign their own service names and codes. Studio can convert a
+lets cities assign their own service names and codes. Studio can import a
 saved JSON response from the city's **GET services** endpoint. For other
 community resources, choose local categories that reflect the services your
 organization offers. [Open Referral’s classification guidance](https://docs.openreferral.org/en/latest/hsds/field_guidance.html)
 describes how service directories can use different taxonomies.
 
-1. Open **Tools → Find local resources → How to use this tool and manage its CSV** as a platform operator.
-2. Under **Start with an Open311 service list**, enter the town, the public 311 website and the JSON file. Click **Download CSV for review**. The conversion runs in the browser.
-3. The converter uses `service_name` as the initial category and title and keeps `service_code` as a local ID. Import the code column as text in your spreadsheet to preserve leading zeros. The first 250 characters of the description are included.
-4. Review the labels and links. You can group many titles under one category, replace the city website with service-specific links and combine towns in the same sheet. Keep existing listings you want to retain. Upload the complete CSV when ready.
+1. As a platform operator, open **Tools → Find local resources → How to use this tool and manage the directory**.
+2. Under **Import an Open311 service list**, enter the town and public 311 website. Choose the city's UTF-8 `services.json` file (up to 2 MB and 5,000 services).
+3. Choose **Import JSON** to replace the organization's directory. Each service name becomes a category and title. Visitors see a short description (up to 250 characters) and the city link you supplied. They can submit requests on that website.
+4. Use **Download Open311 JSON** to retrieve the full service records, including codes, groups, keywords, long descriptions and custom fields. The town and website are separate settings for the import.
 
-The lookup connects people to the public links in the CSV. Visitors use the city website to submit service requests.
+To combine towns or edit listings in a spreadsheet, choose **Download CSV for review** before importing or **Download current CSV** afterward. The spreadsheet contains only the listing fields and service code. Import the code column as text to preserve leading zeros. Save a copy of the JSON before replacing the directory with a CSV.
 
 ## 2. Upload it and turn on the lookup
 
-1. **Platform operator** — Go to **Admin → Organizations → Manage organization → Tool approvals** and approve **Find local resources**. In **Tools → Calculations and lookups**, expand the CSV instructions on the tool and upload the file. You can also use **Public resource directory** under **Manage organization**.
+1. **Platform operator** — Go to **Admin → Organizations → Manage organization → Tool approvals** and approve **Find local resources**. In **Tools → Calculations and lookups**, expand the directory instructions on the tool and upload the file. You can also use **Public resource directory** under **Manage organization**.
 2. **AskLIT author:** In the builder, open **Tools → Calculations and lookups**, select **Find local resources**, and save. If it is missing, ask the operator to check both the upload and the approval.
 3. **Try it before publishing:** In Preview, ask “Where can I find legal aid in Cambridge?” using a town in your directory. Check the linked results. You can also select **Tools and rules → Find local resources** to test manually. Try a town you included with the right kind of help, then try a town you left out. Click a result to verify the link. Publish when ready.
 

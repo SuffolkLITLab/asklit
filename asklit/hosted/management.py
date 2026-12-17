@@ -42,7 +42,7 @@ from .models import (
 from .runtime import MAX_CHUNKS, profile_for, selected_documents, validate_config
 from .rules import (
     LIBRARY_LIMIT, InvalidDraft, RowDraftRequest, RuleDraftRequest, RulePublish, RuleTest, ScreenInput,
-    evaluate as evaluate_decision_rule, rule_cards, suggest_conditions, suggest_rule,
+    draft_schema, evaluate as evaluate_decision_rule, rule_cards, suggest_conditions, suggest_rule,
 )
 from .screening import screen
 from .chat_tools import ChatTools
@@ -552,9 +552,10 @@ def management_router(settings, store, runtime):
 
         try:
             with meter(store, bot, "rule_authoring"):
+                call = partial(runtime.call, rule_draft=whole, response_schema=draft_schema(whole=whole))
                 if whole:
-                    return suggest_rule(partial(runtime.call, rule_draft=True), preset, body, reserve_repair)
-                return suggest_conditions(runtime.call, preset, body)
+                    return suggest_rule(call, preset, body, reserve_repair)
+                return suggest_conditions(call, preset, body)
         except HTTPException:
             raise
         except InvalidDraft as error:

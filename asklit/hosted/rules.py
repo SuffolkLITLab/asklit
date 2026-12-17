@@ -176,6 +176,35 @@ _rule_response = TypeAdapter(
 )
 
 
+def draft_schema(*, whole):
+    """Build a closed object with a nested draft-or-clarification union."""
+    response = _rule_response if whole else _draft_response
+    source = response.json_schema()
+    definitions = source["$defs"]
+    for definition in definitions.values():
+        definition["required"] = list(definition["properties"])
+        for prop in definition["properties"].values():
+            prop.pop("title", None)
+            if "const" in prop:
+                prop["enum"] = [prop.pop("const")]
+            # Bedrock accepts bounded patterns but rejects maxLength and maxItems.
+            if "maxLength" in prop:
+                prop["pattern"] = r"^[\s\S]{1," + str(prop["maxLength"]) + "}$"
+            for keyword, unit in (("maxLength", "characters"), ("maxItems", "items")):
+                if keyword in prop:
+                    prop["description"] = f"At most {prop.pop(keyword)} {unit}."
+            prop.pop("minLength", None)
+        definition.pop("title", None)
+    # JSON Schema numbers already include integers.
+    definitions["RuleCondition"]["properties"]["value"]["anyOf"] = [
+        {"type": "string"}, {"type": "boolean"}, {"type": "number"}
+    ]
+    return {
+        "type": "object", "additionalProperties": False, "required": ["result"],
+        "properties": {"result": {"anyOf": source["oneOf"]}}, "$defs": definitions,
+    }
+
+
 def draft_context(request):
     if not request.clarifications:
         return request.model_dump_json(exclude={"clarifications"})

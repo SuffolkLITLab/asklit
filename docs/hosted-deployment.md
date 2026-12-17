@@ -258,6 +258,15 @@ call. Full decision table drafts use a separate `rule_max_tokens` setting on
 each model preset. It defaults to 4,000 and accepts integers from 1 to 4,000.
 Chat and individual row suggestions keep the preset’s `max_tokens` limit.
 The spending check reserves against the applicable output limit.
+
+Studio requests native JSON Schema output for whole rules and individual
+rows on supported models. Bedrock uses Converse with a compatible SDK and
+the bundled GPT-6 and Claude 5.5 models. Other providers use LiteLLM’s
+schema capability check. Custom gateways default to prompt-based drafting.
+Set `structured_outputs` to `true` or `false` on a model preset to override
+detection for that endpoint. The first structured request can take longer
+while the provider compiles a schema. Studio validates drafts in both modes.
+
 Completed conversation request IDs are idempotent; failed or interrupted
 IDs are never automatically replayed. Workers fail stale jobs and enforce a
 hard process timeout. They do not silently rerun potentially billed work.

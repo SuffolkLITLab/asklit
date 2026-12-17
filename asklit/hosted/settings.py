@@ -183,6 +183,8 @@ class Settings:
         for preset in self.models.values():
             if not isinstance(preset, dict) or not isinstance(preset.get("model"), str):
                 raise ValueError("Each hosted model preset must name a model.")
+            if not isinstance(preset.get("structured_outputs", False), bool):
+                raise ValueError("structured_outputs must be true or false.")
             limit = preset.get("rule_max_tokens", 4000)
             if type(limit) is not int or not 1 <= limit <= 4000:
                 raise ValueError("rule_max_tokens must be an integer from 1 to 4000.")

@@ -64,7 +64,7 @@ def parse_csv(raw):
             if any(len(value) > bound for value, bound in zip(cells, (80, 16, 120, 1000, 40, 250, 10))):
                 raise ValueError(f"Row {line}: a field is too long.")
             if any(value.startswith(("=", "+", "-", "@")) for key, value in row.items() if key != "phone"):
-                raise ValueError(f"Row {line}: use plain text, not spreadsheet formulas.")
+                raise ValueError(f"Row {line}: enter each value as plain text.")
             if not row["town"] or row["intent"] not in INTENTS or not row["title"] or not public_url(row["url"]):
                 raise ValueError(f"Row {line}: city/town, court_help or legal_aid, a title, and a public HTTPS link are required.")
             if row["phone"] and not re.fullmatch(r"\+?[0-9(). -]{6,39}(?:[xX][0-9]{1,5})?", row["phone"]):
@@ -94,7 +94,7 @@ def parse_csv(raw):
 def card():
     return {"key": KEY, "title": TITLE, "manual_only": True, "fields": [
         {"key": "town", "label": "City or town", "type": "text",
-         "question": "What city or town are you looking in? Use its full name, not a ZIP code."},
+         "question": "What city or town are you looking in? Enter the full name."},
         {"key": "intent", "label": "Kind of help", "type": "text",
          "choices": list(INTENTS.items()), "question": "Are you looking for court help or legal aid?"},
     ]}
@@ -111,7 +111,7 @@ def run(facts, directory):
     return {
         "status": "matched" if resources else "no_match",
         "answer": ("These public resources match the city and kind of help you chose. "
-                   "Check the source for current information; this is not a decision about eligibility or where to file.")
+                   "Follow the links for current information.")
                   if resources else "No exact match in this directory. Check the city or town name and try again.",
         "rule": {"title": TITLE, "kind": "calculated", "groups": []},
         "resources": resources,

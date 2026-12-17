@@ -36,7 +36,7 @@ def run_deadline_check(facts):
     if event.year > 9997:
         raise ValueError("Use an event year no later than 9997 for this two-year example.")
     if as_of < event:
-        raise ValueError("The date to check cannot be before the fictional event date.")
+        raise ValueError("Choose a date on or after the fictional event date.")
     # A two-year anniversary of February 29 is always in a non-leap year.
     day = 28 if (event.month, event.day) == (2, 29) else event.day
     cutoff = event.replace(year=event.year + 2, day=day)
@@ -48,8 +48,8 @@ def run_deadline_check(facts):
         "answer": (
             f"The fictional cutoff date is {cutoff.isoformat()}. Your date is {position} the cutoff. "
             + ("It is within this example’s window. " if included else "It is outside this example’s window. ")
-            + "The example uses two calendar years, includes the cutoff day, and moves a February 29 anniversary to February 28. "
-              "It ignores weekends, holidays, delayed discovery, and pauses or extensions. This is not a legal deadline."
+            + "The example counts two calendar years, including weekends, holidays and the cutoff day. "
+              "A February 29 anniversary falls on February 28."
         ),
         "rule": {"title": TITLE, "kind": "calculated", "groups": [[
             {"label": "Fictional event date", "op": "equals", "value": event.isoformat()},

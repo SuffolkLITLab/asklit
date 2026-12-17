@@ -115,9 +115,8 @@ for no match. The table tester evaluates supplied facts without a model call.
 Authors can also describe a new row or request a change to an existing one.
 The configured model proposes conditions over existing facts; an author reviews
 those conditions, supplies the fixed answer, and applies the row before saving.
-The model sees the author’s description and fact definitions, not the fixed
-answer or chat data. It cannot save, publish, or generate the row’s answer.
-Use fictional or general descriptions, not client information.
+The model receives only the author’s description and fact definitions.
+Use fictional or general descriptions.
 
 In public chat and Studio Preview, **Tools and rules** starts a guided sequence
 against a published revision or saved draft, respectively. The optional AI
@@ -136,13 +135,12 @@ used. Complex unmatched checks show their options on demand. A person may
 inspect the answers used, change them, and re-run the check. General chat
 opens the selected decision table for confirmation before it runs.
 
-Organization owners and admins can publish a saved rule to their own
-workspace's library. The default workspace cannot publish shared rules.
-Other authors in the workspace add a copy to their own AskLit; publishing
-an update to the library does not change existing copies or published bot
-revisions. A Studio workspace YAML keeps attached rules, not its organization's
-library. Standalone bundle export and native voice-to-voice do not run rules.
-
+Saving the draft makes a rule available in that AskLit. In an organization
+workspace, owners, admins and approved authors can also choose **Share with
+my organization** to put a copy in the library. Admins can replace an entry.
+Other authors can copy a rule into their own AskLit. Existing copies and
+published revisions stay independent. Studio exports attached rules in
+workspace YAML. Decision rules run in Studio text chat and transcribed voice.
 
 ## Built-in lookups and prompt dates
 
@@ -150,10 +148,9 @@ Authors can opt into the federal poverty guideline lookup under **Tools → Bene
 geographic zone, and household size. It verifies the returned inputs because
 the API may default unsupported inputs. If the API cannot verify the result,
 the service uses a published table only for the exact requested year. Without
-either source the lookup reports that the year could not be verified. It is
-not a SNAP or other program eligibility check. The separate fictional
-two-year deadline demonstrates date arithmetic and inclusive cutoffs. It is
-not based on a law and omits tolling, discovery, holidays, and extensions.
+either source the lookup reports the requested year as unavailable.
+The fictional two-year window demonstrates calendar arithmetic and inclusive
+cutoffs, counting weekends and holidays like any other day.
 
 Use `{{today}}` in an author’s prompt to insert the UTC date at response time
 or `{{today:America/New_York}}` for a specified IANA time zone. The value uses
@@ -166,30 +163,27 @@ The optional Massachusetts SNAP example goes beyond fixed-answer rows. An
 intake adapter collects and confirms facts, then normalizes each countable
 income stream. Small typed arithmetic functions compute monthly gross and
 net values; a separate first-match table decides whether to estimate or
-flag a review. This specific built-in is policy code, not a rule that
-can be rewritten by authors; author-created rules can use FEEL independently. See the [example](../examples/ma-snap-estimate-2026-10.md).
+flag a review. Developers maintain this built-in tool in Python.
+Authors can write their own calculations in FEEL. See the [example](../examples/ma-snap-estimate-2026-10.md).
 
 ### Authoring FEEL calculations
 
-Open **Calculated facts (FEEL)** in a rule, give the result a fact ID and
+Under **Calculated facts (FEEL)**, select **Add calculated fact**, give the result a fact ID and
 type, and write its expression. For example, if `weekly_pay` is an input,
 `decimal(weekly_pay * 52 / 12, 2)` can supply a number to the decision
 table. For a calendar example, a date input `event_date` plus
-`duration("P2Y")` can supply a date. This is general calendar arithmetic, not
-a legal deadline formula. Each calculation can read the confirmed input facts
+`duration("P2Y")` gives the date two calendar years later. Each calculation can read the confirmed input facts
 and previously listed calculations. Try values in **Test this rule** to see
 the calculated value and the fixed row answer.
 
-AskLIT runs actual FEEL using
-[@bpmn-io/feelin](https://github.com/bpmn-io/feelin), not Python or a custom
-expression language. The [Studio FEEL guide](../asklit/hosted/static/feel.html) covers
+AskLIT runs FEEL using [@bpmn-io/feelin](https://github.com/bpmn-io/feelin). The [Studio FEEL guide](../asklit/hosted/static/feel.html) covers
 numeric and text operations, comparisons, Boolean conditions, ranges, lists,
 contexts and temporal calculations. Decision rows compare numbers, text,
 Booleans and dates. Other results remain typed for later expressions and
 are displayed as text in the calculation trace. The worker permits simple
 field names and positive literal list positions. It excludes author functions,
 dynamic calls, clock calls, list comprehensions and DMN import. Unknown names are rejected; an invalid, missing or
-mismatched calculation stops the check rather than choosing a fallback.
+mismatched calculation stops the check.
 The underlying engine uses JavaScript numbers; use explicit `decimal(..., n)`
 rounding or integer minor units where exact comparisons matter, and test
 both sides of policy cutoffs. SNAP’s versioned calculator uses its own
@@ -221,10 +215,9 @@ registered in [the source registry](../asklit/hosted/tool_registry.py);
 deployment config chooses registry IDs, never modules, Python strings or
 URLs. A tool should have a stable versioned key, a public question schema,
 a bounded deterministic callable that validates its inputs, and tests. The
-example adds calendar days to a date; it does not calculate a legal deadline.
+example adds calendar days to a date.
 Do not register a callable that exposes credentials, performs external writes,
-or relies on caller-controlled URLs. This registry is not an isolation
-sandbox for untrusted Python; only reviewed deployment code belongs in it.
+or relies on caller-controlled URLs. The registry runs Python with the application’s privileges. Register only reviewed deployment code.
 
 Configure approvals using immutable organization and user IDs, not names:
 
@@ -279,17 +272,16 @@ revoked grant. Downgrading the schema drops these overrides.
 
 ### Resource, income, and ZIP tools
 
-The platform operator can replace an organization’s public directory in
-**Admin → Organizations → Manage organization**, using a UTF-8 CSV exported
-from a spreadsheet. Start from the [sample directory](../examples/ma-public-resource-directory.csv).
-Use only public resource names, official HTTPS links, and optional public
-contact details. The upload replaces the previous directory for all AskLITs
-in that organization; it is not included in workspace exports and does not
-change a different organization's data. The resource tool is unavailable
-until the operator both supplies the directory and grants the tool. For
-same-name towns in different states, include the state consistently in the
-CSV and search text. Results match city/town and kind of help; they do not
-determine eligibility, service coverage, or where to file.
+Platform operators can upload the public directory under **Admin → Organizations
+→ Manage organization** or beside **Find local legal resources** in **Tools**
+after approval. Start from the [sample directory](../examples/ma-public-resource-directory.csv)
+and follow the [CSV instructions](resource-directory.md). Use only public
+contact information. Each upload replaces the organization’s directory,
+including listings used by published AskLits. The directory belongs to
+the organization and stays there when authors export a workspace. Approve
+the tool and upload listings to enable it. The lookup matches the city or
+town and kind of help. For same-name towns in different states, include the
+state consistently in the CSV and search text.
 
 The income converter multiplies a recurring payment by the number of
 payments per year and divides by 12. It displays the monthly average without
@@ -301,7 +293,7 @@ participant must review the evidence and confirm inputs before they are used.
 The address lookup sends only the exact reviewed street address to
 the U.S. Census Bureau, only after affirmative permission. No AI suggestion
 or voice provider runs for that check. Declining in the UI sends no request.
-Census ZIP suggestions are not USPS delivery validation. The provider is
+Use USPS to confirm the suggested ZIP code for delivery. The provider is
 fixed in code, requests are bounded, and timeouts give a USPS link instead
 of a guess. The retired town lookup never grants access to the address lookup.
 Remove `place_zip_v1` from older deployment settings. Studio ignores that

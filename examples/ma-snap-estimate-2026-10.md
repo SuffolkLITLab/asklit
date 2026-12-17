@@ -4,27 +4,24 @@ Enable **Massachusetts SNAP benefit estimate (test)** in Studio
 under **Tools → Benefits**, then save and choose it in Preview. Use only
 fictional cases for development. This estimates one ongoing month under
 the October–December 2026 reference figures; Massachusetts DTA determines
-eligibility. It does not calculate an initial partial month's benefit.
+eligibility.
 
 ## Facts, expressions, decisions
 
 1. Confirm the countable household and its income. Enter each source's
    amount, type, and frequency separately. Cards offer repeatable fields;
    a conversational answer can be `earned 200 weekly; unearned 100 monthly`.
-   An unreadable or unknown source is not zero.
+   Confirm missing or unreadable amounts before continuing.
 2. Normalize countable weekly payments using 4.333, every-two-weeks using
    2.167, twice-monthly using 2, and monthly using 1, then total earned and
    unearned separately. Compute standard, earned, child-support,
    dependent-care, medical, shelter and utility amounts using decimal
-   arithmetic. Use the larger applicable shelter deduction,
-   not both the homeless standard and actual shelter expenses. The qualifying elderly/disabled route
+   arithmetic. Choose the larger of the applicable homeless standard and actual shelter deduction. The qualifying elderly/disabled route
    can use uncapped shelter costs, and the extra asset/net tests ask for
    countable assets only when needed.
 3. Feed the computed values into ordered review gates using the existing
-   first-match decision engine. Model extraction only suggests input
-   facts; it does not calculate money, classify the person's income as
-   countable, or return an estimate. This is a FEEL-style division of
-   responsibilities, not an implementation of the FEEL language.
+   first-match decision engine. The model suggests input facts. The participant confirms
+   which income counts. Python calculates the amounts and returns the result.
 
 ## Source and conflict handling
 
@@ -39,20 +36,18 @@ eligibility. It does not calculate an initial partial month's benefit.
   dollar result.
 - If the published worksheet and workbook disagree at a borderline gross
   threshold, medical deduction, or minimum benefit, the tool routes to
-  review, not a hard denial. An inability to verify which household members,
+  review. An inability to verify which household members,
   assets, utilities, or income count also routes to review.
-- This is not an eligibility decision or a drop-in replacement. It does
-  not determine nonfinancial eligibility, household composition,
-  disqualified-member income attribution, whether self-employment costs
-  count, Bay State CAP, expedited processing, or deductions from uploaded
-  documents. Confirming already-countable inputs is a prerequisite.
+- The estimator requires confirmed countable inputs. Review nonfinancial
+  eligibility, household composition, disqualified-member income,
+  self-employment costs, Bay State CAP, expedited processing and supporting
+  documents separately.
 
 ### What a future authoring surface could expose
 
 A general-purpose version would let authors define a named, typed expression
 such as `monthlyEarned = sum(for source in earnedSources return source.amount *
-factor(source.frequency))` and reference `monthlyEarned` in rows. This is
-illustrative FEEL-like notation, not syntax accepted by AskLIT today. Publish a
+factor(source.frequency))` and reference `monthlyEarned` in rows. This pseudocode illustrates a proposed extension to Studio. Publish a
 versioned dependency graph and show the calculation in the result. Only
 allow bounded decimal/date/list functions, reject cycles and unknown or
 incompatible units, and propagate missing or unconfirmed facts. Store the

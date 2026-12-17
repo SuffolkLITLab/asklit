@@ -15,7 +15,7 @@ from asklit.hosted.deadline_example import KEY, deadline_check_card, run_deadlin
 def test_fictional_anniversary_and_inclusive_cutoff(event, check, cutoff, position, within):
     result = run_deadline_check({"event_date": event, "as_of_date": check})
     assert (result["cutoff_date"], result["position"], result["within_example_window"]) == (cutoff, position, within)
-    assert "not a legal deadline" in result["answer"]
+    assert "fictional cutoff date" in result["answer"]
     assert result["rule"]["title"] == deadline_check_card()["title"]
     assert deadline_check_card()["key"] == KEY
 

@@ -192,18 +192,18 @@ window.AskLitChecks = (() => {
       note.rows = 2;
       note.maxLength = 3000;
       noteLabel.append(note);
-      const hint = node("p", "AI can suggest answers from what you write. Leave out names and other private details.");
+      const hint = node("p", "AI can suggest answers from this text. Leave out names and private details.");
       const form = node("form");
       const go = node("button", "Use question cards");
       go.className = "secondary";
       const talk = button("Talk through it", () => {
         selection = rules.find(({key}) => key === select.value);
-        if (!selection.manual_only) conversation();
+        if (!selection.manual_only) conversation("", false, note.value);
       }, "");
       const status = node("p");
       status.setAttribute("role", "status");
-      const optional = node("details");
-      optional.append(node("summary", "Already know some answers?"), noteLabel, hint);
+      const optional = node("div");
+      optional.append(noteLabel, hint);
       selectLabel.hidden = rules.length === 1;
       const privacy = node("p");
       const updateInputOptions = () => {
@@ -218,7 +218,7 @@ window.AskLitChecks = (() => {
       const modes = node("div");
       modes.className = "actions";
       modes.append(talk, go);
-      form.append(selectLabel, privacy, modes, optional, status);
+      form.append(selectLabel, privacy, optional, modes, status);
       card.append(form);
       form.onsubmit = async (event) => {
         event.preventDefault();
@@ -252,7 +252,7 @@ window.AskLitChecks = (() => {
       if (voiceOptions) voice = window.AskLitRuleVoice?.mount(host, {...voiceOptions, ...options});
     }
 
-    function conversation(message = "", editing = false) {
+    function conversation(message = "", editing = false, draft = "") {
       mode = "conversation";
       destroy();
       card.replaceChildren();
@@ -266,6 +266,7 @@ window.AskLitChecks = (() => {
       const input = node("textarea");
       input.rows = 2;
       input.maxLength = 3000;
+      input.value = draft;
       label.append(input);
       const actions = node("div");
       actions.className = "actions";
@@ -540,7 +541,7 @@ window.AskLitChecks = (() => {
       review.append(list);
       card.append(explanation);
       if (result.source_mode === "published_table") {
-        card.append(node("p", "The live API couldn’t verify this request. This is from the published table for the year you selected."));
+        card.append(node("p", "This figure comes from the published HHS table for the year you selected."));
       }
       if (result.source_url && result.source_label) {
         const source = node("a", result.source_label);

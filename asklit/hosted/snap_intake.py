@@ -51,7 +51,7 @@ def income_sources(text):
         kind = match[1]
         amount = Decimal(match[2].replace(",", ""))
         if amount > 1_000_000:
-            raise ValueError("Check the income amount. A single payment cannot exceed $1,000,000 here.")
+            raise ValueError("Enter up to $1,000,000 per payment.")
         frequency = FREQUENCIES[match[3]]
         totals[kind] += amount * MULTIPLIERS[frequency]
         sources.append((kind, amount, frequency))
@@ -164,11 +164,11 @@ def run_snap_check(facts):
     if type(facts.get("ma")) is not bool:
         raise ValueError("Confirm whether you live in Massachusetts.")
     if not facts["ma"]:
-        return _review("This estimate uses Massachusetts rules only. It can’t tell you whether you qualify elsewhere.")
+        return _review("This estimate uses Massachusetts rules. Check with the SNAP office where you live.")
     if type(facts.get("countable_known")) is not bool:
         raise ValueError("Confirm whether you know your SNAP household and countable income.")
     if not facts["countable_known"]:
-        return _review("We don’t have enough information to estimate benefits. Check who and what income SNAP counts before using a calculator.")
+        return _review("Confirm which household members and income SNAP counts before estimating benefits.")
     if facts["ipv"] not in ("yes", "no", "not sure"):
         raise ValueError("Choose yes, no, or not sure for the disqualification question.")
     if facts["ipv"] == "not sure":

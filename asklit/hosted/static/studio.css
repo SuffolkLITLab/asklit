@@ -867,7 +867,8 @@ footer nav { margin-top: 1rem; font-size: .875rem; }
 .tool-option .directory-settings p { margin: .75rem 0; }
 .directory-settings input { max-width: 100%; }
 #snap-paystub-option { margin: .8rem 0 0 1.55rem; padding-top: .8rem; border-top: 1px solid var(--line); }
-#tab-rules .feel-help, #tab-rules .rule-sharing {
+#tab-rules .rule-sharing { margin-block: .75rem; }
+#tab-rules .feel-help {
   margin-block: .75rem;
   padding: .65rem 1rem;
   border-radius: .6rem;
@@ -928,6 +929,7 @@ footer nav { margin-top: 1rem; font-size: .875rem; }
 }
 
 #tab-rules .rule-table-scroll {
+  position: relative;
   max-width: 100%;
   overflow-x: auto;
   margin-block: .4rem .75rem;

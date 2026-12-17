@@ -21,12 +21,12 @@ def test_published_gross_income_cutoff(size, limit):
             "op": "less_than_or_equal", "value": limit} in match["rule"]["groups"][0]
     facts["monthly_gross"] += 0.01
     assert "above the standard" in run_screen(RULE, facts)["answer"]
-    assert "not a denial" in run_screen(RULE, facts)["answer"]
+    assert "You can still apply" in run_screen(RULE, facts)["answer"]
 
 
 def test_exception_and_invalid_or_missing_data_do_not_trigger_a_denial():
     assert "Different rules" in run_screen(RULE, {**FACTS, "older_or_disabled": True, "monthly_gross": 8000})["answer"]
-    assert "only checks a Massachusetts guideline" in run_screen(RULE, {**FACTS, "ma": False})["answer"]
+    assert "uses Massachusetts guidelines" in run_screen(RULE, {**FACTS, "ma": False})["answer"]
     for changed in [{"household_size": 9}, {"household_size": 2.5}, {"monthly_gross": -1}]:
         assert run_screen(RULE, {**FACTS, **changed})["status"] == "no_match"
     missing = {k: v for k, v in FACTS.items() if k != "monthly_gross"}

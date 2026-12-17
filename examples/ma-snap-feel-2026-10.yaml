@@ -1,4 +1,4 @@
-# Import into an empty hosted AskLIT. Synthetic test only, not a public benefits service.
+# Import into an empty hosted AskLIT. Use fictional data for this test.
 asklit_workspace:
   schema_version: 1
   app_config:
@@ -16,7 +16,7 @@ asklit_workspace:
     hosted_decision_rules:
       - key: ma_snap_feel
         title: Massachusetts SNAP estimate in FEEL (test)
-        description: October 2026 test for a Massachusetts SNAP household of two using the non-heating utility allowance. Use fictional figures only. Not an eligibility decision.
+        description: October 2026 test for a Massachusetts SNAP household of two using the non-heating utility allowance. Use fictional figures only.
         fields:
           - key: standard_case
             label: Fits this test case
@@ -96,12 +96,12 @@ asklit_workspace:
               - field: standard_case
                 op: equals
                 value: false
-            answer: This case is outside the October 2026 example. This is not a denial.
+            answer: Use the October 2026 sample household for this example.
           - conditions:
               - field: valid_amounts
                 op: equals
                 value: false
-            answer: Check the amounts you entered. This example did not calculate a benefit.
+            answer: Check the amounts you entered and try again.
           - conditions:
               - field: gross_income
                 op: less_than
@@ -111,10 +111,10 @@ asklit_workspace:
               - field: gross_income
                 op: greater_than
                 value: 3607
-            answer: The income is over this example's gross guideline. This is not a denial.
+            answer: The income is over this example's gross guideline. You can still apply.
           - conditions:
               - field: estimated_benefit
                 op: greater_than
                 value: 0
-            answer: Open Calculated facts to see the estimated monthly benefit. Only Massachusetts DTA can decide eligibility.
-        fallback: This example could not produce an estimate. This is not a denial.
+            answer: Open Calculated facts to see the estimated monthly benefit. Massachusetts DTA decides eligibility.
+        fallback: Ask Massachusetts DTA to review your situation.

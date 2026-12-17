@@ -85,7 +85,7 @@ def test_runtime_errors_never_fall_through_to_an_answer(formula):
     assert evaluate(rule, inputs)["status"] == "calculation_unavailable"
     public = run_screen(rule, inputs)
     assert public["status"] == "calculation_unavailable"
-    assert "did not make a decision" in public["answer"]
+    assert "Check your answers and try again" in public["answer"]
     assert "issue" not in public
     assert rule["fallback"] not in public["answer"]
 

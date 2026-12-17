@@ -48,7 +48,7 @@ def _calendar_run(facts):
     except OverflowError:
         raise ValueError("Choose a date within the supported calendar.") from None
     return {
-        "status": "matched", "answer": f"The resulting date is {finish.isoformat()}. This is calendar math, not a legal deadline.",
+        "status": "matched", "answer": f"The resulting date is {finish.isoformat()}.",
         "rule": {"title": TITLE, "kind": "calculated", "groups": [[
             {"label": "Starting date", "op": "equals", "value": start.isoformat()},
             {"label": "Calendar days added", "op": "equals", "value": int(days)},
@@ -58,7 +58,7 @@ def _calendar_run(facts):
 
 
 REGISTRY = MappingProxyType({
-    KEY: Tool(KEY, TITLE, "Add whole calendar days to a date. Not a legal deadline.", _calendar_card, _calendar_run),
+    KEY: Tool(KEY, TITLE, "Add whole calendar days to a date, including weekends and holidays.", _calendar_card, _calendar_run),
     income_period_tool.KEY: Tool(income_period_tool.KEY, income_period_tool.TITLE,
                                  income_period_tool.DESCRIPTION, income_period_tool.card, income_period_tool.run),
     address_zip_tool.KEY: Tool(address_zip_tool.KEY, address_zip_tool.TITLE, address_zip_tool.DESCRIPTION,

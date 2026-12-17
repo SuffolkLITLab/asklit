@@ -214,7 +214,7 @@ def evaluate(rule, facts):
             computed = run_feel(calculated, values, {key: f["type"] for key, f in by_key.items()})
         except FeelError as error:
             label = next((f["label"] for f in calculated if f["key"] == error.key), "Calculated facts")
-            return {"status": "calculation_unavailable", "answer": "This check couldn't complete its calculation. It did not make a decision.",
+            return {"status": "calculation_unavailable", "answer": "The calculation failed. Check your answers and try again.",
                     "issue": f"{label}: {error}", "missing": []}
         by_key.update({field["key"]: field for field in calculated})
         values.update(computed)

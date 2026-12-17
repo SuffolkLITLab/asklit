@@ -10,7 +10,7 @@ FIELD_PARSERS = {"income_sources": canonical_income, "amount_or_unknown": asset_
 BUILT_IN_CHECKS = {
     SNAP: (
         snap_check_card, run_snap_check,
-        "Estimate Massachusetts SNAP benefits using confirmed countable income sources and deductions. Not an eligibility decision.",
+        "Estimate Massachusetts SNAP benefits using confirmed countable income sources and deductions.",
     ),
     POVERTY: (
         poverty_check_card, run_poverty_check,
@@ -18,7 +18,7 @@ BUILT_IN_CHECKS = {
     ),
     DEADLINE: (
         deadline_check_card, run_deadline_check,
-        "Try a fictional two-calendar-year date calculation. Never use it for a real legal deadline.",
+        "Compare two dates using a fictional two-year window.",
     ),
 }
 

@@ -126,7 +126,7 @@ class BotConfig(Strict):
         if any(rule.key in BUILT_IN_CHECKS or rule.key in REGISTRY for rule in self.rules):
             raise ValueError("This rule ID is reserved for a built-in check.")
         if (self.rules or self.built_in_checks or self.registered_tools) and self.voice_enabled and self.voice_model and self.voice_mode in (None, "voice-to-voice"):
-            raise ValueError("Decision rules work in text chat and transcribed voice, not live voice-to-voice.")
+            raise ValueError("Choose text chat or transcribed voice to use decision rules.")
         if self.voice_mode is None:
             return self  # Older drafts may have independent listen and speak settings.
         live = self.voice_mode == "voice-to-voice"

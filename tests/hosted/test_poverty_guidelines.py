@@ -28,7 +28,7 @@ def test_check_result_and_provenance(monkeypatch):
     result = run_poverty_check(facts)
     assert result["annual_usd"] == 33000
     assert "$33,000 per year" in result["answer"]
-    assert "does not determine eligibility" in result["answer"]
+    assert "100% of the guideline" in result["answer"]
     assert result["source_url"] == "https://aspe.hhs.gov/poverty-guidelines/"
     assert result["rule"]["title"] == poverty_check_card()["title"]
     with pytest.raises(ValueError):
@@ -64,7 +64,7 @@ def test_api_and_fallback_only_for_requested_year(monkeypatch):
         raise module.httpx.ConnectTimeout("timeout")
     monkeypatch.setattr(module, "_fetch_api", timeout)
     assert run_poverty_check(facts)["source_mode"] == "published_table"
-    with pytest.raises(ValueError, match="No other year was substituted"):
+    with pytest.raises(ValueError, match="guideline for .* is unavailable"):
         run_poverty_check({**facts, "year": 2027})
 
 

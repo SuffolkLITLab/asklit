@@ -96,3 +96,32 @@ test('chat opens only a matching saved check and never submits it automatically'
   assert.equal(details.open, true);
   assert.ok(root.find(child => child.textContent === 'How many guests?'));
 });
+
+test('the optional answer is visible and stays editable when switching to conversation', () => {
+  const window = {};
+  vm.runInNewContext(fs.readFileSync('asklit/hosted/static/rule-check.js', 'utf8'), {
+    window, document: { createElement: element },
+  });
+  const root = element('div');
+  const checks = [
+    {key: 'workshop', title: 'Workshop', fields: [
+      {key: 'guests', label: 'Guests', question: 'How many guests?', type: 'number'},
+    ]},
+    {key: 'directory', title: 'Directory', manual_only: true, fields: []},
+  ];
+  window.AskLitChecks.mount(root, checks, '1', () => assert.fail('unexpected submission'), 'demo');
+  const form = root.find(child => child.tag === 'form');
+  assert.equal(form.find(child => child.tag === 'details'), undefined);
+  const note = form.find(child => child.tag === 'textarea');
+  const wrapper = form.children.find(child => child.contains(note));
+  const select = form.find(child => child.tag === 'select');
+  select.value = 'directory';
+  select.change();
+  assert.equal(wrapper.hidden, true);
+  select.value = 'workshop';
+  select.change();
+  assert.equal(wrapper.hidden, false);
+  note.value = 'Twelve guests';
+  form.find(child => child.textContent === 'Talk through it').click();
+  assert.equal(root.find(child => child.tag === 'textarea').value, 'Twelve guests');
+});

@@ -60,7 +60,7 @@ function renderRules(message = "") {
     const title = el("h2", row ? "Describe a change" : "Describe a row");
     title.id = "rule-draft-title";
     dialog.setAttribute("aria-labelledby", title.id);
-    dialog.append(title, el("p", "Use the facts already in this rule. Don’t include client details."));
+    dialog.append(title, el("p", "Use the facts already in this rule and fictional examples."));
     const description = field(dialog, row ? "What should change?" : "When should this row match?", "",
       clearProposal, {multiline: true});
     description.maxLength = 2000;
@@ -210,8 +210,7 @@ function renderRules(message = "") {
 
       const calculated = rule.computed_facts ??= [];
       const allFacts = [...rule.fields, ...calculated];
-      const calcs = el("details", undefined, "rule-section rule-calculated");
-      calcs.open = calculated.length > 0;
+      const calcs = el("fieldset", undefined, "rule-section rule-calculated");
       const help = el("details", undefined, "feel-help");
       const guide = el("a", "Open the FEEL guide and examples (new tab)");
       guide.href = "/static/feel.html";
@@ -223,7 +222,7 @@ function renderRules(message = "") {
       help.append(el("summary", "What is FEEL?"),
         el("p", "FEEL stands for Friendly Enough Expression Language. Write a formula like one in a spreadsheet. It uses fact IDs from your questions or earlier calculations."),
         example, guide);
-      calcs.append(el("summary", "Calculated facts (FEEL)"),
+      calcs.append(el("legend", "Calculated facts (FEEL)"),
         el("p", "Use a formula to calculate a fact before the decision table runs.", "muted"), help);
       calculated.forEach((fact, j) => {
         const group = el("fieldset", undefined, "rule-fact");
@@ -264,8 +263,6 @@ function renderRules(message = "") {
             throw new Error("Remove this fact from the decision table first.");
           }
           refresh(() => calculated.splice(j, 1), key + "-add-calc");
-          document.getElementById(key + "-add-calc")?.closest("details").setAttribute("open", "");
-          document.getElementById(key + "-add-calc")?.focus();
         }, "quiet"));
         calcs.append(group);
       });
@@ -405,10 +402,8 @@ function renderRules(message = "") {
       panel.append(test);
 
       if (canPublish) {
-        const sharing = el("details", undefined, "rule-sharing");
-        sharing.append(el("summary", "Share with my organization"),
-          el("p", "Saving your draft is enough to use this rule here. Sharing saves the draft and lets other builders in your organization copy this rule from the library."));
-        sharing.append(action("Share a copy with my organization", async () => {
+        const sharing = el("div", undefined, "actions rule-sharing");
+        sharing.append(action("Share with my organization", async () => {
           if (!confirm("Share this rule with your organization? If you’re an administrator, this replaces any library rule with the same ID.")) return;
           const ruleKey = rule.key;
           if (dirty) await save();
@@ -417,6 +412,7 @@ function renderRules(message = "") {
           if (bot.id !== id) return;
           if (!$("tab-rules").hidden) renderRules("Rule shared with your organization.");
         }, "quiet"));
+        sharing.append(el("span", "Save to use this rule here. Share to let other builders copy it.", "muted"));
         panel.append(sharing);
       }
       panel.append(action("Remove rule " + (i + 1), () => refresh(() => rules.splice(i, 1), "add-rule"), "quiet"));
@@ -441,8 +437,8 @@ function renderRules(message = "") {
     if (!response.rules.length) library.append(el("p", "No shared rules yet."));
     if (!canPublish) library.append(el("p", "Only administrators and approved authors can share rules with the organization."));
     for (const rule of response.rules) {
-      const item = el("details");
-      item.append(el("summary", rule.title), el("p", rule.description));
+      const item = el("section");
+      item.append(el("h3", rule.title), el("p", rule.description));
       const facts = el("ul");
       rule.fields.forEach((f) => facts.append(el("li", f.label || f.key)));
       if (facts.children.length) item.append(facts);

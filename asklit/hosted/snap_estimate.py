@@ -60,7 +60,7 @@ def snap_estimate(facts):
     base = {
         "source_url": SOURCE_URL, "effective_date": "2026-10-01",
         "benefit_month": month, "monthly_benefit": None,
-        "notice": "This is an estimate, not a decision about eligibility. Massachusetts DTA makes the final decision.",
+        "notice": "Massachusetts DTA determines eligibility and benefit amounts.",
     }
 
     def review(code, explanation, **details):
@@ -74,7 +74,7 @@ def snap_estimate(facts):
         if type(facts.get(field)) is not bool:
             raise ValueError(f"Provide a yes or no answer for {field}.")
     if not facts["ma"]:
-        return review("outside_massachusetts", "This estimate only covers Massachusetts.")
+        return review("outside_massachusetts", "This estimate uses Massachusetts guidelines.")
     size = facts.get("household_size")
     if isinstance(size, (Decimal, float)) and not isinstance(size, bool):
         if Decimal(str(size)).is_finite() and size == int(size):
@@ -112,12 +112,12 @@ def snap_estimate(facts):
         return review(gate, "The public worksheet and workbook differ at this income boundary.",
                       gross_monthly=str(gross), guideline_gross_limit=gross_limit)
     if gate == "above_gross_guideline":
-        return review(gate, "Income is above the gross guideline used for this path. This is not a denial.",
+        return review(gate, "Income is above the gross guideline used for this path. You can still apply.",
                       gross_monthly=str(gross), guideline_gross_limit=gross_test)
     if gate == "assets_needed":
         return review(gate, "This path needs a countable-asset and net-income check.", asset_limit=asset_limit)
     if gate == "above_asset_guideline":
-        return review(gate, "Countable assets are above this path’s guideline. This is not a denial.", asset_limit=asset_limit)
+        return review(gate, "Countable assets are above this path’s guideline. You can still apply.", asset_limit=asset_limit)
     medical_deduction = (medical - 35 if medical > 190 else Decimal(155)) if old and medical > 35 else ZERO
     earned_deduction = earned * Decimal(".2")
     standard_deduction = STANDARD[min(size, 6) - 1]
@@ -144,13 +144,13 @@ def snap_estimate(facts):
         "no_positive_estimate": not amount,
     })
     if gate == "above_net_guideline":
-        return review(gate, "Income is above the net guideline for this path. This is not a denial.",
+        return review(gate, "Income is above the net guideline for this path. You can still apply.",
                       net_monthly=str(net), net_limit=net_limit)
     if gate == "minimum_benefit_disagreement":
         return review(gate, "The published calculator flags a disagreement about the minimum benefit on this path.",
                       net_monthly=str(net), net_limit=net_limit)
     if gate == "no_positive_estimate":
-        return review(gate, "This calculation did not produce a positive estimate. This is not a denial.", net_monthly=str(net))
+        return review(gate, "Ask DTA to review your income and deductions.", net_monthly=str(net))
     return {
         **base, "status": "estimate", "monthly_benefit": amount,
         "explanation": f"Estimated ongoing monthly SNAP benefit: ${amount:,}.",

@@ -33,14 +33,12 @@ window.AskLitFieldEditors.set("income_sources", (form, original, selection, send
     const status = node("p");
     status.setAttribute("role", "status");
     const evidence = node("div");
-    const paste = node("details");
-    const sampleLabel = node("label", "Current gross pay and pay frequency");
+    const sampleLabel = node("label", "Or paste current gross pay and pay frequency on separate lines");
     const sample = node("textarea");
     sample.rows = 2;
     sample.maxLength = 240;
     sampleLabel.append(sample);
-    paste.append(node("summary", "Or paste two labeled lines"), sampleLabel,
-      node("p", "For example: Current Gross Pay: $200.00 and Pay frequency: Weekly, on separate lines. Leave out all other details."));
+    sample.placeholder = "Current Gross Pay: $200.00\nPay frequency: Weekly";
     const read = button("Read pay stub", async () => {
       evidence.replaceChildren();
       if (!file.files.length && !sample.value.trim()) {
@@ -48,7 +46,7 @@ window.AskLitFieldEditors.set("income_sources", (form, original, selection, send
         return;
       }
       if (file.files.length && sample.value.trim()) {
-        status.textContent = "Choose either a PDF or pasted lines, not both.";
+        status.textContent = "Choose one input. Clear the pasted lines or remove the PDF.";
         return;
       }
       if (file.files[0]?.size > 1048576) {
@@ -88,8 +86,8 @@ window.AskLitFieldEditors.set("income_sources", (form, original, selection, send
       } finally { read.disabled = false; }
     });
     panel.append(node("summary", "Suggest an amount from a pay stub"),
-      node("p", "AskLIT reads this file once and does not save it or send it to an AI provider."),
-      fileLabel, paste, read, status, evidence);
+      node("p", "AskLit reads the file once on this server without using AI, then discards it."),
+      fileLabel, sampleLabel, read, status, evidence);
     form.append(panel);
   }
 

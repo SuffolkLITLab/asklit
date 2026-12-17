@@ -11,20 +11,18 @@
     const canRead = Boolean(getReply && env.speechSynthesis && env.SpeechSynthesisUtterance);
     if (!canDictate && !canRead) return noop;
 
-    const disclosure = document.createElement("details");
-    const summary = document.createElement("summary");
-    summary.textContent = "Voice options";
-    disclosure.append(summary);
+    const controls = document.createElement("div");
     const buttons = document.createElement("div");
     buttons.className = "actions";
     const status = document.createElement("p");
     status.setAttribute("role", "status");
-    const hint = document.createElement("p");
-    hint.textContent = canDictate
-      ? "Your browser may send audio to its speech service. Review dictated text before sending."
-      : "Read the current prompt aloud.";
-    disclosure.append(hint, buttons, status);
-    host.append(disclosure);
+    if (canDictate) {
+      const hint = document.createElement("p");
+      hint.textContent = "Your browser may send audio to its speech service. Review dictated text before sending.";
+      controls.append(hint);
+    }
+    controls.append(buttons, status);
+    host.append(controls);
 
     function button(label, click) {
       const node = document.createElement("button");
@@ -90,15 +88,11 @@
     }
     if (canRead) buttons.append(stopButton);
 
-    // Collapsing the controls must not leave a microphone or speech active.
-    disclosure.addEventListener("toggle", () => {
-      if (!disclosure.open && controller.isActive()) controller.stop();
-    });
     return {
       stop: () => { if (controller.isActive()) controller.stop(); },
       destroy() {
         controller.destroy();
-        disclosure.remove();
+        controls.remove();
       },
     };
   }

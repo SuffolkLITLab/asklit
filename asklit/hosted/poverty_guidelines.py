@@ -64,7 +64,7 @@ def poverty_guideline(year, zone, household_size):
     if year not in _TABLES:
         raise ValueError("Only 2026 is available in the local HHS fallback table.")
     if code is None:
-        raise ValueError("Choose the 48 contiguous states and Washington, DC; Alaska; or Hawaii. Territories are not covered.")
+        raise ValueError("Choose the 48 contiguous states and Washington, DC; Alaska; or Hawaii.")
     if size is None or not 1 <= size <= 1_000_000_000_000:
         raise ValueError("Enter a positive whole household size.")
     values, increment = _TABLES[year][code]
@@ -108,7 +108,7 @@ def _lookup(year, zone, size):
     if year is None or not 1983 <= year <= 9999:
         raise ValueError("Enter a four-digit HHS guideline year, beginning with 1983.")
     if zone not in _ZONE_LABELS:
-        raise ValueError("Choose a U.S. state or Washington, DC. Territories are not covered.")
+        raise ValueError("Choose a U.S. state or Washington, DC.")
     if size is None or not 1 <= size <= 1_000_000_000_000:
         raise ValueError("Enter a positive whole household size.")
     known = poverty_guideline(year, zone, size) if year in _TABLES else None
@@ -130,7 +130,7 @@ def _lookup(year, zone, size):
         pass
     if known is not None:
         return known, SOURCES[year], "published_table"
-    raise ValueError(f"Could not verify an HHS guideline for {year}. No other year was substituted.")
+    raise ValueError(f"The HHS guideline for {year} is unavailable. Check the year or try again later.")
 
 
 def run_poverty_check(facts):
@@ -144,8 +144,7 @@ def run_poverty_check(facts):
         "status": "matched",
         "answer": (
             f"The {year} HHS poverty guideline for a household of {size} in "
-            f"{_ZONE_LABELS[zone]} is ${amount:,} per year (100% of the guideline). "
-            "This lookup does not determine eligibility for any program."
+            f"{_ZONE_LABELS[zone]} is ${amount:,} per year (100% of the guideline)."
         ),
         "rule": {"title": TITLE, "kind": "matched", "groups": [[
             {"label": "Guideline year", "op": "equals", "value": year},

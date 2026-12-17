@@ -1,7 +1,7 @@
 {
   "key": "ma_snap_gross_income_2026_02",
   "title": "Massachusetts SNAP gross-income screen (sample)",
-  "description": "Preliminary Massachusetts SNAP income check using the DTA chart effective February 1, 2026; not a benefit estimate or eligibility decision.",
+  "description": "Preliminary Massachusetts SNAP income check using the DTA chart effective February 1, 2026.",
   "fields": [
     {
       "key": "ma",
@@ -37,7 +37,7 @@
           "value": false
         }
       ],
-      "answer": "This sample only checks a Massachusetts guideline. Check the SNAP program where you live."
+      "answer": "This sample uses Massachusetts guidelines. Check the SNAP program where you live."
     },
     {
       "conditions": [
@@ -47,7 +47,7 @@
           "value": true
         }
       ],
-      "answer": "This sample cannot screen your household. Different rules can apply when a household member is older or receives disability benefits. You can still apply or ask DTA for help."
+      "answer": "Different rules can apply when a household member is older or receives disability benefits. You can still apply or ask DTA for help."
     },
     {
       "conditions": [
@@ -67,7 +67,7 @@
           "value": 2660
         }
       ],
-      "answer": "You meet the gross-income guideline used in this example. This does not determine eligibility or estimate benefits. You can apply at DTA Connect (dtaconnect.eohhs.mass.gov) or call 877-382-2363."
+      "answer": "You meet the gross-income guideline used in this example. You can apply at DTA Connect (dtaconnect.eohhs.mass.gov) or call 877-382-2363."
     },
     {
       "conditions": [
@@ -87,7 +87,7 @@
           "value": 2660
         }
       ],
-      "answer": "Your reported income is above the standard gross-income guideline used in this example. This is not a denial. You can still apply or ask DTA to review which rules and income apply."
+      "answer": "Your reported income is above the standard gross-income guideline used in this example. You can still apply or ask DTA to review which rules and income apply."
     },
     {
       "conditions": [
@@ -107,7 +107,7 @@
           "value": 3607
         }
       ],
-      "answer": "You meet the gross-income guideline used in this example. This does not determine eligibility or estimate benefits. You can apply at DTA Connect (dtaconnect.eohhs.mass.gov) or call 877-382-2363."
+      "answer": "You meet the gross-income guideline used in this example. You can apply at DTA Connect (dtaconnect.eohhs.mass.gov) or call 877-382-2363."
     },
     {
       "conditions": [
@@ -127,7 +127,7 @@
           "value": 3607
         }
       ],
-      "answer": "Your reported income is above the standard gross-income guideline used in this example. This is not a denial. You can still apply or ask DTA to review which rules and income apply."
+      "answer": "Your reported income is above the standard gross-income guideline used in this example. You can still apply or ask DTA to review which rules and income apply."
     },
     {
       "conditions": [
@@ -147,7 +147,7 @@
           "value": 4553
         }
       ],
-      "answer": "You meet the gross-income guideline used in this example. This does not determine eligibility or estimate benefits. You can apply at DTA Connect (dtaconnect.eohhs.mass.gov) or call 877-382-2363."
+      "answer": "You meet the gross-income guideline used in this example. You can apply at DTA Connect (dtaconnect.eohhs.mass.gov) or call 877-382-2363."
     },
     {
       "conditions": [
@@ -167,7 +167,7 @@
           "value": 4553
         }
       ],
-      "answer": "Your reported income is above the standard gross-income guideline used in this example. This is not a denial. You can still apply or ask DTA to review which rules and income apply."
+      "answer": "Your reported income is above the standard gross-income guideline used in this example. You can still apply or ask DTA to review which rules and income apply."
     },
     {
       "conditions": [
@@ -187,7 +187,7 @@
           "value": 5500
         }
       ],
-      "answer": "You meet the gross-income guideline used in this example. This does not determine eligibility or estimate benefits. You can apply at DTA Connect (dtaconnect.eohhs.mass.gov) or call 877-382-2363."
+      "answer": "You meet the gross-income guideline used in this example. You can apply at DTA Connect (dtaconnect.eohhs.mass.gov) or call 877-382-2363."
     },
     {
       "conditions": [
@@ -207,7 +207,7 @@
           "value": 5500
         }
       ],
-      "answer": "Your reported income is above the standard gross-income guideline used in this example. This is not a denial. You can still apply or ask DTA to review which rules and income apply."
+      "answer": "Your reported income is above the standard gross-income guideline used in this example. You can still apply or ask DTA to review which rules and income apply."
     },
     {
       "conditions": [
@@ -227,7 +227,7 @@
           "value": 6447
         }
       ],
-      "answer": "You meet the gross-income guideline used in this example. This does not determine eligibility or estimate benefits. You can apply at DTA Connect (dtaconnect.eohhs.mass.gov) or call 877-382-2363."
+      "answer": "You meet the gross-income guideline used in this example. You can apply at DTA Connect (dtaconnect.eohhs.mass.gov) or call 877-382-2363."
     },
     {
       "conditions": [
@@ -247,7 +247,7 @@
           "value": 6447
         }
       ],
-      "answer": "Your reported income is above the standard gross-income guideline used in this example. This is not a denial. You can still apply or ask DTA to review which rules and income apply."
+      "answer": "Your reported income is above the standard gross-income guideline used in this example. You can still apply or ask DTA to review which rules and income apply."
     },
     {
       "conditions": [
@@ -267,7 +267,7 @@
           "value": 7393
         }
       ],
-      "answer": "You meet the gross-income guideline used in this example. This does not determine eligibility or estimate benefits. You can apply at DTA Connect (dtaconnect.eohhs.mass.gov) or call 877-382-2363."
+      "answer": "You meet the gross-income guideline used in this example. You can apply at DTA Connect (dtaconnect.eohhs.mass.gov) or call 877-382-2363."
     },
     {
       "conditions": [
@@ -287,7 +287,7 @@
           "value": 7393
         }
       ],
-      "answer": "Your reported income is above the standard gross-income guideline used in this example. This is not a denial. You can still apply or ask DTA to review which rules and income apply."
+      "answer": "Your reported income is above the standard gross-income guideline used in this example. You can still apply or ask DTA to review which rules and income apply."
     },
     {
       "conditions": [
@@ -307,7 +307,7 @@
           "value": 8340
         }
       ],
-      "answer": "You meet the gross-income guideline used in this example. This does not determine eligibility or estimate benefits. You can apply at DTA Connect (dtaconnect.eohhs.mass.gov) or call 877-382-2363."
+      "answer": "You meet the gross-income guideline used in this example. You can apply at DTA Connect (dtaconnect.eohhs.mass.gov) or call 877-382-2363."
     },
     {
       "conditions": [
@@ -327,7 +327,7 @@
           "value": 8340
         }
       ],
-      "answer": "Your reported income is above the standard gross-income guideline used in this example. This is not a denial. You can still apply or ask DTA to review which rules and income apply."
+      "answer": "Your reported income is above the standard gross-income guideline used in this example. You can still apply or ask DTA to review which rules and income apply."
     },
     {
       "conditions": [
@@ -347,7 +347,7 @@
           "value": 9287
         }
       ],
-      "answer": "You meet the gross-income guideline used in this example. This does not determine eligibility or estimate benefits. You can apply at DTA Connect (dtaconnect.eohhs.mass.gov) or call 877-382-2363."
+      "answer": "You meet the gross-income guideline used in this example. You can apply at DTA Connect (dtaconnect.eohhs.mass.gov) or call 877-382-2363."
     },
     {
       "conditions": [
@@ -367,8 +367,8 @@
           "value": 9287
         }
       ],
-      "answer": "Your reported income is above the standard gross-income guideline used in this example. This is not a denial. You can still apply or ask DTA to review which rules and income apply."
+      "answer": "Your reported income is above the standard gross-income guideline used in this example. You can still apply or ask DTA to review which rules and income apply."
     }
   ],
-  "fallback": "This sample cannot check those answers. It only covers households of one to eight people with known, nonnegative monthly gross income. You can still apply or ask DTA for help."
+  "fallback": "This sample covers households of one to eight people with known, nonnegative monthly gross income. You can still apply or ask DTA for help."
 }

@@ -45,7 +45,7 @@ def _address(raw):
     if not re.fullmatch(r"[0-9]+[A-Za-z-]* [\w .#'’/-]+, *[^\W\d_][\w .'’-]*, *[A-Za-z]{2}(?: +[0-9]{5}(?:-[0-9]{4})?)?", address):
         raise ValueError("Use Street Address, City, ST. Leave out names or other details.")
     if "www." in address.lower() or "/" in address:
-        raise ValueError("Enter a street address, not a link.")
+        raise ValueError("Enter the street address as plain text.")
     return address
 
 

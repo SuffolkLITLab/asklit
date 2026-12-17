@@ -18,13 +18,20 @@ def test_uploaded_resources_reach_only_the_approved_organizations_check(hosted):
     as_user("alice")
     bot = create(client)
     assert bot["available_tools"] == []
+    assert bot["resource_directory"]["count"] == 0
+    export = operator_url + "/resource-directory.csv"
+    assert client.get(export).status_code == 403
     assert attach(client, bot, [key]).status_code == 403
 
     as_user("owner")
     client.put(operator_url + "/resource-directory", content=sheet,
                headers={"Content-Type": "text/csv"}).raise_for_status()
+    download = client.get(export)
+    assert "attachment" in download.headers["content-disposition"]
+    assert resource_directory.parse_csv(download.content) == resource_directory.parse_csv(sheet)
     as_user("alice")
     bot = attach(client, bot, [key]).json()
+    assert bot["resource_directory"]["count"] == 2
     revision = client.post(f"/api/bots/{bot['id']}/publish", json={"version": bot["version"]})
     revision.raise_for_status()
     client.cookies.clear()
@@ -38,6 +45,7 @@ def test_uploaded_resources_reach_only_the_approved_organizations_check(hosted):
     as_user("outsider")
     other = create(client, "other")
     assert other["available_tools"] == []
+    assert other["resource_directory"] is None
     assert attach(client, other, [key]).status_code == 403
     assert not calls
 

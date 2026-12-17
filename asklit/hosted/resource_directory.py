@@ -33,6 +33,14 @@ def public_url(value):
         return False
 
 
+def export_csv(rows):
+    output = io.StringIO(newline="")
+    writer = csv.DictWriter(output, fieldnames=HEADERS, lineterminator="\n")
+    writer.writeheader()
+    writer.writerows(rows)
+    return output.getvalue()
+
+
 def parse_csv(raw):
     """Reject the whole upload if a row fails, preserving the previous directory."""
     if not raw or len(raw) > CSV_BYTES:

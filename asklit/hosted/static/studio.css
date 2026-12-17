@@ -854,6 +854,8 @@ footer nav { margin-top: 1rem; font-size: .875rem; }
   gap: .75rem;
 }
 .tool-option {
+  min-width: 0;
+  overflow-wrap: anywhere;
   padding: 1rem;
   border: 1px solid var(--line);
   border-radius: .5rem;
@@ -861,6 +863,9 @@ footer nav { margin-top: 1rem; font-size: .875rem; }
 .tool-option:has(> label input:checked) { background: #f3f8fc; border-color: #527397; }
 .tool-option .choice { margin: 0; font-weight: 600; cursor: pointer; }
 .tool-option p { margin: .4rem 0 0 1.55rem; color: #42536a; font-size: .95rem; }
+.directory-settings { margin-top: .75rem; }
+.tool-option .directory-settings p { margin: .75rem 0; }
+.directory-settings input { max-width: 100%; }
 #snap-paystub-option { margin: .8rem 0 0 1.55rem; padding-top: .8rem; border-top: 1px solid var(--line); }
 #shared-rules { margin-bottom: 1rem; }
 #tab-rules fieldset {

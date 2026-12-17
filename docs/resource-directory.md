@@ -23,11 +23,11 @@ Use one row per resource, town, and kind of help. If a provider serves two towns
 
 ## 2. Upload it and turn on the lookup
 
-1. **Platform operator:** Go to **Admin → Organizations → Manage organization → Public resource directory**. Pick the CSV and click **Replace directory**. In **Tool approvals**, approve **Find local legal resources** for that organization.
+1. **Platform operator** — Go to **Admin → Organizations → Manage organization → Tool approvals** and approve **Find local legal resources**. In **Tools → Calculations and lookups**, expand the CSV instructions on the tool and upload the file. You can also use **Public resource directory** under **Manage organization**.
 2. **AskLIT author:** In the builder, open **Tools → Calculations and lookups**, select **Find local legal resources**, and save. If it is missing, ask the operator to check both the upload and the approval.
 3. **Try it before publishing:** In Preview, ask “Where can I find legal aid in Cambridge?” using a town in your directory. Check the linked results. You can also select **Tools and rules → Find local legal resources** to test manually. Try a town you included with the right kind of help, then try a town you left out. Click a result to verify the link. Publish when ready.
 
-Keep the spreadsheet as the master copy. An upload replaces the whole directory for that organization rather than adding rows. Published AskLITs using the directory pick up later uploads without republishing. If an upload is rejected, fix the reported row and retry; the old directory stays in place.
+AskLit stores the validated rows in the organization’s database, separate from the knowledge base. The original spreadsheet stays with you. A platform operator can download the current listings as a CSV beside the tool, edit the file, and upload it again. An upload replaces the whole directory for that organization rather than adding rows. Published AskLITs using the directory pick up later uploads without republishing. If an upload is rejected, fix the reported row and retry; the old directory stays in place.
 
 ## Counties, states, ZIP codes, and mixed service areas
 

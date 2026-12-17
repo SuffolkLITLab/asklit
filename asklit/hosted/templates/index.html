@@ -189,6 +189,7 @@
     </div>
     <section id="tab-tools" class="panel tab" aria-labelledby="tools-heading" hidden>
       <div class="heading"><h2 id="tools-heading">Tools</h2><span id="tools-count" role="status"></span></div>
+      <p>Tools let AskLit run Python code to calculate an answer or look up data. They can also call an external service, such as the U.S. Census Bureau’s address lookup.</p>
       <p>Choose tools and save. When someone asks a matching question in chat, AskLit uses the tool automatically or opens it to ask for details or permission.</p>
       <p>Try a question in <strong>Preview</strong> to test automatic selection. Open <strong>Tools and rules</strong> there to test a tool manually. Participants can also open tools directly.</p>
       <details>
@@ -201,6 +202,24 @@
         <h3 id="approved-heading">Calculations and lookups</h3>
         <p id="tool-availability" class="muted"></p>
         <div id="approved-tool-choices" class="tool-grid"></div>
+        <template id="directory-template">
+          <p class="directory-count"></p>
+          <details class="directory-settings">
+            <summary>How to use this tool and manage its CSV</summary>
+            <p>AskLit stores the public listings separately from the knowledge base. It saves the rows, so edits to your original spreadsheet won’t sync.</p>
+            <p>Once listings are available, select this tool and save. In Preview, try “Where can I find legal aid in Cambridge?” Use a town and kind of help listed in the CSV. Publish when ready.</p>
+            <p><a class="directory-template-link" download="resource-template.csv">Download blank CSV</a></p>
+            <p>Keep all seven columns. Enter one listing per row with a town, <code>legal_aid</code> or <code>court_help</code> for intent, a title and a public HTTPS link. Phone, description and date (YYYY-MM-DD) are optional.</p>
+            <p>Use public information only. Export as UTF-8 CSV, up to 2 MB and 5,000 rows. Each upload immediately replaces all listings for this organization, including in published AskLits.</p>
+            <p class="directory-contact">Contact <a href="mailto:{{ tool_request_email }}?subject=AskLit%20resource%20directory">{{ tool_request_email }}</a> to request a copy or have your Studio host upload a new CSV.</p>
+            <div class="directory-operator" hidden>
+              <p><a class="directory-download">Download current CSV</a></p>
+              <label>Choose a public directory CSV<input type="file" accept=".csv,text/csv"></label>
+              <button type="button">Upload CSV</button>
+              <p role="status"></p>
+            </div>
+          </details>
+        </template>
       </section>
       <section aria-labelledby="benefits-heading">
         <h3 id="benefits-heading">Benefits</h3>

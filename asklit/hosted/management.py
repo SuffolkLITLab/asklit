@@ -46,7 +46,8 @@ from .rules import (
 from .screening import screen
 from .chat_tools import ChatTools
 from .paystub_evidence import suggest_paystub
-from .tool_registry import RETIRED_TOOLS, available_tools, may_share_rules, selected_tools
+from . import resource_directory
+from .tool_registry import RETIRED_TOOLS, available_tools, granted_tools, may_share_rules, selected_tools
 from .schemas import (
     GenerateScenarios,
     ScenarioCSV,
@@ -76,6 +77,7 @@ from .security import (
 
 def bot_view(db, bot, settings):
     org = db.get(Organization, bot.org_id)
+    directory = granted_tools(settings, bot.org_id, org).get(resource_directory.KEY)
     return {
         "id": bot.id,
         "org_id": bot.org_id,
@@ -85,6 +87,12 @@ def bot_view(db, bot, settings):
         "published_id": bot.published_id,
         "config": bot.draft,
         "rule_checks": rule_cards(bot.draft, selected_tools(bot.draft, settings, bot.org_id, org).values()),
+        "resource_directory": {
+            "tool": directory.summary(),
+            "organization": org.name,
+            "count": len(org.resource_directory or []),
+            "headers": resource_directory.HEADERS,
+        } if directory else None,
         "supports_tool_grants": bot.org_id != DEFAULT_ID and not org.archived,
         "available_tools": [tool.summary() for tool in available_tools(settings, bot.org_id, org).values()],
         "instructor_notes": bot.instructor_notes,

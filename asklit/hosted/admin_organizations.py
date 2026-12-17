@@ -2,7 +2,7 @@
 import re
 import time
 from typing import Literal
-from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi import APIRouter, HTTPException, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import select, func, or_
 from sqlalchemy.exc import IntegrityError
@@ -16,7 +16,7 @@ from .local_accounts import username
 from .security import audit, digest, token
 from .usage import platform_operator, usage_report
 from .tool_registry import REGISTRY, granted_tools, may_share_rules
-from .resource_directory import CSV_BYTES, parse_csv
+from .resource_directory import CSV_BYTES, export_csv, parse_csv
 
 
 class NewOrganization(BaseModel):
@@ -161,6 +161,16 @@ def admin_organizations_router(settings, store):
             platform_operator(db, request)
             org = active_tool_org(db, org_id)
             return {"count": len(org.resource_directory or [])}
+
+    @router.get("/organizations/{org_id}/resource-directory.csv")
+    def download_resource_directory(org_id: str, request: Request):
+        with store.transaction() as db:
+            platform_operator(db, request)
+            org = active_tool_org(db, org_id)
+            return Response(export_csv(org.resource_directory or []), media_type="text/csv", headers={
+                "Content-Disposition": 'attachment; filename="resource-directory.csv"',
+                "Cache-Control": "no-store",
+            })
 
     @router.put("/organizations/{org_id}/resource-directory")
     async def save_resource_directory(org_id: str, request: Request):

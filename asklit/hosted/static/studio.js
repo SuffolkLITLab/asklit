@@ -317,7 +317,8 @@ function updateToolSummary() {
   $("open-tools").textContent = "Tools (" + count + ")";
   $("open-rules").textContent = "Rules (" + (bot.config.rules?.length || 0) + ")";
 }
-$("tab-tools").addEventListener("change", () => {
+$("tab-tools").addEventListener("change", (event) => {
+  if (event.target.type !== "checkbox") return;
   $("snap-paystub-option").hidden = !$("builtin-snap").checked;
   updateToolSummary();
   markDirty();
@@ -328,8 +329,35 @@ $("insert-today-token").onclick = () => {
   markDirty();
   prompt.focus();
 };
+function renderDirectory(item, checkbox, directory) {
+  const orgId = bot.org_id;
+  item.append($("directory-template").content.cloneNode(true));
+  const download = item.querySelector(".directory-download");
+  download.href = "/api/operator/organizations/" + encodeURIComponent(orgId) + "/resource-directory.csv";
+  item.querySelector(".directory-template-link").href =
+    "data:text/csv;charset=utf-8," + encodeURIComponent(directory.headers.join(",") + "\n");
+  function update(count) {
+    directory.count = count;
+    checkbox.disabled = !count;
+    download.hidden = !count;
+    item.querySelector(".directory-count").textContent = directory.organization + " · " +
+      (count ? count + (count === 1 ? " public listing" : " public listings") : "Upload a CSV to enable this tool.");
+  }
+  update(directory.count);
+  if (!me.platform_admin) return;
+  item.querySelector(".directory-contact").hidden = true;
+  const controls = item.querySelector(".directory-operator");
+  controls.hidden = false;
+  controls.querySelector("button").onclick = () =>
+    uploadDirectory(orgId, directory.organization, controls.querySelector("input"),
+      controls.querySelector("button"), controls.querySelector('[role="status"]'),
+      () => item.isConnected, update);
+}
+
 function renderApprovedTools() {
-  const available = bot.available_tools || [];
+  const available = [...(bot.available_tools || [])];
+  const directory = bot.resource_directory;
+  if (directory && !directory.count) available.push(directory.tool);
   const selected = new Set(bot.config.registered_tools || []);
   const revoked = [...selected].some((key) => !available.some((tool) => tool.key === key));
   const list = $("approved-tool-choices");
@@ -351,6 +379,7 @@ function renderApprovedTools() {
     choice.append(input, el("span", tool.title));
     const item = el("div", undefined, "tool-option");
     item.append(choice, description);
+    if (tool.key === directory?.tool.key) renderDirectory(item, input, directory);
     list.append(item);
   });
   updateToolSummary();
@@ -2535,20 +2564,21 @@ function approvalButton(label, initiallyApproved, path) {
   update();
   return button;
 }
-$("admin-resource-upload").onsubmit = async (event) => {
+$("admin-resource-upload").onsubmit = (event) => {
   event.preventDefault();
   const id = adminSchool?.id;
-  const input = $("admin-resource-file");
-  const form = $("admin-resource-upload");
+  return uploadDirectory(id, adminSchool?.name, $("admin-resource-file"),
+    $("admin-resource-upload").querySelector("button"), $("admin-resource-status"),
+    () => adminSchool?.id === id);
+};
+async function uploadDirectory(id, name, input, button, status, isCurrent, onSave) {
   const file = input.files[0];
-  const status = $("admin-resource-status");
   if (!id || !file) return;
   if (!file.name.toLowerCase().endsWith(".csv") || file.size > 2 * 1024 * 1024) {
     status.textContent = "Choose a CSV file up to 2 MB.";
     return;
   }
-  if (!confirm("Replace this organization’s entire resource directory? Use only information meant for the public.")) return;
-  const button = form.querySelector("button");
+  if (!confirm(`Replace the entire public directory for ${name}? This immediately affects all AskLits using it, including published ones. Use only public information.`)) return;
   button.disabled = true;
   status.textContent = "Saving directory…";
   try {
@@ -2558,16 +2588,19 @@ $("admin-resource-upload").onsubmit = async (event) => {
       body: file,
     });
     const body = await response.json();
-    if (adminSchool?.id !== id) return;
+    if (!isCurrent()) return;
     status.textContent = response.ok ? `${body.count} resources saved.` :
       typeof body.detail === "string" ? body.detail : "Could not save the directory.";
-    if (response.ok) input.value = "";
+    if (response.ok) {
+      input.value = "";
+      onSave?.(body.count);
+    }
   } catch {
-    if (adminSchool?.id === id) status.textContent = "Could not save the directory.";
+    if (isCurrent()) status.textContent = "Could not save the directory.";
   } finally {
     button.disabled = false;
   }
-};
+}
 async function refreshAdminSchool() {
   const org = adminSchool;
   const base = `/operator/organizations/${org.id}`;

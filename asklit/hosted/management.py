@@ -540,10 +540,20 @@ def management_router(settings, store, runtime):
                 raise HTTPException(422, "Choose an available drafting model.")
             reserve_calls(db, bot.org_id, settings)
             audit(db, session.user_id, bot.org_id, "rule.draft" if whole else "rule.draft_row", bot.id)
+
+        def reserve_repair():
+            with store.transaction() as db:
+                current = login_session(db, request, True)
+                target = accessible_bot(db, bot_id, current.user_id)
+                if target.org_id != bot.org_id or current.user_id != session.user_id:
+                    raise HTTPException(409, "Workspace changed. Reopen the rule editor.")
+                reserve_calls(db, target.org_id, settings)
+                audit(db, current.user_id, target.org_id, "rule.repair", bot_id)
+
         try:
             with meter(store, bot, "rule_authoring"):
                 if whole:
-                    return suggest_rule(partial(runtime.call, rule_draft=True), preset, body)
+                    return suggest_rule(partial(runtime.call, rule_draft=True), preset, body, reserve_repair)
                 return suggest_conditions(runtime.call, preset, body)
         except HTTPException:
             raise

@@ -506,3 +506,47 @@ def test_full_rule_has_separate_metered_output_limit(hosted, monkeypatch):
         assert first.status == second.status == "failed"
         assert first.output_tokens == 4000
         assert first.budget_reserved_usd > second.budget_reserved_usd
+
+
+@pytest.mark.parametrize("repair", ["success", "invalid", "quota"])
+def test_rule_field_repair_is_bounded_and_metered(hosted, repair):
+    from sqlalchemy import select
+    from asklit.hosted.models import UsageEvent
+
+    settings, store, runtime, _, as_user, _ = hosted
+    alice = as_user("alice")
+    bot = create(alice)
+    path = f"/api/bots/{bot['id']}"
+    if repair == "quota":
+        settings.daily_calls = 1
+    calls = []
+    inputs = {"description": "Compare monthly pay.", "clarifications": [
+        {"question": "What limit?", "answer": "1500"}]}
+
+    def completion(messages, preset):
+        calls.append(messages)
+        rule = sample()
+        if len(calls) == 1 or repair == "invalid":
+            rule["fields"][0]["question"] = "long question " * 20
+        return json.dumps({"status": "draft", "rule": rule})
+
+    runtime.completion = completion
+    result = alice.post(path + "/rules/draft", json=inputs)
+    if repair == "quota":
+        assert result.status_code == 429
+        assert len(calls) == 1
+    else:
+        assert len(calls) == 2
+        assert json.loads(calls[1][1]["content"]) == inputs
+        assert calls[1][2]["role"] == "assistant"
+        feedback = json.loads(calls[1][-1]["content"])["validation_feedback"]
+        assert "Input field 1 question" in feedback and "200 characters" in feedback
+        if repair == "success":
+            assert result.json()["rule"] == sample()
+        else:
+            assert result.status_code == 502
+            assert "200 characters" in result.json()["detail"]
+            assert "long question" not in result.text
+    with store.transaction() as db:
+        assert len(db.scalars(select(UsageEvent)).all()) == len(calls)
+    assert alice.get(path).json()["version"] == bot["version"]

@@ -128,7 +128,7 @@ function renderRules(message = "") {
       busy = true;
       for (const input of replies.values()) input.readOnly = true;
       description.readOnly = model.disabled = true;
-      feedback.textContent = whole ? "Drafting rule…" : "Drafting conditions…";
+      feedback.textContent = whole ? "Drafting and checking the rule. Studio may ask the model for one correction." : "Drafting conditions…";
       try {
         const inputs = {description: description.value.trim(), model_preset: model.value, clarifications};
         const result = whole ? await api(path + "/draft", "POST", inputs)

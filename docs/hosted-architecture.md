@@ -130,7 +130,10 @@ receives the original description and all replies in this dialog. You can
 edit earlier answers before sending another reply. Review the
 questions, calculations, row order and fallback, then choose **Add to editor**.
 Test boundary cases before saving. Studio validates the structure and FEEL
-syntax. Authors verify that the logic reflects their intended policy.
+syntax. If validation fails, Studio can send the draft and validation feedback
+to the same model for one correction. This additional call counts toward
+the usual quotas and budget. Studio validates the corrected draft before
+showing it. Authors verify that the logic reflects their intended policy.
 
 For **Describe a row** and **Revise with AI**, the drafting model receives
 the description, fact definitions and current conditions. Authors supply

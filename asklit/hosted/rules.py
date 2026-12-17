@@ -186,7 +186,30 @@ class InvalidDraft(ValueError):
     """A safe explanation of a rejected model response."""
 
 
-def suggest_rule(call, preset, request):
+def draft_issue(issue):
+    """Identify the offending field without echoing the submitted value."""
+    names = {"fields": "input fields", "rows": "decision rows", "computed_facts": "calculations",
+             "conditions": "conditions", "key": "ID", "question": "question", "label": "label",
+             "type": "type", "description": "description", "title": "title", "fallback": "fallback",
+             "answer": "answer", "expression": "expression", "op": "comparison", "value": "value"}
+    path = []
+    for part in issue["loc"]:
+        if isinstance(part, int):
+            if path:
+                path[-1] = path[-1].removesuffix("s")
+            path.append(str(part + 1))
+        elif part in names:
+            path.append(names[part])
+    location = " ".join(path) or "rule"
+    reason = issue["msg"].removeprefix("Value error, ").rstrip(".")
+    if issue["type"] == "string_too_long":
+        reason = f"Use at most {issue['ctx']['max_length']} characters"
+    elif issue["type"] == "string_pattern_mismatch":
+        reason = "Use up to 40 lowercase letters, digits or underscores, starting with a letter"
+    return f"{location[0].upper() + location[1:]} — {reason[:240]}."
+
+
+def suggest_rule(call, preset, request, reserve_repair):
     messages = [
         {"role": "system", "content": (
             "Draft one editable first-match decision table from the author's description. "
@@ -196,7 +219,9 @@ def suggest_rule(call, preset, request):
             "Ask for missing criteria or ambiguous outcomes. Never invent policy, thresholds, "
             "exceptions or legal requirements. Use plain language for questions and answers. "
             "The description in the rule tells chat when to invoke it. Use short lowercase "
-            "snake_case keys starting with a letter. Conditions in each row are ANDed. "
+            "snake_case keys starting with a letter. Use at most 8 inputs. Keep IDs under 40 "
+            "characters, labels under 80 and questions under 200. Aim for 120 characters per "
+            "question. Keep the rule description under 300 characters. Conditions in each row are ANDed. "
             "Use separate rows for OR. Use fallback if no row matches. Use typed literals "
             "(dates as YYYY-MM-DD). Only numbers and dates support ordering comparisons. "
             "Use computed_facts only when a calculation is needed. Write FEEL expressions "
@@ -206,14 +231,36 @@ def suggest_rule(call, preset, request):
     ]
     raw = call(messages, preset)
     try:
+        return validate_draft(raw)
+    except InvalidDraft as error:
+        if not isinstance(raw, str) or len(raw) > 32000:
+            raise
+        correction = {
+            "validation_feedback": str(error),
+            "instruction": (
+                "Correct the draft to satisfy the schema. Preserve the author's criteria and "
+                "clarifications. Change only what is necessary. If a constraint prevents an "
+                "accurate draft, ask a specific clarification. Return only the complete JSON response."
+            ),
+        }
+    reserve_repair()
+    repair_messages = [
+        *messages,
+        {"role": "assistant", "content": raw},
+        {"role": "user", "content": json.dumps(correction)},
+    ]
+    return validate_draft(call(repair_messages, preset))
+
+
+def validate_draft(raw):
+    try:
         proposed = _rule_response.validate_json(draft_json(raw, 32000))
     except ValidationError as error:
-        issue = error.errors(include_input=False, include_context=False)[0]
-        if issue["type"] == "json_invalid":
-            raise InvalidDraft("The model returned incomplete or malformed JSON. Generate the draft again.") from None
-        part = next((key for key in issue["loc"] if key in {"fields", "rows", "computed_facts"}), None)
-        label = {"fields": "input fields", "rows": "decision rows", "computed_facts": "calculations"}.get(part, "rule")
-        raise InvalidDraft(f"The generated {label} failed validation. Generate the draft again or simplify the description.") from None
+        issues = error.errors(include_input=False, include_url=False)
+        if issues[0]["type"] == "json_invalid":
+            raise InvalidDraft("The model returned incomplete or malformed JSON.") from None
+        details = " ".join(draft_issue(issue) for issue in issues[:5])
+        raise InvalidDraft(f"Rule validation failed. {details}") from None
     except ValueError:
         raise InvalidDraft("The generated rule was too large. Try splitting it into smaller tables.") from None
     if isinstance(proposed, SuggestedRule):

@@ -47,6 +47,7 @@ from .screening import screen
 from .chat_tools import ChatTools
 from .paystub_evidence import suggest_paystub
 from . import resource_directory
+from .built_in_checks import DEADLINE
 from .tool_registry import RETIRED_TOOLS, available_tools, granted_tools, may_share_rules, selected_tools
 from .schemas import (
     GenerateScenarios,
@@ -75,7 +76,15 @@ from .security import (
 )
 
 
+def draft_config(config):
+    """Retire the demo in Studio while keeping published revisions intact."""
+    if DEADLINE not in config.get("built_in_checks", []):
+        return config
+    return {**config, "built_in_checks": [key for key in config["built_in_checks"] if key != DEADLINE]}
+
+
 def bot_view(db, bot, settings):
+    config = draft_config(bot.draft)
     org = db.get(Organization, bot.org_id)
     directory = granted_tools(settings, bot.org_id, org).get(resource_directory.KEY)
     return {
@@ -85,8 +94,8 @@ def bot_view(db, bot, settings):
         "title": bot.title,
         "version": bot.version,
         "published_id": bot.published_id,
-        "config": bot.draft,
-        "rule_checks": rule_cards(bot.draft, selected_tools(bot.draft, settings, bot.org_id, org).values()),
+        "config": config,
+        "rule_checks": rule_cards(config, selected_tools(config, settings, bot.org_id, org).values()),
         "resource_directory": {
             "tool": directory.summary(),
             "organization": org.name,
@@ -536,7 +545,7 @@ def management_router(settings, store, runtime):
         def authorize(db):
             session = login_session(db, request, True)
             bot = accessible_bot(db, bot_id, session.user_id)
-            return bot, bot.draft, bot.version
+            return bot, draft_config(bot.draft), bot.version
 
         return screen(store, settings, runtime, body, authorize, audience="authoring")
 
@@ -739,7 +748,7 @@ def management_router(settings, store, runtime):
             docs = ready_documents(db, bot)
             revision = Revision(
                 bot_id=bot.id,
-                config=copy.deepcopy(bot.draft),
+                config=copy.deepcopy(draft_config(bot.draft)),
                 document_ids=[d.id for d in docs],
             )
             db.add(revision)
@@ -836,7 +845,7 @@ def management_router(settings, store, runtime):
             from .uploads import attachment_context
             attachment_context(bot.draft, [a.model_dump() for a in body.attachments])
             reserve_calls(db, bot.org_id, settings)
-            config = bot.draft
+            config = draft_config(bot.draft)
             extra = {}
             if body.voice:
                 org = db.get(Organization, bot.org_id)
@@ -1002,7 +1011,7 @@ def management_router(settings, store, runtime):
             bot = accessible_bot(db, bot_id, session.user_id, True)
             if set(bot.draft.get("registered_tools", [])) - RETIRED_TOOLS:
                 raise HTTPException(422, "Deployment-approved tools cannot be exported to Streamlit.")
-            if bot.draft.get("rules") or bot.draft.get("built_in_checks"):
+            if bot.draft.get("rules") or draft_config(bot.draft).get("built_in_checks"):
                 raise HTTPException(422, "Rule checks run in Studio only. Download workspace YAML to keep them.")
             docs = ready_documents(db, bot)
             return enqueue(
@@ -1040,7 +1049,7 @@ def management_router(settings, store, runtime):
         with store.transaction() as db:
             session = login_session(db, request)
             bot = accessible_bot(db, bot_id, session.user_id)
-            value = workspace_yaml(bot.draft, settings, selected_documents(db, bot_id))
+            value = workspace_yaml(draft_config(bot.draft), settings, selected_documents(db, bot_id))
             return Response(
                 value,
                 media_type="application/yaml",

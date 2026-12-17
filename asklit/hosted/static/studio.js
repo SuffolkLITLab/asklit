@@ -404,7 +404,6 @@ function readConfig() {
     built_in_checks: [
       $("builtin-poverty").checked && "federal_poverty_guideline",
       $("builtin-snap").checked && "massachusetts_snap_estimate",
-      $("builtin-deadline").checked && "fictional_two_year_deadline",
     ].filter(Boolean),
     registered_tools: [...$("approved-tool-choices").querySelectorAll("input:checked")]
       .map((input) => input.value),
@@ -734,7 +733,6 @@ async function openBot(id) {
   bot = await api(`/bots/${id}`);
   $("shared-rules").open = false;
   $("builtin-poverty").checked = bot.config.built_in_checks?.includes("federal_poverty_guideline") ?? false;
-  $("builtin-deadline").checked = bot.config.built_in_checks?.includes("fictional_two_year_deadline") ?? false;
   $("builtin-snap").checked = bot.config.built_in_checks?.includes("massachusetts_snap_estimate") ?? false;
   $("snap-paystub").checked = bot.config.snap_paystub_suggestions ?? false;
   $("snap-paystub-option").hidden = !$("builtin-snap").checked;

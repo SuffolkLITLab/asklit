@@ -6,7 +6,7 @@ from pydantic import HttpUrl, TypeAdapter, field_validator, ValidationInfo, Base
 from .voice_pilots import Pilot
 from asklit.prompt_dates import validate_date_tokens
 from .rules import DecisionRule, RULE_LIMIT
-from .built_in_checks import BUILT_IN_CHECKS
+from .built_in_checks import BUILT_IN_CHECKS, DEADLINE
 from .tool_registry import REGISTRY, RETIRED_TOOLS
 
 
@@ -109,6 +109,11 @@ class BotConfig(Strict):
     rubrics: list[str] = Field(default_factory=list, max_length=10)
     footer: str = Field(default="Made with AskLit", max_length=1000)
     top_k: int = Field(default=3, ge=1, le=10)
+
+    @field_validator("built_in_checks")
+    @classmethod
+    def drop_retired_example(cls, keys):
+        return [key for key in keys if key != DEADLINE]
 
     @field_validator("registered_tools")
     @classmethod

@@ -43,6 +43,13 @@
     <dt>Context</dt><dd><code>{capacity: 30, hosts: 2}</code> groups named values. For a context named <code>room</code>, use <code>room.capacity - room.hosts</code>.</dd>
     <dt>Range</dt><dd><code>[1..28]</code> includes both ends. Use parentheses to exclude an end, as in <code>(0..28]</code>.</dd>
   </dl>
+  <h3>Example: check a two-year window</h3>
+  <p>Ask for two dates with IDs <code>event_date</code> and <code>check_date</code>.
+    Add a Date calculation named <code>anniversary</code> with the formula
+    <code>event_date + duration("P2Y")</code>. Then add a Yes / No calculation
+    with <code>check_date between event_date and anniversary</code>.
+    Use its result in the decision table. For an event on February 29, 2024,
+    February 28, 2026 is inside the window and March 1 is outside.</p>
   <h2 id="functions">Operators and functions in Studio</h2>
   <p>Use <code>+ - * /</code> for arithmetic and <code>= != &lt; &lt;= &gt; &gt;=</code> for comparisons. Combine tests with <code>and</code> or <code>or</code>. Put parentheses around each membership test, as in <code>(guests in limits) and (guests &gt; 0)</code>.</p>
   <ul>

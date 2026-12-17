@@ -149,8 +149,8 @@ geographic zone, and household size. It verifies the returned inputs because
 the API may default unsupported inputs. If the API cannot verify the result,
 the service uses a published table only for the exact requested year. Without
 either source the lookup reports the requested year as unavailable.
-The fictional two-year window demonstrates calendar arithmetic and inclusive
-cutoffs, counting weekends and holidays like any other day.
+The FEEL guide shows how to build a two-year window using two date inputs.
+Existing published revisions keep the retired example until republished.
 
 Use `{{today}}` in an author’s prompt to insert the UTC date at response time
 or `{{today:America/New_York}}` for a specified IANA time zone. The value uses

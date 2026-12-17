@@ -615,7 +615,8 @@ def test_studio_editor_tab_order_and_section_layout(hosted):
     for required in ("prompt", "prompt-examples", "starters", "uploads-enabled", "upload-prompt"):
         assert required in prompt_ids
     assert {"open-tools", "open-rules", "insert-today-token"} <= set(prompt_ids)
-    tools = {"builtin-poverty", "builtin-deadline", "builtin-snap", "snap-paystub", "approved-tool-choices"}
+    assert "builtin-deadline" not in parser.all_ids
+    tools = {"builtin-poverty", "builtin-snap", "snap-paystub", "approved-tool-choices"}
     assert tools <= set(parser.tab_ids["tab-tools"])
     assert tools.isdisjoint(prompt_ids + parser.tab_ids["tab-rules"])
     assert "preview-rule-check" in parser.tab_ids["tab-chat"]

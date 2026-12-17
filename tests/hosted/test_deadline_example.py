@@ -29,3 +29,21 @@ def test_fictional_anniversary_and_inclusive_cutoff(event, check, cutoff, positi
 def test_invalid_dates_never_get_a_fake_deadline(event, check):
     with pytest.raises(ValueError):
         run_deadline_check({"event_date": event, "as_of_date": check})
+
+
+def test_studio_retires_demo_and_feel_guide_handles_leap_day():
+    from asklit.hosted.feel_calculations import run_feel
+    from asklit.hosted.management import draft_config
+    from asklit.hosted.rules import rule_cards
+    from asklit.hosted.schemas import BotConfig
+
+    legacy = {"built_in_checks": [KEY]}
+    assert BotConfig.model_validate(legacy).built_in_checks == []
+    assert rule_cards(draft_config(legacy)) == []
+    assert rule_cards(legacy)[0]["key"] == KEY
+    for check, expected in [("2026-02-28", True), ("2026-03-01", False)]:
+        result = run_feel([
+            {"key": "anniversary", "type": "date", "expression": 'event_date + duration("P2Y")'},
+            {"key": "within", "type": "boolean", "expression": "check_date between event_date and anniversary"},
+        ], {"event_date": "2024-02-29", "check_date": check}, {"event_date": "date", "check_date": "date"})
+        assert result == {"anniversary": "2026-02-28", "within": expected}

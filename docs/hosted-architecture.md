@@ -84,8 +84,25 @@ deployment prerequisites, not embedded development authentication bypasses.
 
 Use **Tools** to turn on ready-made calculations and lookups. **Rules** lets
 you write a decision table or copy one from the organization library. Both
-apply across all prompts. Save, then open **Preview → Tools and rules** to
-try the participant experience.
+apply across all prompts. Save and ask a question in **Preview** to test
+automatic selection. For example, with the income converter enabled, ask
+“What is $500 weekly per month?” To run a particular tool directly, open
+**Preview → Tools and rules · Test manually**. Participants can also open
+**Tools and rules** themselves.
+
+In text chat, including transcribed messages, the model can request one
+attached tool per turn. Studio checks access, the saved version and current
+organization grants again after the model responds. Calendar arithmetic,
+monthly income conversion, directory searches, the fictional deadline and
+the federal poverty guideline lookup can run automatically with complete
+inputs quoted from the current question. The answer comes directly from
+the tool. The guideline lookup sends the year, geographic area and household
+size to HHS. Links from tool results stay separate from retrieved citations.
+
+Missing inputs, authored rules, the SNAP estimator and address lookups open
+the guided flow. The address lookup always requires separate consent. Studio
+never accepts a model's assertion that someone granted permission. Only
+enter an address in the lookup form if you want to keep it out of model chat.
 
 For a working example, import the [workshop planner](../examples/workshop-capacity.yaml)
 into a new AskLit under **Settings → Import workspace**. In **Rules**, try 28
@@ -117,8 +134,7 @@ fallback. The result names the check, shows the builder’s fixed answer and
 explains which published conditions matched, or why a default answer was
 used. Complex unmatched checks show their options on demand. A person may
 inspect the answers used, change them, and re-run the check. General chat
-may point to the check, but does
-not execute a rule and is not an eligibility decision.
+opens the selected decision table for confirmation before it runs.
 
 Organization owners and admins can publish a saved rule to their own
 workspace's library. The default workspace cannot publish shared rules.
@@ -193,6 +209,11 @@ There are three separate paths:
 | AskLIT author | Write deterministic decision tables and FEEL expressions. In **Tools → Calculations and lookups**, attach one of the packaged tools approved for their organization. |
 | Participant | Supply and confirm answers to an attached check on the AskLIT they can access. They cannot supply code, select a callable, or run an unapproved tool. |
 
+The **Tools** tab links authors to the host for new tools and approvals.
+Set `ASKLIT_TOOL_REQUEST_EMAIL` to your Studio support inbox. The default
+is `litlab@suffolk.edu`. Include the organization, an example request, the
+required inputs and the expected output, using fictional data.
+
 The shipped built-in checks remain separate options. New operator tools are
 registered in [the source registry](../asklit/hosted/tool_registry.py);
 deployment config chooses registry IDs, never modules, Python strings or
@@ -224,7 +245,9 @@ check. After the updated settings reach the running app, removing a tool
 grant disables it even on an existing published AskLIT, without republishing
 the bot. An exported workspace does not carry those attachments to a
 different organization or deployment. FEEL cannot call registry tools
-as subroutines, and the model cannot invoke them on its own.
+as subroutines. New tools open a guided form by default. Only add reviewed
+read-only tools to `AUTOMATIC` in `chat_tools.py` after testing their input
+validation and privacy requirements.
 
 #### Review grants in the operator dashboard
 

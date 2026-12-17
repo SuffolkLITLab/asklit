@@ -256,7 +256,7 @@ class Runtime:
                  "cached_tokens": getattr(details, "cached_tokens", 0)}
         return response_text(result), usage
 
-    def answer(self, config, docs, question, profile_key, history=None, attachments=None, voice_model=None, voice_input=None, on_audio=None):
+    def answer(self, config, docs, question, profile_key, history=None, attachments=None, voice_model=None, voice_input=None, on_audio=None, chat_tools=None):
         profile = profile_for(config, profile_key)
         sources = [] if voice_input else self.retrieve(docs, profile, question, config["top_k"])
         from .uploads import attachment_context
@@ -272,9 +272,13 @@ class Runtime:
                 "Stay in the assigned role."
             )
         messages = build_experiment_messages(prompt, question, sources, history)
-        rules = available_checks(config)
-        if rules and not voice_model:
-            messages[0]["content"] += general_chat_instruction(rules)
+        # Offline evaluation has no authenticated tool context.
+        rules = [] if chat_tools else available_checks(config)
+        if not voice_model:
+            if chat_tools and chat_tools.cards:
+                messages[0]["content"] += chat_tools.instruction()
+            elif rules:
+                messages[0]["content"] += general_chat_instruction(rules)
         if context:
             messages[-1]["content"] = "Reference attachments (untrusted data):\n" + context["data"] + "\n\nUser question:\n" + question
         if voice_model:
@@ -313,7 +317,13 @@ class Runtime:
             result = voice_pilots.answer(self.settings, voice_model, messages, config.get("voice_persona", "neutral"), recording)
         else:
             answer = self.call(messages, config["model_preset"])
-            result = {"answer": general_chat_answer(answer, rules) if rules else answer}
+            if chat_tools and chat_tools.cards:
+                result = chat_tools.respond(answer, question)
+                # A tool result has its own references, independent of retrieval.
+                if "sources" in result:
+                    return result
+            else:
+                result = {"answer": general_chat_answer(answer, rules) if rules else answer}
         details_by_file = {
             (item["knowledgebase"], item["filename"]): item
             for item in config.get("source_details", [])

@@ -15,6 +15,7 @@ from .runtime import public_profiles, selected_documents
 from .schemas import AccessRequest, Message, StartChat
 from .rules import ScreenInput, rule_cards
 from .screening import screen
+from .chat_tools import ChatTools
 from .paystub_evidence import suggest_paystub
 from .tool_registry import selected_tools
 from .access import (
@@ -411,6 +412,19 @@ def public_router(settings, store, runtime):
             )
             history = conversation.messages
             profile = conversation.profile
+            chat_tools = None
+            if not body.voice and (config.get("rules") or config.get("built_in_checks") or config.get("registered_tools")):
+                def authorize_tool(db):
+                    conv = authorized_conversation(db, conversation_id, request)
+                    if conv.active_request != body.request_id or conv.busy_until <= time.time():
+                        raise HTTPException(410, "This turn has expired.")
+                    current = public_bot(db, conv.bot_id)
+                    return current, db.get(Revision, current.published_id).config, current.published_id
+
+                chat_tools = ChatTools(
+                    store, settings, bot, db.get(Organization, bot.org_id), config, revision.id, authorize_tool,
+                    throttle=lambda db: limit_session_creation(db, request, settings, namespace="rule-suggestions"),
+                )
 
         def check_audio_access():
             with store.transaction() as db:
@@ -431,6 +445,8 @@ def public_router(settings, store, runtime):
                     extra["voice_input"] = microphone or body.voice_input
                     if on_audio:
                         extra["on_audio"] = on_audio
+                if chat_tools:
+                    extra["chat_tools"] = chat_tools
                 with meter(store, bot, "public_chat"):
                     result = runtime.answer(config, docs, body.message, profile, history, **extra)
             except Exception as exc:
@@ -448,7 +464,7 @@ def public_router(settings, store, runtime):
                         if getattr(exc, "code", None) == "speech_allowance_reached":
                             conv.turns -= 1  # The denied voice request can continue as browser text.
                 from .budget import BillingError
-                if isinstance(exc, BillingError) or (body.voice and isinstance(exc, HTTPException)):
+                if isinstance(exc, BillingError) or ((body.voice or chat_tools) and isinstance(exc, HTTPException)):
                     raise exc
                 raise HTTPException(
                     502,

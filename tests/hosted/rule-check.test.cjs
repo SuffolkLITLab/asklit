@@ -68,3 +68,31 @@ test('the participant picker separates tools from authored rules', () => {
     [['Tools', 'calendar'], ['Rules', 'workshop']]);
   assert.equal(picker.value, 'calendar');
 });
+
+test('chat opens only a matching saved check and never submits it automatically', () => {
+  const window = {};
+  vm.runInNewContext(fs.readFileSync('asklit/hosted/static/rule-check.js', 'utf8'), {
+    window, document: { createElement: element },
+  });
+  const root = element('div');
+  root.dataset = { label: 'Tools and rules · Test manually' };
+  const checks = [
+    {key: 'calendar', title: 'Calendar', tool: true, fields: []},
+    {key: 'workshop', title: 'Workshop', fields: [
+      {key: 'guests', label: 'Guests', question: 'How many guests?', type: 'number'},
+    ]},
+  ];
+  window.AskLitChecks.mount(root, checks, '7', () => assert.fail('unexpected submission'), 'demo');
+  const details = root.children[0];
+  details.scrollIntoView = () => {};
+  assert.equal(details.children[0].textContent, root.dataset.label);
+  function open(key, snapshot) {
+    window.AskLitChecks.showTool(element('div'), {guided_check: {key, snapshot}}, root);
+  }
+  open('workshop', '6');
+  open('other', '7');
+  assert.ok(!details.open);
+  open('workshop', '7');
+  assert.equal(details.open, true);
+  assert.ok(root.find(child => child.textContent === 'How many guests?'));
+});

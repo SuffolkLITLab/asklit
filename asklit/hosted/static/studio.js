@@ -1269,7 +1269,8 @@ async function submitPreview(e, audio, live, spokenText) {
     } finally {
       pending?.remove();
     }
-    appendMessage("assistant", result.answer, result.sources);
+    const reply = appendMessage("assistant", result.answer, result.sources);
+    AskLitChecks.showTool(reply, result, $("preview-rule-check"));
     if (audio || live) userMessage.textContent = result.voice_question;
     history.push(
       { role: "user", content: result.voice_question || question },

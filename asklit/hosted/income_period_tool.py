@@ -18,6 +18,9 @@ def card():
         {"key": "amount", "label": "Amount per payment (USD)", "type": "number",
          "question": "How much is one regular payment before taxes? Enter dollars and cents."},
         {"key": "frequency", "label": "Payment frequency", "type": "text",
+         "aliases": {"per week": "weekly", "a week": "weekly", "every other week": "biweekly",
+                     "every 2 weeks": "biweekly", "bi-weekly": "biweekly", "semi-monthly": "semimonthly",
+                     "twice monthly": "semimonthly", "per month": "monthly"},
          "choices": [(key, parts[0]) for key, parts in FREQUENCIES.items()],
          "question": "How often is this amount paid?"},
     ]}

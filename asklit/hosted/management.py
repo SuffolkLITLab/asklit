@@ -44,6 +44,7 @@ from .rules import (
     evaluate as evaluate_decision_rule, rule_cards, suggest_conditions,
 )
 from .screening import screen
+from .chat_tools import ChatTools
 from .paystub_evidence import suggest_paystub
 from .tool_registry import RETIRED_TOOLS, available_tools, may_share_rules, selected_tools
 from .schemas import (
@@ -835,6 +836,15 @@ def management_router(settings, store, runtime):
                 require_live_model(microphone, extra["voice_model"])
                 extra["voice_input"] = microphone or body.voice_input
                 reserve_speech(db, org, "author:" + session.user_id, request, settings)
+            elif config.get("rules") or config.get("built_in_checks") or config.get("registered_tools"):
+                def authorize_tool(db):
+                    current = login_session(db, request, True)
+                    draft = accessible_bot(db, bot_id, current.user_id)
+                    return draft, draft.draft, draft.version
+
+                extra["chat_tools"] = ChatTools(
+                    store, settings, bot, db.get(Organization, bot.org_id), config, bot.version, authorize_tool,
+                )
 
         def check_audio_access():
             with store.transaction() as db:

@@ -25,7 +25,7 @@ Use one row per resource, town, and kind of help. If a provider serves two towns
 
 1. **Platform operator:** Go to **Admin → Organizations → Manage organization → Public resource directory**. Pick the CSV and click **Replace directory**. In **Tool approvals**, approve **Find local legal resources** for that organization.
 2. **AskLIT author:** In the builder, open **Tools → Calculations and lookups**, select **Find local legal resources**, and save. If it is missing, ask the operator to check both the upload and the approval.
-3. **Try it before publishing:** In Preview, open **Tools and rules → Find local legal resources**. Try a town you included with the right kind of help, then try a town you left out. Click a result to verify the link. Publish when ready.
+3. **Try it before publishing:** In Preview, ask “Where can I find legal aid in Cambridge?” using a town in your directory. Check the linked results. You can also select **Tools and rules → Find local legal resources** to test manually. Try a town you included with the right kind of help, then try a town you left out. Click a result to verify the link. Publish when ready.
 
 Keep the spreadsheet as the master copy. An upload replaces the whole directory for that organization rather than adding rows. Published AskLITs using the directory pick up later uploads without republishing. If an upload is rejected, fix the reported row and retry; the old directory stays in place.
 

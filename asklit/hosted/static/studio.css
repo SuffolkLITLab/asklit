@@ -384,6 +384,7 @@ select {
   border-radius: 6px;
   margin: 0.7rem 0;
 }
+.tool-result-label { display: block; font-size: .9rem; margin-bottom: .35rem; }
 .message.user {
   background: #eaf0f8;
   margin-left: 10%;

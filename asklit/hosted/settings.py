@@ -3,6 +3,7 @@
 import json
 import math
 import os
+import re
 from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
 from pathlib import Path
@@ -16,6 +17,7 @@ from .tool_registry import REGISTRY, read_grants
 class Settings:
     database_url: str = field(repr=False)
     secret_key: str = field(repr=False)
+    tool_request_email: str = "litlab@suffolk.edu"
     org_tool_grants: dict[str, frozenset[str]] = field(default_factory=dict, repr=False)
     org_feel_publishers: dict[str, frozenset[str]] = field(default_factory=dict, repr=False)
     speech_base_url: str = "https://api.openai.com/v1"
@@ -83,6 +85,8 @@ class Settings:
 
     def __post_init__(self):
         import math
+        if not re.fullmatch(r"[A-Za-z0-9._+-]+@[A-Za-z0-9.-]+[.][A-Za-z]{2,}", self.tool_request_email):
+            raise ValueError("Set ASKLIT_TOOL_REQUEST_EMAIL to a contact email address.")
         if self.openai_vad_mode not in ("server_vad", "semantic_vad"):
             raise ValueError("OpenAI VAD mode must be server_vad or semantic_vad.")
         if type(self.gemini_vad_silence_ms) is not int or not 100 <= self.gemini_vad_silence_ms <= 3000:
@@ -255,6 +259,7 @@ class Settings:
             }
         return cls(
             database_url=database,
+            tool_request_email=os.getenv("ASKLIT_TOOL_REQUEST_EMAIL", "").strip() or "litlab@suffolk.edu",
             org_tool_grants=read_grants(os.getenv("ASKLIT_ORG_TOOL_GRANTS", "{}"), "ASKLIT_ORG_TOOL_GRANTS", REGISTRY),
             org_feel_publishers=read_grants(os.getenv("ASKLIT_ORG_FEEL_PUBLISHERS", "{}"), "ASKLIT_ORG_FEEL_PUBLISHERS"),
             monthly_ai_budget_usd=float(os.environ["ASKLIT_MONTHLY_AI_BUDGET_USD"]) if os.getenv("ASKLIT_MONTHLY_AI_BUDGET_USD") else None,

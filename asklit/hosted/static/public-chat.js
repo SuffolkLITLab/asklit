@@ -22,7 +22,8 @@ function persist() {
 }
 function remember(question, result) {
   transcript.push({ role: "user", text: question });
-  transcript.push({ role: "assistant", text: result.answer, sources: result.sources || [] });
+  transcript.push({ role: "assistant", text: result.answer, sources: result.sources || [],
+    tool_title: result.tool_title, tool_links: result.tool_links });
   saved = false;
   $("chat-download").disabled = false;
   persist();
@@ -46,7 +47,7 @@ async function restore() {
   const log = $("chat-messages");
   log.setAttribute("aria-busy", "true"); // do not read the whole history aloud
   log.replaceChildren();
-  for (const m of transcript) append(m.role, m.text, m.sources || []);
+  for (const m of transcript) AskLitChecks.showTool(append(m.role, m.text, m.sources || []), m);
   log.removeAttribute("aria-busy");
   $("chat-download").disabled = false;
   saved = value.saved === true;
@@ -87,6 +88,7 @@ function buildPrintable() {
     const body = document.createElement("p");
     body.textContent = m.text;
     block.append(who, body);
+    AskLitChecks.showTool(block, m);
     const sources = metadata.show_citations === false ? [] : m.sources || [];
     if (sources.length) {
       const list = document.createElement("p");
@@ -333,7 +335,8 @@ async function sendMessage(event, audio, live, spokenText) {
     pending?.remove();
     pending = null;
     append("user", result.voice_question || question);
-    append("assistant", result.answer, result.sources);
+    const reply = append("assistant", result.answer, result.sources);
+    AskLitChecks.showTool(reply, result, $("public-rule-check"));
     remember(result.voice_question || question, result);
     chatVoice.setAnswer(result.answer, retry.request_id, result.sources, result.voice_audio);
     retry = null;

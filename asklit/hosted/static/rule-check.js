@@ -130,12 +130,25 @@ window.AskLitChecks = (() => {
     if (!rules.length) return;
 
     const details = node("details");
-    details.append(node("summary", "Tools and rules"));
+    details.append(node("summary", root.dataset?.label || "Tools and rules"));
     const card = node("div");
     card.className = "rule-check-card";
     details.append(card);
     root.append(details);
     details.addEventListener("toggle", () => { if (!details.open) stop(); });
+
+    mounted.get(root).open = (check) => {
+      if (check.snapshot !== snapshot) return;
+      const match = rules.find(rule => rule.key === check.key);
+      if (!match) return;
+      selection = match;
+      start();
+      mode = "cards";
+      suggestions = check.suggestions || {};
+      details.open = true;
+      question(match.title);
+      details.scrollIntoView({block: "nearest"});
+    };
 
     let selection = rules.find(rule => rule.tool) || rules[0];
     let answers = {};
@@ -573,5 +586,18 @@ window.AskLitChecks = (() => {
     start();
   }
 
-  return {mount, reset: (root) => mounted.get(root)?.reset(), stop: (root) => mounted.get(root)?.stop()};
+  function showTool(message, result, root) {
+    if (result.tool_title) {
+      const label = node("strong", "Used “" + result.tool_title + "”");
+      label.className = "tool-result-label";
+      message.prepend(label);
+    }
+    if (result.tool_links?.length) {
+      const links = publishedResources(result.tool_links);
+      if (links.children.length) message.append(links);
+    }
+    if (result.guided_check && root) mounted.get(root)?.open?.(result.guided_check);
+  }
+
+  return {mount, showTool, reset: (root) => mounted.get(root)?.reset(), stop: (root) => mounted.get(root)?.stop()};
 })();

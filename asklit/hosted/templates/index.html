@@ -189,7 +189,13 @@
     </div>
     <section id="tab-tools" class="panel tab" aria-labelledby="tools-heading" hidden>
       <div class="heading"><h2 id="tools-heading">Tools</h2><span id="tools-count" role="status"></span></div>
-      <p>Choose ready-made tools for this AskLit. Save your changes, then try them in <strong>Preview → Tools and rules</strong>.</p>
+      <p>Choose tools and save. When someone asks a matching question in chat, AskLit uses the tool automatically or opens it to ask for details or permission.</p>
+      <p>Try a question in <strong>Preview</strong> to test automatic selection. Open <strong>Tools and rules</strong> there to test a tool manually. Participants can also open tools directly.</p>
+      <details>
+        <summary>How do I add a new tool?</summary>
+        <p>For a new calculator, lookup or integration, contact {% if tool_request_email == "litlab@suffolk.edu" %}the Suffolk LIT Lab{% else %}your Studio host{% endif %} at <a href="mailto:{{ tool_request_email }}?subject=AskLit%20tool%20request">{{ tool_request_email }}</a>. Include your organization, an example question, the information the tool needs and the result you expect. Use fictional data.</p>
+        <p>Your host reviews and installs new tools and can enable existing ones for your organization. For a decision based on questions and fixed answers, you can build it yourself in <strong>Rules</strong>.</p>
+      </details>
       <p id="approved-tools-revoked" role="status" hidden>Unavailable tools will be removed when you save.</p>
       <section id="approved-tools" aria-labelledby="approved-heading">
         <h3 id="approved-heading">Calculations and lookups</h3>
@@ -232,7 +238,7 @@
       <p class="muted"><a href="https://assemblyline.suffolklitlab.org/docs/asklits/studio-evaluation#preview-a-conversation" target="_blank" rel="noopener">Help with previewing conversations</a></p>
       <div class="heading"><h2>Preview</h2><span id="preview-profile" class="muted"></span></div>
       <details id="preview-instructions" open hidden><summary>Instructions</summary><p id="preview-instructions-text" class="long-instructions"></p></details>
-      <p id="preview-opening"></p><div id="preview-rule-check" hidden></div>
+      <p id="preview-opening"></p><div id="preview-rule-check" data-label="Tools and rules · Test manually" hidden></div>
       <div id="preview-starters" class="actions"></div>
       <div id="transcript" class="transcript" aria-live="polite"></div>
 

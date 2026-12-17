@@ -149,6 +149,10 @@ geographic zone, and household size. It verifies the returned inputs because
 the API may default unsupported inputs. If the API cannot verify the result,
 the service uses a published table only for the exact requested year. Without
 either source the lookup reports the requested year as unavailable.
+Explicit income comparisons with the federal poverty level (FPL) open the
+guided form. The optional comparison uses annual household income locally
+on the server. HHS receives the year, geographic zone and household size.
+
 The FEEL guide shows how to build a two-year window using two date inputs.
 Existing published revisions keep the retired example until republished.
 

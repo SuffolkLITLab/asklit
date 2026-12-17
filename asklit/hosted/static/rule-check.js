@@ -145,6 +145,7 @@ window.AskLitChecks = (() => {
       start();
       mode = "cards";
       suggestions = check.suggestions || {};
+      for (const key of check.requested || []) requested.add(key);
       details.open = true;
       question(match.title);
       details.scrollIntoView({block: "nearest"});
@@ -569,6 +570,14 @@ window.AskLitChecks = (() => {
         }
         breakdown.append(figures);
         card.append(breakdown);
+      }
+      if (selection.key === "federal_poverty_guideline" && !requested.has("annual_income")) {
+        card.append(button("Compare annual income", () => {
+          requested.add("annual_income");
+          step = visible().findIndex((field) => field.key === "annual_income");
+          mode = "cards";
+          question();
+        }));
       }
       card.append(review,
         button("Change an answer", () => {

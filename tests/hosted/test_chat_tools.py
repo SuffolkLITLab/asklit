@@ -194,3 +194,27 @@ def test_frequency_must_match_a_whole_choice(message, proposed, expected):
     from asklit.hosted.income_period_tool import card
 
     assert quoted_choice(card()["fields"][1], proposed, message) == expected
+
+
+def test_fpl_comparison_collects_missing_inputs_in_preview_and_public(hosted, monkeypatch):
+    c, runtime, bot, path = setup_chat(hosted, [])
+    runtime.completion = lambda *_: pytest.fail("Explicit FPL comparisons should open the form directly")
+    bot = c.put(path, json={"version": bot["version"], "config": {
+        **bot["config"], "built_in_checks": [poverty_guidelines.KEY],
+    }}).json()
+    message = "Do i earn below the FPL?"
+    preview = c.post(path + "/preview", json={"message": message}).json()
+    public = public_chat(c, bot, path)(message)
+    for result in (preview, public):
+        assert result["guided_check"]["key"] == poverty_guidelines.KEY
+        assert result["guided_check"]["requested"] == ["annual_income"]
+        assert "Which guideline year" in result["answer"]
+    seen = []
+    monkeypatch.setattr(poverty_guidelines, "_fetch_api", lambda url: seen.append(url))
+    result = c.post("/api/public/bots/" + bot["id"] + "/rule-check", json={
+        "action": "run", "confirmed": True, "key": poverty_guidelines.KEY,
+        "snapshot": public["guided_check"]["snapshot"],
+        "facts": {"year": 2026, "household_size": 1, "zone": "MA", "annual_income": 12345},
+    })
+    assert "below" in result.json()["answer"]
+    assert seen == [poverty_guidelines.API_BASE + "/2026/us/1"]

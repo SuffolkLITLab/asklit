@@ -97,3 +97,10 @@ def test_poverty_check_is_opt_in_and_uses_confirmed_answers(hosted, monkeypatch)
     result = c.post(public + "/rule-check", json=request).json()
     assert result["annual_usd"] == 33000 and result["source_mode"] == "api"
     assert seen == [poverty_guidelines.API_BASE + "/2026/us/4"]
+
+
+@pytest.mark.parametrize("income,comparison", [(0, "below"), (15959.99, "below"), (15960, "equal to"), (15960.01, "above")])
+def test_compare_annual_income(monkeypatch, income, comparison):
+    monkeypatch.setattr("asklit.hosted.poverty_guidelines._fetch_api", lambda url: {})
+    result = run_poverty_check({"year": 2026, "zone": "MA", "household_size": 1, "annual_income": income})
+    assert f"is {comparison} the federal poverty guideline" in result["answer"]

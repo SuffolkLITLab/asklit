@@ -14,7 +14,7 @@ BUILT_IN_CHECKS = {
     ),
     POVERTY: (
         poverty_check_card, run_poverty_check,
-        "Look up the annual HHS poverty guideline by year, location, and household size.",
+        "Look up the annual federal poverty level (FPL) by year, state and household size or compare annual household income with the guideline.",
     ),
     DEADLINE: (
         deadline_check_card, run_deadline_check,

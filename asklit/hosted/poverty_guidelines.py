@@ -1,6 +1,7 @@
 """Versioned, deterministic HHS poverty guideline lookup (not program eligibility)."""
 
 import json
+from decimal import Decimal
 
 import httpx
 
@@ -78,9 +79,11 @@ def poverty_check_card():
             {"key": "year", "label": "Guideline year", "type": "number",
              "question": "Which guideline year should I look up? Enter the four-digit year."},
             {"key": "zone", "label": "Geographic area", "type": "text",
-             "question": "Which area applies: the 48 contiguous states and Washington, DC; Alaska; or Hawaii?"},
+             "question": "Which U.S. state or Washington, DC should I use?"},
             {"key": "household_size", "label": "Household size", "type": "number",
-             "question": "How many people are in the household for this lookup?"},
+             "question": "How many people are in the household for this lookup?", "whole": True},
+            {"key": "annual_income", "label": "Annual household income in dollars", "type": "number",
+             "on_demand": True, "question": "What annual household income should I compare with the guideline? Enter a yearly amount in dollars."},
         ],
     }
 
@@ -134,18 +137,25 @@ def _lookup(year, zone, size):
 
 
 def run_poverty_check(facts):
-    if set(facts) != {"year", "zone", "household_size"}:
+    if set(facts) - {"annual_income"} != {"year", "zone", "household_size"}:
         raise ValueError("Provide the guideline year, geographic area, and household size.")
     year = _whole_number(facts["year"])
     size = _whole_number(facts["household_size"])
     zone = _zone_code(facts["zone"])
+    if "annual_income" in facts:
+        income = facts["annual_income"]
+        if (type(income) not in (float, int) or not 0 <= income <= 1e12
+                or Decimal(str(income)).normalize().as_tuple().exponent < -2):
+            raise ValueError("Enter a nonnegative annual income in dollars and cents.")
     amount, source_url, source_mode = _lookup(year, zone, size)
+    answer = (f"The {year} HHS poverty guideline for a household of {size} in "
+              f"{_ZONE_LABELS[zone]} is ${amount:,} per year (100% of the guideline).")
+    if "annual_income" in facts:
+        position = "below" if income < amount else "above" if income > amount else "equal to"
+        answer = f"The annual income you entered is {position} the federal poverty guideline. " + answer
     return {
         "status": "matched",
-        "answer": (
-            f"The {year} HHS poverty guideline for a household of {size} in "
-            f"{_ZONE_LABELS[zone]} is ${amount:,} per year (100% of the guideline)."
-        ),
+        "answer": answer,
         "rule": {"title": TITLE, "kind": "matched", "groups": [[
             {"label": "Guideline year", "op": "equals", "value": year},
             {"label": "Geographic area", "op": "equals", "value": _ZONE_LABELS[zone]},

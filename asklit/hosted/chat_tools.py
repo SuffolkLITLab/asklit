@@ -96,12 +96,21 @@ class ChatTools:
         for key, tool in tool_registry.selected_tools(config, settings, bot.org_id, org).items():
             self.cards[key] = {**tool.card(), "description": tool.description}
 
+    def direct_request(self, question):
+        """Recognize explicit FPL comparisons even if the model ignores the JSON contract."""
+        if (POVERTY in self.cards
+                and re.search(r"\b(?:fpl|federal poverty (?:level|line|guidelines?))\b", question, re.I)
+                and re.search(r"\b(?:earn|make|below|under|above|over|less than|more than|compare)\b", question, re.I)
+                and not re.search(r"%|\bpercent|\b(?:do not|don't|ignore)\b", question, re.I)):
+            return self._dispatch(POVERTY, {}, question, compare=True)
+        return None
+
     def instruction(self):
         catalog = []
         for key, card in self.cards.items():
             entry = {"key": key, "description": card["description"]}
             if key in AUTOMATIC:
-                entry["inputs"] = {f["key"]: f["label"] for f in card["fields"]}
+                entry["inputs"] = {f["key"]: f["label"] for f in card["fields"] if not f.get("on_demand")}
             catalog.append(entry)
         return (
             '\n\nReturn ONLY {"answer":"general answer"} or {"tool":"key","facts":{"input":"exact quote"}}. '
@@ -125,9 +134,13 @@ class ChatTools:
         key = response.get("tool", response.get("rule"))
         if not isinstance(key, str) or key not in self.cards:
             return {"answer": UNKNOWN}
+        return self._dispatch(key, response.get("facts"), question)
+
+    def _dispatch(self, key, quotes, question, *, compare=False):
         card = self.cards[key]
-        facts = quoted_inputs(card["fields"], response.get("facts"), question) if key in AUTOMATIC else {}
-        run = key in AUTOMATIC and len(facts) == len(card["fields"])
+        fields = [f for f in card["fields"] if not f.get("on_demand")]
+        facts = quoted_inputs(fields, quotes, question) if key in AUTOMATIC else {}
+        run = key in AUTOMATIC and len(facts) == len(fields) and not compare
         # Re-read access, grants and directory after inference. Do not hold
         # the transaction open during an external guideline lookup.
         with self.store.transaction() as db:
@@ -154,8 +167,13 @@ class ChatTools:
             except ValueError:
                 # The normal guided form can explain and correct invalid input.
                 facts = {}
+        guided = {"key": key, "snapshot": self.snapshot, "suggestions": facts}
+        answer = f"Continue with “{card['title']}” in Tools and rules. Review your answers there before running it."
+        if compare:
+            guided["requested"] = ["annual_income"]
+            answer = "I can compare your annual household income with the federal poverty guideline. " + fields[0]["question"]
         return {
-            "answer": f"Continue with “{card['title']}” in Tools and rules. Review your answers there before running it.",
-            "guided_check": {"key": key, "snapshot": self.snapshot, "suggestions": facts},
+            "answer": answer,
+            "guided_check": guided,
             "sources": [],
         }

@@ -1008,6 +1008,17 @@ footer nav { margin-top: 1rem; font-size: .875rem; }
 .rule-check-card pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .rule-check-answer { white-space: pre-wrap; }
 
+.rule-check-card .field-help {
+  margin-top: 1rem;
+  padding: .75rem 1rem;
+  border-left: 3px solid var(--navy);
+  background: white;
+  border-radius: .25rem;
+  overflow-wrap: anywhere;
+}
+.rule-check-card .field-help > p { font-size: .9rem; color: var(--muted); }
+.rule-check-card .field-help label { margin-bottom: 0; }
+.rule-check-card .field-help .rule-check-transcript { min-height: 0; }
 .rule-check-card form > details { margin: 0 0 .75rem; }
 .rule-check-choices { display: flex; flex-wrap: wrap; gap: .5rem 1rem; }
 .rule-check-choices label { display: inline-flex; align-items: center; gap: .5rem; }

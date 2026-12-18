@@ -171,3 +171,21 @@ def test_live_resource_directory_replacement_is_atomic_and_org_scoped(hosted):
     approve("school", True).raise_for_status()
     assert titles(first) == ["Replacement directory"]
     assert not calls
+
+
+def test_public_question_about_consent_does_not_run_geocoder(hosted, monkeypatch):
+    settings, _, runtime, client, as_user, _ = hosted
+    key = address_zip_tool.KEY
+    settings.org_tool_grants = {"school": {key}}
+    sent = []
+    monkeypatch.setitem(address_zip_tool.run.__kwdefaults__, "lookup", sent.append)
+    as_user("alice")
+    bot = attach(client, create(client), [key]).json()
+    published = client.post(f"/api/bots/{bot['id']}/publish", json={"version": bot["version"]})
+    client.cookies.clear()
+    path = f"/api/public/bots/{bot['id']}/rule-check"
+    body = {"action": "explain", "snapshot": published.json()["revision_id"], "key": key,
+            "focus": "consent", "question": "Who gets the address?"}
+    runtime.completion = lambda *_: "The U.S. Census Bureau."
+    assert client.post(path, json=body).json() == {"explanation": "The U.S. Census Bureau."}
+    assert not sent

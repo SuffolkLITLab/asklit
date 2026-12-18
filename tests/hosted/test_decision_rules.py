@@ -550,3 +550,49 @@ def test_rule_field_repair_is_bounded_and_metered(hosted, repair):
     with store.transaction() as db:
         assert len(db.scalars(select(UsageEvent)).all()) == len(calls)
     assert alice.get(path).json()["version"] == bot["version"]
+
+
+def test_question_discussion_is_scoped_and_excludes_rule_logic(hosted):
+    _, store, runtime, client, as_user, _ = hosted
+    as_user("alice")
+    rule = sample("Private outcome")
+    bot = save(client, create(client), rule)
+    path = f"/api/bots/{bot['id']}/rule-check"
+    sent = []
+
+    def completion(messages, preset):
+        sent.append(json.loads(messages[-1]["content"]))
+        return "Gross pay is pay before deductions."
+
+    runtime.completion = completion
+    body = {"action": "explain", "snapshot": str(bot["version"]), "key": rule["key"],
+            "focus": "pay", "question": "What is gross pay?"}
+    for changes, expected in [({"snapshot": "old"}, 409), ({"focus": "unknown"}, 422),
+                              ({"facts": {"pay": 2000}}, 422), ({"key": "missing"}, 404)]:
+        assert client.post(path, json={**body, **changes}).status_code == expected
+    assert not sent
+    first = client.post(path, json=body).json()
+    assert first == {"explanation": "Gross pay is pay before deductions."}
+    history = [{"question": body["question"], **first}]
+    follow = {**body, "history": history, "question": "Even taxes?"}
+    assert client.post(path, json=follow).json() == first
+    assert sent[-1]["history"] == history
+    assert sent[-1]["field"]["question"] == rule["fields"][0]["question"]
+    assert "Private outcome" not in json.dumps(sent) and "1500" not in json.dumps(sent)
+    assert client.post(path, json={**follow, "history": history * 5}).status_code == 422
+    from sqlalchemy import select
+    from asklit.hosted.models import UsageEvent
+    with store.transaction() as db:
+        assert db.scalars(select(UsageEvent.purpose)).all() == ["rule_field_explanation"] * 2
+
+
+def test_explanations_keep_the_hosted_provider_and_region(hosted):
+    from asklit.hosted.screening import explanation_preset
+
+    settings = hosted[0]
+    settings.models["gpt-6.1-terra"] = {"model": "terra", "provider": "bedrock"}
+    assert explanation_preset(settings, "default") == "default"
+    settings.models["default"].update(provider="bedrock", region="us-west-2")
+    assert explanation_preset(settings, "default") == "default"
+    settings.models["default"]["region"] = "us-east-1"
+    assert explanation_preset(settings, "default") == "gpt-6.1-terra"

@@ -3,11 +3,24 @@
 from fastapi import HTTPException
 
 from .built_in_checks import BUILT_IN_CHECKS, POVERTY
-from .rules import ScreenSuggest, available_checks, direct_screen_fact, run_screen, suggest_screen_facts
+from .rules import (
+    ScreenExplain, ScreenRun, ScreenSuggest, available_checks, direct_screen_fact,
+    explain_screen_field, run_screen, suggest_screen_facts,
+)
 from .security import reserve_calls
 from .usage import meter
 from .models import Organization
 from .tool_registry import selected_tools
+
+
+def explanation_preset(settings, preset):
+    """Keep participant text within the configured provider and region."""
+    current = settings.models.get(preset, {})
+    drafting = settings.models[settings.rule_model_preset]
+    if (current.get("provider") == drafting.get("provider") == "bedrock"
+            and current.get("region", "us-east-1") == drafting.get("region", "us-east-1")):
+        return settings.rule_model_preset
+    return preset
 
 
 def screen(store, settings, runtime, body, authorize, *, audience, throttle=None):
@@ -21,24 +34,26 @@ def screen(store, settings, runtime, body, authorize, *, audience, throttle=None
         rule = tool.card() if tool else next((r for r in available_checks(config) if r["key"] == body.key), None)
         if rule is None:
             raise HTTPException(404, "This check is not available.")
-        checking = not isinstance(body, ScreenSuggest)
+        checking = isinstance(body, ScreenRun)
         built_in = BUILT_IN_CHECKS.get(rule["key"])
-        if not checking and rule.get("manual_only"):
+        if isinstance(body, ScreenSuggest) and rule.get("manual_only"):
             raise HTTPException(422, "This check takes answers directly without AI suggestions.")
         if checking:
             if throttle and (tool or rule["key"] == POVERTY or rule.get("computed_facts")):
                 throttle(db)
-        elif body.focus and not any(f["key"] == body.focus for f in rule["fields"]):
-            raise HTTPException(422, "This question is not part of the check.")
-        if not checking:
-            direct = direct_screen_fact(rule, body.focus, body.description)
+        else:
+            field = next((f for f in rule["fields"] if f["key"] == body.focus), None)
+            if body.focus and not field:
+                raise HTTPException(422, "This question is not part of the check.")
+            direct = direct_screen_fact(rule, body.focus, body.description) if isinstance(body, ScreenSuggest) else {}
             if direct:
-                field = next(f for f in rule["fields"] if f["key"] == body.focus)
                 # Complex formats (e.g. multiple income sources) still need review.
                 if field.get("format") in (None, "date", "us_state"):
                     return {"facts": direct, "direct": True}
                 return {"facts": direct}
             preset = config.get("model_preset", settings.default_model_preset)
+            if isinstance(body, ScreenExplain) and not tool and not built_in:
+                preset = explanation_preset(settings, preset)
             if throttle:
                 throttle(db)
             reserve_calls(db, bot.org_id, settings, audience=audience)
@@ -48,6 +63,14 @@ def screen(store, settings, runtime, body, authorize, *, audience, throttle=None
             return confirmed_result(tool.run, *args)
         return (confirmed_result(built_in[1], body.facts) if built_in
                 else confirmed_result(run_screen, rule, body.facts))
+    if isinstance(body, ScreenExplain):
+        try:
+            with meter(store, bot, "rule_field_explanation"):
+                return {"explanation": explain_screen_field(runtime.call, preset, rule, field, body)}
+        except HTTPException:
+            raise
+        except Exception:
+            raise HTTPException(502, "I couldn’t explain that question. Try asking again.") from None
     try:
         with meter(store, bot, "rule_fact_suggestion"):
             return {"facts": suggest_screen_facts(runtime.call, preset, rule, body.description, body.focus)}

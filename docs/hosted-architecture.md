@@ -141,6 +141,17 @@ the fixed answer. Both workflows default to `gpt-6.1-terra` when available
 and otherwise use the host default. The drafting model selection leaves the
 chat model unchanged. Use fictional or general descriptions.
 
+**Explain this question** opens a discussion in the current tool or rule card.
+Participants can ask follow-up questions and return to their answer. In
+**Talk through it**, they can type questions directly. The model receives
+the tool title, current field wording and options, the question and up to
+four recent exchanges about that field. The browser keeps form values,
+pending confirmations and permission choices separate from this discussion.
+Tool explanations use the chat model. For authored rules, explanations use
+the host’s rule drafting model when both models use Bedrock in the same AWS
+region. Otherwise they use the chat model. Each question counts against
+the usual usage limits. Moving to a new check clears the discussion.
+
 In public chat and Studio Preview, **Tools and rules** starts a guided sequence
 against a published revision or saved draft, respectively. The optional AI
 step sees only the supplied description and field definitions; it proposes

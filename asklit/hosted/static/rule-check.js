@@ -14,6 +14,34 @@ window.AskLitChecks = (() => {
     return control;
   };
 
+  // Only redirect explicit references from the main composer to the latest card.
+  function askCurrent(thread, text) {
+    const turn = mounted.get(thread.lastElementChild?.firstElementChild);
+    if (!turn?.ask || text.length > 3000) return false;
+    const references = [
+      /\bwhat (?:does (?:this|that|it)|do you) mean\b/i,
+      /\b(?:explain|clarify|rephrase) (?:this|that|the|your) (?:question|field)\b/i,
+      /^(?:who|what) counts (?:as|toward|in|for)\b/i,
+      /^(?:does (?:this|that|it) include|(?:do|should) i (?:count|include))\b/i,
+      /\bhow (?:should|do) i answer (?:this|that)\b/i,
+      /\bwhat (?:do|should) i (?:put|enter) (?:here|there)\b/i,
+    ];
+    const label = turn.currentField?.()?.label?.toLowerCase();
+    const namesField = label && text.toLowerCase().includes(label) &&
+      /^(?:what|how|who|which|why|can you|could you|explain|clarify)\b/i.test(text);
+    const followsHelp = turn.discussing?.() &&
+      /^(?:(?:can|could) you (?:give|show)|give me|show me|for example|and |what (?:about|if)|why\b)/i.test(text);
+    return !!(namesField || followsHelp || references.some(pattern => pattern.test(text))) && turn.ask(text);
+  }
+
+  function sendOnEnter(input, form) {
+    input.addEventListener("keydown", event => {
+      if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
+      event.preventDefault();
+      if (!event.repeat) form.requestSubmit();
+    });
+  }
+
   const operators = {
     equals: "is", not_equals: "is not",
     less_than: "is less than", less_than_or_equal: "is at most",
@@ -225,6 +253,91 @@ window.AskLitChecks = (() => {
       return title;
     }
 
+    let discussions = new Map();
+    async function explain(field, question) {
+      const current = discussions;
+      const history = current.get(field.key) || [];
+      const {explanation} = await send({
+        action: "explain", key: selection.key, snapshot, focus: field.key, question, history,
+      });
+      current.set(field.key, [...history, {question, explanation}].slice(-4));
+      return explanation;
+    }
+
+    function fieldHelp(field, form, actions) {
+      const panel = node("form");
+      panel.className = "field-help";
+      panel.hidden = true;
+      const log = node("div");
+      log.className = "rule-check-transcript";
+      log.setAttribute("role", "log");
+      log.setAttribute("aria-label", "Discussion about " + field.label);
+      const label = node("label", "Your question about " + field.label);
+      const input = node("textarea");
+      input.rows = 2;
+      input.maxLength = 3000;
+      label.append(input);
+      const controls = node("div");
+      controls.className = "actions";
+      const ask = node("button", "Ask");
+      const back = button("Back to answer", () => {
+        panel.hidden = true;
+        toggle.hidden = false;
+        form.querySelector("input, select, textarea")?.focus();
+      }, "quiet");
+      controls.append(ask, back);
+      panel.append(node("strong", "AI explanation"), log, label, node("p", "Leave out names and private details."), controls);
+      function line(text, user = false) {
+        const item = node("p", text);
+        if (user) item.className = "rule-check-user";
+        log.append(item);
+        return item;
+      }
+      for (const turn of discussions.get(field.key) || []) {
+        line(turn.question, true);
+        line(turn.explanation);
+      }
+      async function discuss(text) {
+        if (ask.disabled) return;
+        stop();
+        panel.hidden = false;
+        toggle.hidden = true;
+        if (!text && log.children.length) { input.focus(); return; }
+        const question = text || "What does this question mean?";
+        if (text) line(text, true);
+        const reply = line("Thinking…");
+        ask.disabled = true;
+        input.focus();
+        try {
+          reply.textContent = await explain(field, question);
+        } catch (error) {
+          reply.textContent = error.message;
+          if (!input.value && text) input.value = text;
+        } finally {
+          ask.disabled = false;
+          if (root.contains(panel) && !panel.hidden) controls.scrollIntoView?.({block: "nearest"});
+        }
+      }
+      const toggle = button("Explain this question", () => discuss(), "quiet");
+      actions.append(toggle);
+      card.append(panel);
+      mounted.get(root).currentField = () => field;
+      mounted.get(root).discussing = () => !panel.hidden;
+      mounted.get(root).ask = text => {
+        if (!root.contains(panel) || ask.disabled) return false;
+        void discuss(text);
+        return true;
+      };
+      sendOnEnter(input, panel);
+      panel.onsubmit = event => {
+        event.preventDefault();
+        const text = input.value.trim();
+        if (!text || ask.disabled) return;
+        input.value = "";
+        return discuss(text);
+      };
+    }
+
     function applyDefaults() {
       // Skip leading defaults, keeping the last step for review before submission.
       for (const field of visible().slice(0, -1)) {
@@ -236,6 +349,7 @@ window.AskLitChecks = (() => {
 
     function start(focus = false) {
       destroy();
+      discussions = new Map();
       answers = {};
       suggestions = {};
       requested.clear();
@@ -353,7 +467,7 @@ window.AskLitChecks = (() => {
       log.setAttribute("role", "log");
       log.setAttribute("aria-label", "Rule check conversation");
       const form = node("form");
-      const label = node("label", "Your answer");
+      const label = node("label", "Your answer or question");
       const input = node("textarea");
       input.rows = 2;
       input.maxLength = 3000;
@@ -370,7 +484,8 @@ window.AskLitChecks = (() => {
         step = 0;
         question();
       }, "quiet");
-      actions.append(sendButton, confirm, switchMode, button("Start over", () => start(true), "quiet"));
+      const help = button("Explain this question", () => askAbout("What does this question mean?"), "quiet");
+      actions.append(sendButton, confirm, help, switchMode, button("Start over", () => start(true), "quiet"));
       for (const field of visible()) {
         if (Object.hasOwn(field, "default") && Object.hasOwn(answers, field.key)) {
           actions.append(button("Change " + field.label.toLowerCase(), () => {
@@ -407,6 +522,7 @@ window.AskLitChecks = (() => {
       }
       function next() {
         const field = missing();
+        help.hidden = !field;
         if (field) {
           reply(field.question);
           if (field.hint) reply(field.hint);
@@ -417,6 +533,40 @@ window.AskLitChecks = (() => {
           confirm.hidden = false;
         }
       }
+      function currentField() {
+        const keys = Object.keys(pending);
+        return keys.length === 1 ? selection.fields.find(f => f.key === keys[0]) : missing();
+      }
+      mounted.get(root).currentField = currentField;
+      mounted.get(root).discussing = () => discussions.has(currentField()?.key);
+      async function askAbout(text) {
+        const field = currentField();
+        if (!field || waiting || !active()) return;
+        stop();
+        waiting = help.disabled = confirm.disabled = switchMode.disabled = sendButton.disabled = true;
+        addTurn("You", text);
+        const busy = node("p", "Thinking…");
+        busy.setAttribute("role", "status");
+        log.append(busy);
+        try {
+          const explanation = await explain(field, text);
+          if (active()) {
+            reply(explanation);
+            log.scrollIntoView?.({block: "end"});
+          }
+        } catch (error) {
+          if (active()) reply(error.message);
+        } finally {
+          busy.remove();
+          waiting = help.disabled = confirm.disabled = switchMode.disabled = sendButton.disabled = false;
+          if (active()) input.focus();
+        }
+      }
+      mounted.get(root).ask = text => {
+        if (!active() || waiting || !missing()) return false;
+        void askAbout(text);
+        return true;
+      };
       async function accept() {
         if (waiting || !active()) return;
         stop();
@@ -448,8 +598,10 @@ window.AskLitChecks = (() => {
         if (Object.hasOwn(field, "default") && Object.hasOwn(answers, field.key))
           reply(field.label + ": " + answers[field.key] + ".");
       }
-      reply("Answer in your own words. Leave out names and other private details.");
+      reply("Answer in your own words or ask about the question. Leave out names and other private details.");
       if (!editing) next();
+      else help.hidden = !missing();
+      sendOnEnter(input, form);
       title.focus();
       form.onsubmit = async (event) => {
         event.preventDefault();
@@ -460,6 +612,11 @@ window.AskLitChecks = (() => {
         stop();
         input.value = "";
         const short = description.toLowerCase().replace(/[.!?]+$/, "").trim().replace(/’/g, "'");
+        if (missing() && (/\?$/.test(description) ||
+            /^(?:what|why|how|who|which|when|where|does|do i|should i|is (?:it|this|that)|can you|could you|explain|clarify|i don[’']t understand|give me an example)\b/i.test(description))) {
+          await askAbout(description);
+          return;
+        }
         addTurn("You", description);
         const approving = /^(yes|yes,? that's right|that's right|correct|i confirm|confirm)$/.test(short);
         const decline = /^(no|no,? that's wrong|that's wrong|not right)$/.test(short);
@@ -629,6 +786,7 @@ window.AskLitChecks = (() => {
       if (!selection.manual_only) actions.append(button("Talk through it", () => conversation(), "quiet"));
       form.append(actions);
       card.append(form);
+      fieldHelp(field, form, actions);
       form.onsubmit = (event) => {
         event.preventDefault();
         answers[field.key] = readAnswer();
@@ -765,5 +923,5 @@ window.AskLitChecks = (() => {
     if (root && (result.tool_picker || result.guided_check)) mounted.get(root)?.show?.(message, result);
   }
 
-  return {mount, showTool, clearTurns: (root) => mounted.get(root)?.clearTurns(), reset: (root) => mounted.get(root)?.reset(), stop: (root) => mounted.get(root)?.stop()};
+  return {mount, showTool, askCurrent, clearTurns: (root) => mounted.get(root)?.clearTurns(), reset: (root) => mounted.get(root)?.reset(), stop: (root) => mounted.get(root)?.stop()};
 })();

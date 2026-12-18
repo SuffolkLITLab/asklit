@@ -305,6 +305,11 @@ async function sendMessage(event, audio, live, spokenText) {
   if (busy) return;
   const question = audio || live ? "" : (spokenText ?? $("chat-question").value).trim();
   if (!question && !audio && !live) return;
+  if (!audio && !live && spokenText === undefined && !attachments.length &&
+      AskLitChecks.askCurrent($("chat-messages"), question)) {
+    $("chat-question").value = "";
+    return;
+  }
   if (!live) chatVoice.wait();
   setBusy(true);
   $("chat-error").textContent = "";

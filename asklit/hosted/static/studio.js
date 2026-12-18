@@ -1303,6 +1303,11 @@ async function submitPreview(e, audio, live, spokenText) {
   AskLitChecks.stop($("preview-rule-check"));
   e.preventDefault();
   if (previewUploadBusy) { previewVoice.stop(); return; }
+  if (!audio && !live && spokenText === undefined && !previewAttachments.length &&
+      AskLitChecks.askCurrent($("transcript"), $("question").value.trim())) {
+    $("question").value = "";
+    return;
+  }
   if (!live) previewVoice.wait();
   previewVoice.setBusy(true);
   let answered = false, usingBrowser = false;

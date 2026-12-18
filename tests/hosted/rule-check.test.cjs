@@ -272,3 +272,39 @@ test('Preview keeps completed results when a new draft retires older forms', asy
   assert.ok(!second.find(child => child.tag === 'input'));
   assert.match(second.children[0].textContent, /restart/);
 });
+
+test('questions in conversation keep the pending answer and carry only field discussion', async () => {
+  const window = {};
+  vm.runInNewContext(fs.readFileSync('asklit/hosted/static/rule-check.js', 'utf8'), {
+    window, document: {createElement: element},
+  });
+  const root = element('div');
+  const calls = [];
+  const check = {key: 'example', title: 'Example', fields: [
+    {key: 'size', label: 'Group size', type: 'number', question: 'How many people?'},
+    {key: 'day', label: 'Day', type: 'text', question: 'Which day?'},
+  ]};
+  window.AskLitChecks.mount(root, [check], '1', async body => {
+    calls.push(body);
+    if (body.action === 'suggest') return {facts: {size: 12}};
+    return {explanation: 'Count everyone attending.'};
+  }, 'demo');
+  const byText = text => root.find(child => child.textContent === text);
+  const submit = text => {
+    root.find(child => child.tag === 'textarea').value = text;
+    return root.find(child => child.tag === 'form').onsubmit({preventDefault() {}});
+  };
+  byText('Talk through it').click();
+  await submit('I have 12 guests');
+  await submit('Who counts as a guest?');
+  await submit('Children too?');
+  assert.deepEqual(calls.map(c => c.action), ['suggest', 'explain', 'explain']);
+  assert.equal(calls[2].history[0].question, 'Who counts as a guest?');
+  assert.ok(!JSON.stringify(calls[2]).includes('12'));
+  assert.equal(byText('Yes, that’s right').hidden, false);
+  await submit('Yes');
+  assert.ok(byText('Which day?'));
+  await submit('What date format?');
+  assert.equal(calls[3].focus, 'day');
+  assert.equal(calls[3].history.length, 0);
+});

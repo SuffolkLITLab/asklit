@@ -101,17 +101,25 @@ inputs quoted from the current question. The answer comes directly from
 the tool. The guideline lookup sends the year, geographic area and household
 size to HHS. Links from tool results stay separate from retrieved citations.
 
-Asking to open a tool or rule by its title can start the form directly.
-With partially supplied inputs, the form asks for the first missing value
-and displays earlier values for review. The Back button lets people edit them.
+When inputs are missing, Studio asks for them in the main chat. The same
+message box accepts answers, questions about the current field and follow-ups.
+**Open as form** displays all applicable questions in one editable view,
+including defaults, earlier answers and optional fields. Conditional fields
+appear as their dependencies change. **Back to chat** keeps completed edits.
+**Check my answers** submits the visible fields together. A completed lookup
+also offers the form with its original inputs for another run.
+
 If the model returns an unusable selection, Studio checks the question against
-the enabled titles and aliases. One recognizable match opens a form.
+the enabled titles and aliases. One recognizable match starts a check.
 Ambiguous requests open the chooser. Only verified input from a strict
 tool request can trigger automatic execution.
 
-Authored rules, the SNAP estimator and address lookups use the guided flow. For a ZIP request ending in a complete street address, Studio fills the form from the message locally and opens the consent step. The visitor can use **Back** to edit the address. A failed submission returns to the address and clears permission. The address lookup always requires separate consent. Studio
-never accepts a model's assertion that someone granted permission. Only
-enter an address in the lookup form if you want to keep it out of model chat.
+For ZIP lookups, Studio shows the address before asking permission to send it
+to the Census Bureau. Participants can type yes or no or select an option
+in the form. Editing the address or retrying a failed lookup requires fresh
+permission. Manual tools take typed answers directly. Only the initial chat
+request and explicit explanation questions can reach the model for these
+tools. Start a lookup from **Tools and rules** to enter an address privately.
 
 For a working example, import the [workshop planner](../examples/workshop-capacity.yaml)
 into a new AskLit under **Settings → Import workspace**. In **Rules**, try 28
@@ -141,10 +149,8 @@ the fixed answer. Both workflows default to `gpt-6.1-terra` when available
 and otherwise use the host default. The drafting model selection leaves the
 chat model unchanged. Use fictional or general descriptions.
 
-**Explain this question** opens a discussion in the current tool or rule card.
-Participants can ask follow-up questions and return to their answer. In
-**Talk through it**, they can type questions directly. The model receives
-the tool title, current field wording and options, the question and up to
+Participants can ask what a question means while a check is in progress.
+The model receives the tool title, current field wording and options, the question and up to
 four recent exchanges about that field. The browser keeps form values,
 pending confirmations and permission choices separate from this discussion.
 Tool explanations use the chat model. For authored rules, explanations use
@@ -152,23 +158,13 @@ the host’s rule drafting model when both models use Bedrock in the same AWS
 region. Otherwise they use the chat model. Each question counts against
 the usual usage limits. Moving to a new check clears the discussion.
 
-In public chat and Studio Preview, **Tools and rules** starts a guided sequence
-against a published revision or saved draft, respectively. The optional AI
-step sees only the supplied description and field definitions; it proposes
-exact quoted values and cannot choose or produce an outcome. Participants
-can talk through the check in their own words or use one
-question card at a time. In conversation, submitting a single typed answer
-that matches the current field directly advances to the next question.
-Dictated answers, complex inputs and model suggestions require confirmation. If the AskLIT permits browser
-voice and the browser supports it, dictation fills an editable answer and
-read-aloud speaks the current question or result. Dictation does not send
-automatically. The server receives the confirmed facts, rejects
-missing or invalid input and returns the first matching row or the authored
-fallback. The result names the check, shows the builder’s fixed answer and
-explains which published conditions matched, or why a default answer was
-used. Complex unmatched checks show their options on demand. A person may
-inspect the answers used, change them, and re-run the check. General chat
-opens the selected decision table for confirmation before it runs.
+In public chat and Studio Preview, **Tools and rules** starts a check against
+the published revision or saved draft, respectively. Participants can
+choose **Start in chat** or **Open as form**. For tools that support AI
+extraction, direct typed answers advance immediately. Dictated answers and
+AI suggestions are reviewed in chat. The server evaluates confirmed facts
+and returns the first matching row or authored fallback. Tool follow-ups
+are kept in the current page, separate from the saved conversation and PDF.
 
 Saving the draft makes a rule available in that AskLit. In an organization
 workspace, owners, admins and approved authors can also choose **Share with
@@ -181,14 +177,12 @@ workspace YAML. Decision rules run in Studio text chat and transcribed voice.
 
 Authors can opt into the federal poverty guideline lookup under **Tools → Benefits**. The lookup defaults to the current UTC year and the lower 48 states and DC.
 Specify Alaska, Hawaii or a different year in the question to override these defaults.
-From the household size card, select **Back** once to edit the area or twice to edit
-the year. In conversation, choose **Change geographic area** or **Change guideline year**. The lookup checks the official HHS API by year,
+Choose **Open as form** to edit the geographic area and year together. The lookup checks the official HHS API by year,
 geographic zone, and household size. It verifies the returned inputs because
 the API may default unsupported inputs. If the API cannot verify the result,
 the service uses a published table only for the exact requested year. Without
 either source the lookup reports the requested year as unavailable.
-Explicit income comparisons with the federal poverty level (FPL) open the
-guided form. The optional comparison uses annual household income locally
+Explicit income comparisons with the federal poverty level (FPL) prompt for annual income. The optional comparison uses annual household income locally
 on the server. HHS receives the year, geographic zone and household size.
 
 The FEEL guide shows how to build a two-year window using two date inputs.
@@ -282,7 +276,7 @@ check. After the updated settings reach the running app, removing a tool
 grant disables it even on an existing published AskLIT, without republishing
 the bot. An exported workspace does not carry those attachments to a
 different organization or deployment. FEEL cannot call registry tools
-as subroutines. New tools open a guided form by default. Only add reviewed
+as subroutines. New tools collect answers in chat by default. Only add reviewed
 read-only tools to `AUTOMATIC` in `chat_tools.py` after testing their input
 validation and privacy requirements.
 

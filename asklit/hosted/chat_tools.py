@@ -82,7 +82,7 @@ def quoted_inputs(fields, quotes, question):
     return facts
 
 
-def tool_answer(key, card, result):
+def tool_answer(key, card, result, facts):
     # Keep directory URLs and descriptions out of future model context.
     links = list(result.get("resources", []))
     if result.get("source_url"):
@@ -93,6 +93,7 @@ def tool_answer(key, card, result):
     return {
         "answer": answer,
         "tool_used": key,
+        "tool_inputs": facts,
         "tool_title": card["title"],
         "tool_links": links,
         "sources": [],
@@ -132,7 +133,7 @@ class ChatTools:
                 and not any(term in question.casefold() for term in field.get("exclude_terms", []))]
 
     def direct_request(self, question):
-        """Explicit invocations can go straight to the form without model inference."""
+        """Explicit invocations can start a check without model inference."""
         if re.search(r"\b(?:not|don't|ignore|instead)\b", question, re.I):
             return None
         command = re.sub(r"^(?:please )?(?:use|open|run|start) (?:the )?", "", question.strip(), flags=re.I)
@@ -200,7 +201,7 @@ class ChatTools:
         matches = self._named(question)
         if len(matches) == 1 and not re.search(r"\b(?:not|don't|ignore|instead)\b", question, re.I):
             return self._dispatch(matches[0], {}, question)
-        return {"answer": "Which tool or rule would you like to use? Choose one in Tools and rules, or rephrase your question.",
+        return {"answer": "Which tool or rule would you like to use?",
                 "tool_picker": self.snapshot, "sources": []}
 
     def _dispatch(self, key, quotes, question):
@@ -263,7 +264,7 @@ class ChatTools:
                     result = tool.run(facts, directory) if tool.requires_directory else tool.run(facts)
                 else:
                     result = BUILT_IN_CHECKS[key][1](facts)
-                return tool_answer(key, card, result)
+                return tool_answer(key, card, result, facts)
             except service_finders.AmbiguousLocation as error:
                 facts.pop("state")
                 clarification = str(error)
@@ -284,13 +285,7 @@ class ChatTools:
         guided["focus"] = missing["key"]
         context = " ".join(f"{f['label']}: {facts[f['key']]}." for f in fields
                            if "default" in f and f["key"] in facts)
-        if card.get("external_provider"):
-            action = "Review the address" if "address" in facts else "Enter the address"
-            answer = (f"{action} in Tools and rules, then choose whether to share it "
-                      f"with the {card['external_provider']}.")
-        else:
-            answer = " ".join(part for part in (f"Let’s use “{card['title']}” in Tools and rules.",
-                                                 context, clarification or missing["question"]) if part)
+        answer = " ".join(part for part in (context, clarification or missing["question"]) if part)
         return {
             "answer": answer,
             "guided_check": guided,

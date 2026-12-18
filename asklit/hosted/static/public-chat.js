@@ -305,10 +305,13 @@ async function sendMessage(event, audio, live, spokenText) {
   if (busy) return;
   const question = audio || live ? "" : (spokenText ?? $("chat-question").value).trim();
   if (!question && !audio && !live) return;
-  if (!audio && !live && spokenText === undefined && !attachments.length &&
-      AskLitChecks.askCurrent($("chat-messages"), question)) {
-    $("chat-question").value = "";
-    return;
+  if (!audio && !live && !attachments.length) {
+    const toolReply = AskLitChecks.reply($("public-rule-check"), $("chat-question"), spokenText);
+    if (toolReply) {
+      const answer = await toolReply;
+      if (answer && spokenText !== undefined) await chatVoice.reply(answer, []);
+      return;
+    }
   }
   if (!live) chatVoice.wait();
   setBusy(true);

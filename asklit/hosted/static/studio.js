@@ -480,7 +480,7 @@ async function save() {
       ].includes(input.id) &&
       !input.id.startsWith("sharing-") &&
       !input.id.startsWith("password-") &&
-      !input.closest("#preview-rule-check, .inline-check") &&
+      !input.closest("#preview-rule-check, .tool-form") &&
       !input.validity.valid,
   );
   if (invalid) {
@@ -1303,10 +1303,13 @@ async function submitPreview(e, audio, live, spokenText) {
   AskLitChecks.stop($("preview-rule-check"));
   e.preventDefault();
   if (previewUploadBusy) { previewVoice.stop(); return; }
-  if (!audio && !live && spokenText === undefined && !previewAttachments.length &&
-      AskLitChecks.askCurrent($("transcript"), $("question").value.trim())) {
-    $("question").value = "";
-    return;
+  if (!audio && !live && !previewAttachments.length) {
+    const toolReply = AskLitChecks.reply($("preview-rule-check"), $("question"), spokenText);
+    if (toolReply) {
+      const answer = await toolReply;
+      if (answer && spokenText !== undefined) await previewVoice.reply(answer, []);
+      return;
+    }
   }
   if (!live) previewVoice.wait();
   previewVoice.setBusy(true);

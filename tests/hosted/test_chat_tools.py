@@ -46,6 +46,7 @@ def test_chat_tool_preview_public_replay_and_revocation(hosted):
     text = "Add 3 days to 2026-12-30."
     result = client.post(path + "/preview", json={"message": text}).json()
     assert result["tool_used"] == KEY and "2027-01-02" in result["answer"]
+    assert result["tool_inputs"] == {"days": 3, "start_date": "2026-12-30"}
     assert KEY in calls[0][0]["content"] and "address_zip_v1" not in calls[0][0]["content"]
     send = public_chat(client, bot, path)
     assert send(text) == result == send(text)

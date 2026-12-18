@@ -205,7 +205,7 @@ def test_guided_check_stays_on_the_saved_rule_and_never_uses_model_for_results(h
         headers={"Authorization":"Bearer " + conversation["token"]},
     )
     assert response.status_code == 200
-    assert "Tools and rules" in response.json()["answer"]
+    assert response.json()["answer"] == rule["fields"][0]["question"]
 
 
 def test_workspace_round_trip(hosted):

@@ -52,10 +52,11 @@ def test_feel_matches_decimal_calculator(rule, facts, amount, net):
     assert oracle["status"] == "estimate"
     figures = [row["value"] for row in result["calculated"]]
     assert figures[-2] == float(oracle["calculation"]["net_monthly"])
-    assert figures[-1] == f"${oracle['monthly_benefit']}"
-    assert figures[-1] + " per month" in result["answer"]
+    assert type(figures[-1]) is int
+    assert figures[-1] == oracle["monthly_benefit"]
+    assert f"${figures[-1]} per month" in result["answer"]
     if amount is not None:
-        assert figures[-2:] == [net, f"${amount}"]
+        assert figures[-2:] == [net, amount]
 
 
 @pytest.mark.parametrize("changes, row", [
@@ -70,7 +71,8 @@ def test_abstains_without_an_estimated_amount(rule, changes, row):
     assert result.get("row") == row, result
     assert result["answer"].startswith("Ineligible" if row == 4 else "Undetermined")
     assert "per month" not in result["answer"] or row == 4
-    assert result["calculated"][-1]["value"] == "Outside the calculation"
+    assert result["calculated"][-1]["value"] == 0
+    assert "$0 per month" not in result["answer"]
 
 
 def test_import_test_publish_and_run_anonymously(hosted):
@@ -85,6 +87,7 @@ def test_import_test_publish_and_run_anonymously(hosted):
     bot = imported.json()["bot"]
     test = client.post(url + "/rules/test", json={"rule": bot["config"]["rules"][0], "facts": MIXED})
     test.raise_for_status()
+    assert test.json()["calculated"][-1]["value"] == 337
     assert "$337 per month" in test.json()["answer"]
     client.post(url + "/publish", json={"version": bot["version"]}).raise_for_status()
 

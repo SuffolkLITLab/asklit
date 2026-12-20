@@ -68,12 +68,12 @@ asklit_workspace:
             type: number
             expression: max([0, decimal(adjusted_income - shelter_deduction, 7)])
           - key: estimated_benefit
-            label: Estimated monthly benefit
-            type: text
+            label: Estimated monthly benefit (0 means no estimate)
+            type: number
             expression: >-
               if standard_case and valid_amounts and gross_income between 0 and 3607
-              then "$" + string(max([25, 562 - ceiling(decimal(net_income * 0.3, 8))]))
-              else "Outside the calculation"
+              then max([25, 562 - ceiling(decimal(net_income * 0.3, 8))])
+              else 0
         rows:
           - conditions:
               - {field: standard_case, op: equals, value: false}
@@ -89,5 +89,5 @@ asklit_workspace:
             answer: Ineligible under this example’s income test. Countable gross income exceeds $3,607 per month. Massachusetts DTA decides actual eligibility.
           - conditions:
               - {field: gross_income, op: less_than_or_equal, value: 3607}
-            answer: 'Estimated SNAP benefit for this household: {{estimated_benefit}} per month. Massachusetts DTA decides actual eligibility and benefits.'
+            answer: 'Estimated SNAP benefit for this household: ${{estimated_benefit}} per month. Massachusetts DTA decides actual eligibility and benefits.'
         fallback: Undetermined. Ask Massachusetts DTA to review the household’s circumstances.

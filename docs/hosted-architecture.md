@@ -225,8 +225,8 @@ and previously listed calculations. Try values in **Test this rule** to see
 the calculated value and the resulting answer.
 
 In a row answer or **Otherwise**, use `{{variable_name}}` to display a number,
-text, date or yes/no value. The SNAP example uses `{{estimated_benefit}}` for
-the dollar amount. Studio validates names when saving and inserts values
+text, date or yes/no value. The SNAP example uses `${{estimated_benefit}}` to
+put a dollar sign before the calculated number. Studio validates names when saving and inserts values
 once as plain text. Put arithmetic in **Calculated facts (FEEL)**.
 
 AskLIT runs FEEL using [@bpmn-io/feelin](https://github.com/bpmn-io/feelin). The [Studio FEEL guide](../asklit/hosted/static/feel.html) covers

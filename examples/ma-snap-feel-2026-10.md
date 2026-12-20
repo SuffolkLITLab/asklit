@@ -12,7 +12,7 @@ Six questions supply the household description and monthly amounts. Six FEEL cal
 - Are the amounts valid?
 - Where does countable gross income fall relative to the limits?
 
-For households within the example’s limits, the answer includes `{{estimated_benefit}}`. AskLit replaces that variable with the calculated dollar amount. Open **Calculated facts** to inspect the arithmetic.
+The FEEL expression returns a number. The answer uses `${{estimated_benefit}} per month` to display the dollar sign and payment period. In **Calculated facts**, zero means the case falls outside the calculation. Those rows explain the outcome without quoting a benefit amount.
 
 ## Test the three outcomes
 

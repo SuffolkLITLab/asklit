@@ -6,7 +6,7 @@ const functions = new Set([
   "abs", "ceiling", "floor", "decimal", "round up", "round down",
   "sum", "min", "max", "count", "mean", "not", "string", "number",
 ]);
-// Existing rules may already use these names as fact IDs.
+// Existing rules may already use these names as variable names.
 const additionalFunctions = new Set([
   "string length", "starts with", "ends with", "contains", "substring", "lower case", "upper case",
   "list contains", "distinct values", "all", "any", "product", "median",
@@ -64,7 +64,7 @@ function validate(text, context) {
       }
       if (["Key", "PathName"].includes(node.name) &&
           (!safeKey.test(source) || reserved.has(source))) {
-        throw new Error("Use a simple, non-reserved field ID.");
+        throw new Error("Use a simple, non-reserved variable name.");
       }
       if (node.name === "FilterExpression") {
         const index = node.node.lastChild?.prevSibling;
@@ -170,7 +170,7 @@ try {
     throw new Error("Invalid FEEL request.");
   const context = Object.create(null);
   for (const [key, value] of Object.entries(facts)) {
-    if (!safeKey.test(key) || reserved.has(key)) throw new Error("Use a fact ID that is not a FEEL keyword or function.");
+    if (!safeKey.test(key) || reserved.has(key)) throw new Error("Use a variable name that is not a FEEL keyword or function.");
     if (!["string", "boolean", "number"].includes(typeof value)) throw new Error("Use a scalar fact.");
     context[key] = !syntaxOnly && types[key] === "date" ? parseDate(value) : value;
   }
@@ -178,7 +178,7 @@ try {
   for (const {key, type, expression} of expressions) {
     current = key;
     if (!safeKey.test(key) || reserved.has(key) || Object.hasOwn(context, key))
-      throw new Error("Use a unique fact ID that is not a FEEL keyword or function.");
+      throw new Error("Use a unique variable name that is not a FEEL keyword or function.");
     const tree = validate(expression, context);
     if (syntaxOnly) {
       context[key] = 0;

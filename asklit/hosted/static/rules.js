@@ -526,113 +526,162 @@ function renderRules(message = "") {
       panel.append(identity);
       field(identity, "Name", rule.title, (v) => mutate(() => rule.title = v)).id = key;
       field(identity, "Rule ID", rule.key, (v) => mutate(() => rule.key = v));
-      field(panel, "When to use this rule", rule.description, (v) => mutate(() => rule.description = v));
-
-      function factIdentity(group, fact) {
-        const label = field(group, "Label", fact.label, v => mutate(() => fact.label = v));
-        const identifier = field(group, "Fact ID", fact.key, v => mutate(() => {
-          for (const row of rule.rows) for (const c of row.conditions) if (c.field === fact.key) c.field = v;
-          fact.key = v;
-        }));
-        label.onchange = identifier.onchange = () => {
-          const next = decisionTable(rule, i, key, allFacts);
-          decisions.replaceWith(next);
-          decisions = next;
-        };
-        return label;
-      }
-
-      const facts = el("fieldset", undefined, "rule-section");
-      facts.append(el("legend", "Facts to ask for"));
-      rule.fields.forEach((fact, j) => {
-        const group = el("fieldset", undefined, "rule-fact");
-        group.append(el("legend", "Fact " + (j + 1)));
-        factIdentity(group, fact).id = key + "-fact-" + j;
-        field(group, "Question if missing", fact.question, (v) => mutate(() => fact.question = v));
-        field(group, "Type", fact.type, (v) => refresh(() => {
-          fact.type = v;
-          for (const row of rule.rows) for (const c of row.conditions) if (c.field === fact.key) {
-            c.op = "equals";
-            c.value = v === "number" ? 0 : v === "boolean" ? false : "";
-          }
-        }, key + "-fact-" + j), {choices: types});
-        group.append(action("Remove fact " + (j + 1), () => {
-          if (rule.rows.some((r) => r.conditions.some((c) => c.field === fact.key))) {
-            throw new Error("Remove this fact from the decision table first.");
-          }
-          refresh(() => rule.fields.splice(j, 1), key + "-add-fact");
-        }, "quiet"));
-        facts.append(group);
-      });
-      const addFact = action("Add fact", () => {
-        let n = 1;
-        while (rule.fields.some((f) => f.key === "fact_" + n)) n++;
-        refresh(() => rule.fields.push({key: "fact_" + n, label: "", question: "", type: "number"}), key + "-fact-" + rule.fields.length);
-      });
-      addFact.id = key + "-add-fact";
-      facts.append(addFact);
-      panel.append(facts);
+      field(panel, "When to use this rule", rule.description, (v) => mutate(() => rule.description = v), {multiline: true});
 
       const calculated = rule.computed_facts ??= [];
       const allFacts = [...rule.fields, ...calculated];
-      const calcs = el("fieldset", undefined, "rule-section rule-calculated");
-      const help = el("details", undefined, "feel-help");
-      const guide = el("a", "Open the FEEL guide and examples (new tab)");
-      guide.href = "/static/feel.html";
-      guide.target = "_blank";
-      guide.rel = "noopener";
-      const example = el("p", "If you ask for the number of guests and give that answer the ID ");
-      example.append(el("code", "guests"), ", use ", el("code", "guests + 2"),
-        " to count two hosts as well. Choose Number as the result type.");
-      help.append(el("summary", "What is FEEL?"),
-        el("p", "FEEL stands for Friendly Enough Expression Language. Write a formula like one in a spreadsheet. It uses fact IDs from your questions or earlier calculations."),
-        example, guide);
-      calcs.append(el("legend", "Calculated facts (FEEL)"),
-        el("p", "Use a formula to calculate a fact before the decision table runs.", "muted"), help);
-      calculated.forEach((fact, j) => {
-        const group = el("fieldset", undefined, "rule-fact");
-        group.append(el("legend", "Calculation " + (j + 1)));
-        factIdentity(group, fact);
-        const typeSelect = field(group, "Type", fact.type, (v) => refresh(() => {
-          fact.type = v;
-          for (const row of rule.rows) for (const c of row.conditions) if (c.field === fact.key) {
-            c.op = "equals";
-            c.value = v === "number" ? 0 : v === "boolean" ? false : "";
-          }
-        }, key + "-calc-" + j), {choices: calculationTypes});
-        if (rule.rows.some((row) => row.conditions.some((c) => c.field === fact.key))) {
-          for (const option of typeSelect.options) option.disabled = !tableFact({type: option.value});
-          group.append(el("p", "The table uses this fact directly. Remove its conditions first to use a list, context, range, time, date and time, or duration.", "muted"));
-        } else if (!tableFact(fact)) group.append(el("p",
-          "Use this value in a later formula. For the decision table, calculate a number, text, yes/no or date.", "muted"));
-        const expr = field(group, "FEEL expression", fact.expression,
-          (v) => mutate(() => fact.expression = v), {multiline: true});
-        expr.id = key + "-calc-" + j;
-        expr.maxLength = 500;
-        expr.spellcheck = false;
-        expr.classList.add("rule-feel-expression");
-        if (j > 0) group.append(action("Move calculation up", () => refresh(() => {
-          [calculated[j - 1], calculated[j]] = [calculated[j], calculated[j - 1]];
-        }, key + "-calc-" + (j - 1)), "quiet"));
-        group.append(action("Remove calculation", () => {
-          if (rule.rows.some((r) => r.conditions.some((c) => c.field === fact.key))) {
-            throw new Error("Remove this fact from the decision table first.");
-          }
-          refresh(() => calculated.splice(j, 1), key + "-add-calc");
-        }, "quiet"));
-        calcs.append(group);
-      });
-      const addCalc = action("Add calculated fact", () => {
-        let n = 1;
-        while (allFacts.some((f) => f.key === "calc_" + n)) n++;
-        refresh(() => calculated.push({key: "calc_" + n, label: "", expression: "", type: "number"}),
-          key + "-calc-" + calculated.length);
-      });
-      addCalc.id = key + "-add-calc";
-      addCalc.disabled = calculated.length >= 8;
-      calcs.append(addCalc);
-      panel.append(calcs);
 
+      function definitions(isCalculated) {
+        const items = isCalculated ? calculated : rule.fields;
+        const kind = isCalculated ? "Calculation" : "Fact";
+        const prefix = isCalculated ? "calc" : "fact";
+        const section = el("fieldset", undefined, "rule-section rule-definitions");
+        const title = isCalculated ? "Calculated facts (FEEL)" : "Facts to ask for";
+        section.append(el("legend", title));
+        const toolbar = el("div", undefined, "heading");
+        const add = action(isCalculated ? "Add calculated fact" : "Add fact", () => {
+          let n = 1;
+          while (allFacts.some(f => f.key === prefix + "_" + n)) n++;
+          const fact = {key: prefix + "_" + n, label: "", type: "number"};
+          if (isCalculated) fact.expression = "";
+          else fact.question = "";
+          refresh(() => items.push(fact), key + "-" + prefix + "-" + items.length);
+        });
+        add.id = key + "-add-" + prefix;
+        add.disabled = items.length >= 8;
+        if (isCalculated) {
+          const help = el("details", undefined, "feel-help");
+          const guide = el("a", "Open the FEEL guide and examples (new tab)");
+          guide.href = "/static/feel.html";
+          guide.target = "_blank";
+          guide.rel = "noopener";
+          const example = el("p", "For example, use ");
+          example.append(el("code", "weekly_pay * 52"), " to calculate annual pay from a question with the variable name ", el("code", "weekly_pay"), ".");
+          help.append(el("summary", "What is FEEL?"),
+            el("p", "FEEL stands for Friendly Enough Expression Language. Formulas use variable names from your questions and earlier calculations."),
+            example, guide);
+          toolbar.append(help);
+        } else {
+          toolbar.append(el("span", "Use the label as a column heading and the variable name in formulas.", "muted"));
+        }
+        toolbar.append(add);
+        section.append(toolbar);
+        if (!items.length) return section;
+        const list = el("div", undefined, "definition-list");
+        const head = el("div", undefined, "definition-line definition-head");
+        const content = isCalculated ? "FEEL expression" : "Question to ask";
+        const headings = ["Label", "Variable name", content, "Type"];
+        head.setAttribute("aria-hidden", "true");
+        for (const text of ["#", ...headings]) head.append(el("span", text));
+        list.append(head);
+
+        items.forEach((fact, j) => {
+          const id = key + "-" + prefix + "-" + j;
+          const name = kind + " " + (j + 1);
+          const line = el("div", undefined, "definition-line");
+          line.setAttribute("role", "group");
+          line.setAttribute("aria-label", name);
+          line.append(el("span", String(j + 1), "definition-index"));
+          // A partially typed name may temporarily match another variable.
+          const references = rule.rows.flatMap(row => row.conditions).filter(c => c.field === fact.key);
+          const used = references.length > 0;
+          function cell(index, input) {
+            const wrapper = el("label", undefined, "definition-cell");
+            wrapper.append(el("span", headings[index], "definition-caption"), input);
+            input.setAttribute("aria-label", name + " " + headings[index]);
+            line.append(wrapper);
+            return input;
+          }
+          function textCell(index, prop, limit) {
+            const input = cell(index, el("textarea"));
+            input.rows = 1;
+            input.maxLength = limit;
+            input.value = fact[prop];
+            input.parentElement.dataset.content = input.value;
+            input.oninput = () => mutate(() => {
+              fact[prop] = input.value;
+              input.parentElement.dataset.content = input.value;
+            });
+            return input;
+          }
+          const label = textCell(0, "label", 80);
+          label.id = id;
+          const variable = cell(1, el("input"));
+          variable.value = fact.key;
+          variable.maxLength = 40;
+          variable.autocapitalize = "none";
+          variable.spellcheck = false;
+          variable.pattern = "[a-z][a-z0-9_]{0,39}";
+          variable.required = true;
+          variable.title = "Start with a lowercase letter. Use lowercase letters, numbers and underscores.";
+          variable.oninput = () => mutate(() => {
+            for (const condition of references) condition.field = variable.value;
+            fact.key = variable.value;
+          });
+          label.onchange = variable.onchange = () => {
+            const testInput = inputs.get(fact);
+            if (testInput) {
+              const text = fact.label || fact.key;
+              testInput.parentElement.firstChild.textContent = text + " ";
+              testInput.setAttribute("aria-label", text);
+            }
+            const next = decisionTable(rule, i, key, allFacts);
+            decisions.replaceWith(next);
+            decisions = next;
+          };
+          const detail = textCell(2, isCalculated ? "expression" : "question", isCalculated ? 500 : 200);
+          if (isCalculated) {
+            detail.spellcheck = false;
+            detail.parentElement.classList.add("definition-formula");
+          }
+          const type = cell(3, el("select"));
+          for (const [value, text] of isCalculated ? calculationTypes : types) {
+            option(type, value, text);
+            if (used && !tableFact({type: value})) type.lastChild.disabled = true;
+          }
+          type.id = id + "-type";
+          type.value = fact.type;
+          type.onchange = () => refresh(() => {
+            fact.type = type.value;
+            for (const row of rule.rows) for (const c of row.conditions) if (c.field === fact.key) {
+              c.op = "equals";
+              c.value = fact.type === "number" ? 0 : fact.type === "boolean" ? false : "";
+            }
+          }, type.id);
+          const menu = action("•••", () => {
+            const dialog = tableDialog(name + " · " + (fact.label || fact.key));
+            const actions = el("div", undefined, "actions");
+            function move(offset) {
+              const target = j + offset;
+              dialog.close();
+              refresh(() => {
+                [items[target], items[j]] = [fact, items[target]];
+              }, key + "-" + prefix + "-" + target);
+            }
+            if (j) actions.append(action("Move up", () => move(-1)));
+            if (j + 1 < items.length) actions.append(action("Move down", () => move(1)));
+            const remove = action("Remove " + kind.toLowerCase(), () => {
+              dialog.close();
+              refresh(() => items.splice(j, 1), add.id);
+            }, "secondary danger");
+            remove.disabled = used;
+            if (used) dialog.append(el("p", "Remove this fact’s conditions from the decision table before deleting it."));
+            if (calculated.length) dialog.append(el("p", "If you rename a variable, update any formulas that use it. Each formula can use only earlier calculations."));
+            actions.append(remove);
+            dialog.append(actions);
+            dialog.showModal();
+          }, "quiet");
+          menu.title = name + " actions";
+          menu.setAttribute("aria-label", menu.title);
+          menu.setAttribute("aria-haspopup", "dialog");
+          line.append(menu);
+          list.append(line);
+        });
+        section.append(list);
+        return section;
+      }
+
+      panel.append(definitions(false), definitions(true));
       let decisions = decisionTable(rule, i, key, allFacts);
       panel.append(decisions);
 

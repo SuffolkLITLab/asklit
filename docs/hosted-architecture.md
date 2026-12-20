@@ -212,8 +212,12 @@ fictional inputs for one two-person household in October 2026.
 
 ### Authoring FEEL calculations
 
-Under **Calculated facts (FEEL)**, select **Add calculated fact**, give the result a fact ID and
-type, and write its expression. For example, if `weekly_pay` is an input,
+Each question has a label for the decision table and a variable name for
+formulas. Renaming a variable updates its table conditions automatically.
+Edit any formulas that refer to the old name.
+
+Under **Calculated facts (FEEL)**, select **Add calculated fact**, give the
+result a variable name and type, and write its expression. For example, if `weekly_pay` is an input,
 `decimal(weekly_pay * 52 / 12, 2)` can supply a number to the decision
 table. For a calendar example, a date input `event_date` plus
 `duration("P2Y")` gives the date two calendar years later. Each calculation can read the confirmed input facts

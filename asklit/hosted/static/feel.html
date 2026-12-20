@@ -15,8 +15,8 @@
   <section class="panel" id="first">
     <h2>Will everyone fit in the room?</h2>
     <ol>
-      <li>In <strong>Facts to ask for</strong>, ask how many guests are coming. Use the fact ID <code>guests</code> and choose Number.</li>
-      <li>Open <strong>Calculated facts (FEEL)</strong> and add a calculation. Give it the label “People including hosts”, the ID <code>people</code> and type Number.</li>
+      <li>In <strong>Facts to ask for</strong>, ask how many guests are coming. Use the variable name <code>guests</code> and choose Number.</li>
+      <li>Open <strong>Calculated facts (FEEL)</strong> and add a calculation. Give it the label “People including hosts”, the variable name <code>people</code> and type Number.</li>
       <li>Enter <code>guests + 2</code> to include two hosts. Leave off the leading equals sign.</li>
       <li>In the decision table, add a condition where People including hosts is at most 30. Give that row the answer “Everyone fits.” Set the fallback to “Choose a larger room.”</li>
       <li>Open <strong>Test this rule</strong>. Try 28 guests and then 29. The calculated total should change from 30 to 31 and the answer should change with it.</li>
@@ -24,7 +24,7 @@
     <p>Save your draft to keep the rule. Sharing a copy in the organization library is optional.</p>
   </section>
   <h2 id="types">Choose the result type</h2>
-  <p>Use the exact fact ID, such as <code>guests</code>. Each calculation can use the answers and calculations above it. Use double quotes around literal text.</p>
+  <p>Use the exact variable name, such as <code>guests</code>. Each calculation can use the answers and calculations above it. Use double quotes around literal text.</p>
   <h3>Values you can compare directly in the decision table</h3>
   <dl>
     <dt>Number</dt><dd><code>decimal(guests / 4, 2)</code> rounds to two decimal places. Use <code>ceiling(guests / 4)</code> for the number of whole tables needed.</dd>
@@ -36,7 +36,7 @@
   <p>Choose one of these types for an intermediate step. Then add a calculation that returns a value the table can compare. For example, name a range <code>limits</code> and use <code>guests in limits</code> as a Yes / No calculation.</p>
   <dl>
     <dt>Time</dt><dd><code>time("09:30:00")</code> represents 9:30 a.m.</dd>
-    <dt>Date and time</dt><dd><code>date and time("2026-04-01T09:30:00")</code> combines both. Read the hour with <code>start_at.hour</code> if its ID is <code>start_at</code>.</dd>
+    <dt>Date and time</dt><dd><code>date and time("2026-04-01T09:30:00")</code> combines both. Read the hour with <code>start_at.hour</code> if its variable name is <code>start_at</code>.</dd>
     <dt>Days and time duration</dt><dd><code>duration("P2D")</code> means two days. <code>duration("PT30M")</code> means 30 minutes.</dd>
     <dt>Years and months duration</dt><dd><code>duration("P1M")</code> adds one calendar month when used with a date.</dd>
     <dt>List</dt><dd><code>[guests, 2]</code> groups two values. For a list named <code>counts</code>, use <code>sum(counts)</code> or read its first item with <code>counts[1]</code>.</dd>
@@ -44,7 +44,7 @@
     <dt>Range</dt><dd><code>[1..28]</code> includes both ends. Use parentheses to exclude an end, as in <code>(0..28]</code>.</dd>
   </dl>
   <h3>Example: check a two-year window</h3>
-  <p>Ask for two dates with IDs <code>event_date</code> and <code>check_date</code>.
+  <p>Ask for two dates with variable names <code>event_date</code> and <code>check_date</code>.
     Add a Date calculation named <code>anniversary</code> with the formula
     <code>event_date + duration("P2Y")</code>. Then add a Yes / No calculation
     with <code>check_date between event_date and anniversary</code>.
@@ -59,7 +59,7 @@
     <li>Alongside the date and time examples above, try <code>day of week</code>, <code>month of year</code> or <code>years and months duration</code>.</li>
   </ul>
   <h2 id="testing">When a calculation fails</h2>
-  <p>Check the spelling and order of your fact IDs, the selected result type and any divisions by zero. Use simple lowercase IDs with underscores. Missing or invalid results stop the check. Test values on both sides of a cutoff and round explicitly when comparing decimals.</p>
+  <p>Check the spelling and order of your variable names, the selected result type and any divisions by zero. Use lowercase names with underscores. Missing or invalid results stop the check. Test values on both sides of a cutoff and round explicitly when comparing decimals.</p>
   <p>Studio supports up to eight calculations per rule and 500 characters per formula. Keep lists and contexts small. Use the operators and functions listed above. Participants can see calculated values, so use public labels and avoid private data.</p>
 </main>
 </body>

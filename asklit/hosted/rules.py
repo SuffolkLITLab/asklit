@@ -80,7 +80,7 @@ class DecisionRule(RuleData):
         all_fields = [*self.fields, *self.computed_facts]
         by_key = {field.key: field for field in all_fields}
         if len(by_key) != len(all_fields):
-            raise ValueError("Input and calculated fact IDs must be unique.")
+            raise ValueError("Choose a unique variable name for each question and calculation.")
         for index, row in enumerate(self.rows):
             if not row.conditions and index != len(self.rows) - 1:
                 raise ValueError("An unconditional row must be the last row.")
@@ -227,6 +227,8 @@ def draft_issue(issue):
             if path:
                 path[-1] = path[-1].removesuffix("s")
             path.append(str(part + 1))
+        elif part == "key" and path:
+            path.append("variable name")
         elif part in names:
             path.append(names[part])
     location = " ".join(path) or "rule"

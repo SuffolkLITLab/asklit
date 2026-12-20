@@ -124,10 +124,13 @@ permission. Manual tools take typed answers directly. Only the initial chat
 request and explicit explanation questions can reach the model for these
 tools. Start a lookup from **Tools and rules** to enter an address privately.
 
-For a working example, import the [workshop planner](../examples/workshop-capacity.yaml)
-into a new AskLit under **Settings → Import workspace**. In **Rules**, try 28
-reserved seats with two guests and then three. The rule compares the total
-with a 30-seat limit.
+For a simple applicability test, open **Rules → Start with an example** and
+choose [Chapter 93A multiple damages](../examples/ma-93a-multiple-damages.yaml).
+The example assumes a consumer prevailed against a repair shop that made no
+settlement offer. It uses the court’s findings under
+[M.G.L. c. 93A, § 9(3)](https://malegislature.gov/Laws/GeneralLaws/PartI/TitleXV/Chapter93A/Section9).
+In **Test this rule**, try **Yes, No, No** for the first row, **No, Yes, Yes**
+for the second row, and **No, Yes, No** for ordinary damages.
 
 Authors can attach up to eight tables to an AskLit. They define typed
 facts, the question to ask if a fact is missing, ordered rows, and an answer
@@ -198,7 +201,7 @@ Participant messages and retrieved documents are not interpolated. Use an
 explicit local time zone when a deadline can turn on a date boundary.
 
 
-In **Rules → Start with an example**, choose a workshop capacity check or a
+In **Rules → Start with an example**, choose the Chapter 93A example or a
 [Massachusetts SNAP calculation](../examples/ma-snap-feel-2026-10.md).
 Studio adds an editable copy to the current draft. The SNAP example uses
 fictional inputs for one two-person household in October 2026.

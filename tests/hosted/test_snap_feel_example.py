@@ -110,7 +110,7 @@ def test_rule_examples_copy_only_the_table(hosted, rule):
     assert client.get("/api/rules/examples").status_code == 401
     as_user("alice")
     examples = client.get("/api/rules/examples").json()
-    assert [r["key"] for r in examples] == ["workshop_capacity", "ma_snap_feel"]
+    assert [r["key"] for r in examples] == ["ma_93a_multiple_damages", "ma_snap_feel"]
     assert examples[1] == rule
     bot = client.post("/api/bots", json={"org_id": "school", "title": "Existing draft"}).json()
     path = f"/api/bots/{bot['id']}"

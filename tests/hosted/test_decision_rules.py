@@ -365,24 +365,35 @@ def test_conversation_focus_keeps_plain_language_suggestions_separate_from_execu
         "description":"My paycheck is monthly."}).json() == {"facts":{"period":"monthly"}}
 
 
-def test_workshop_example_import_and_capacity_boundary(hosted):
+def test_chapter_93a_example_import_and_multiple_damages(hosted):
     from pathlib import Path
 
     _, _, _, client, as_user, calls = hosted
     as_user("alice")
     bot = create(client)
     path = f"/api/bots/{bot['id']}"
-    example = Path(__file__).resolve().parents[2] / "examples/workshop-capacity.yaml"
+    example = Path(__file__).resolve().parents[2] / "examples/ma-93a-multiple-damages.yaml"
     imported = client.post(path + "/workspace", json={"version": bot["version"], "yaml": example.read_text()})
     imported.raise_for_status()
     draft = imported.json()["bot"]
     assert draft["config"]["built_in_checks"] == []
     assert draft["config"]["registered_tools"] == []
-    assert [card["key"] for card in draft["rule_checks"]] == ["workshop_capacity"]
-    for guests, expected in [(2, "fits"), (3, "exceed"), (1.5, "whole numbers")]:
+    assert [card["key"] for card in draft["rule_checks"]] == ["ma_93a_multiple_damages"]
+    for willful, refusal, knowledge, expected in [
+        (False, False, False, "ordinary damages"),
+        (False, True, False, "ordinary damages"),
+        (False, False, True, "ordinary damages"),
+        (False, True, True, "Together those findings"),
+        (True, False, False, "violation alone"),
+        (True, True, False, "violation alone"),
+        (True, False, True, "violation alone"),
+        (True, True, True, "violation alone"),
+    ]:
         result = client.post(path + "/rule-check", json={
-            "key": "workshop_capacity", "action": "run", "confirmed": True,
-            "snapshot": str(draft["version"]), "facts": {"reserved": 28, "guests": guests},
+            "key": "ma_93a_multiple_damages", "action": "run", "confirmed": True,
+            "snapshot": str(draft["version"]), "facts": {
+                "willful_or_knowing": willful, "bad_faith_refusal": refusal, "knew_or_had_reason": knowledge,
+            },
         })
         result.raise_for_status()
         assert expected in result.json()["answer"]

@@ -82,7 +82,7 @@ def rule_examples():
     """Share the same decision tables as the downloadable example workspaces."""
     directory = Path(__file__).resolve().parents[2] / "examples"
     examples = []
-    for name in ("workshop-capacity.yaml", "ma-snap-feel-2026-10.yaml"):
+    for name in ("ma-93a-multiple-damages.yaml", "ma-snap-feel-2026-10.yaml"):
         workspace = yaml.safe_load((directory / name).read_text(encoding="utf-8"))
         rules = workspace["asklit_workspace"]["app_config"]["hosted_decision_rules"]
         examples.extend(DecisionRule.model_validate(rule).model_dump() for rule in rules)

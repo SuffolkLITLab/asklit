@@ -9,6 +9,7 @@ from asklit.hosted.rules import DecisionRule, evaluate
 
 
 WORKSPACE = Path(__file__).resolve().parents[2] / "examples/ma-snap-feel-2026-10.yaml"
+SIMPLE = WORKSPACE.with_name("ma-snap-simple-2026-10.yaml")
 ZERO = dict(
     household_size=2, older_or_disabled=False, homeless=False, utilities="nonheating",
     earned=0, earned_period="monthly", other=0, other_period="monthly",
@@ -17,10 +18,39 @@ ZERO = dict(
 MIXED = {**ZERO, "earned": 1516.70, "other": 350, "child_support": 50, "dependent_care": 80, "rent": 500}
 
 
+def load_rule(path):
+    read = yaml.safe_load(path.read_text())["asklit_workspace"]["app_config"]
+    return DecisionRule.model_validate(read["hosted_decision_rules"][0]).model_dump()
+
+
 @pytest.fixture(scope="module")
 def rule():
-    read = yaml.safe_load(WORKSPACE.read_text())["asklit_workspace"]["app_config"]
-    return DecisionRule.model_validate(read["hosted_decision_rules"][0]).model_dump()
+    return load_rule(WORKSPACE)
+
+
+@pytest.fixture(scope="module")
+def simple():
+    return load_rule(SIMPLE)
+
+
+@pytest.mark.parametrize("wages", [0, 1232, 1233, 2000, 3000, 3606, 3607, 3608])
+def test_simple_matches_full_scenario(simple, rule, wages):
+    short = evaluate(simple, {"fits_example": True, "wages": wages})
+    full, values = calculate(rule, earned=wages, rent=1600)
+    assert short["answer"].split()[0] == full["answer"].split()[0]
+    assert short["calculated"][-1]["value"] == values["estimated_benefit"]
+    if wages < 3607:
+        assert values["shelter_deduction"] == 769
+        assert short["calculated"][-2]["value"] == values["net_income"]
+        assert f"${values['estimated_benefit']} per month" in short["answer"]
+
+
+@pytest.mark.parametrize("fits, wages", [(False, 2000), (False, 5000), (True, -1), (True, 2000.01)])
+def test_simple_explains_limits(simple, fits, wages):
+    result = evaluate(simple, {"fits_example": fits, "wages": wages})
+    assert result["answer"].startswith("Undetermined")
+    assert result["calculated"][-1]["value"] == 0
+    assert "per month" not in result["answer"]
 
 
 def calculate(rule, **facts):
@@ -103,46 +133,50 @@ def test_abstains_without_an_estimated_amount(rule, changes, reason):
     assert "$0 per month" not in result["answer"]
 
 
-def test_import_test_publish_and_run_anonymously(hosted):
+@pytest.mark.parametrize("workspace, key, facts, amount", [
+    (WORKSPACE, "ma_snap_feel", MIXED, 336),
+    (SIMPLE, "ma_snap_simple", {"fits_example": True, "wages": 2000}, 377),
+])
+def test_import_test_publish_and_run_anonymously(hosted, workspace, key, facts, amount):
     _, _, _, client, as_user, calls = hosted
     as_user("alice")
     bot = client.post("/api/bots", json={"org_id": "school", "title": "Empty"}).json()
     url = f"/api/bots/{bot['id']}"
     imported = client.post(url + "/workspace", json={
-        "version": bot["version"], "yaml": WORKSPACE.read_text(),
+        "version": bot["version"], "yaml": workspace.read_text(),
     })
     imported.raise_for_status()
     bot = imported.json()["bot"]
-    test = client.post(url + "/rules/test", json={"rule": bot["config"]["rules"][0], "facts": MIXED})
+    test = client.post(url + "/rules/test", json={"rule": bot["config"]["rules"][0], "facts": facts})
     test.raise_for_status()
-    assert test.json()["calculated"][-1]["value"] == 336
-    assert "$336 per month" in test.json()["answer"]
+    assert test.json()["calculated"][-1]["value"] == amount
+    assert f"${amount} per month" in test.json()["answer"]
     client.post(url + "/publish", json={"version": bot["version"]}).raise_for_status()
 
     client.cookies.clear()
     public = f"/api/public/bots/{bot['id']}"
     details = client.get(public)
     details.raise_for_status()
-    body = {"action": "run", "confirmed": True, "key": "ma_snap_feel",
-            "snapshot": details.json()["rule_snapshot"], "facts": MIXED}
+    body = {"action": "run", "confirmed": True, "key": key,
+            "snapshot": details.json()["rule_snapshot"], "facts": facts}
     assert "ceiling(" not in details.text
-    assert {field["key"] for field in details.json()["rule_checks"][0]["fields"]} == set(MIXED)
+    assert {field["key"] for field in details.json()["rule_checks"][0]["fields"]} == set(facts)
     assert client.post(public + "/rule-check", json={**body, "confirmed": False}).status_code == 422
-    assert client.post(public + "/rule-check", json={**body, "facts": {**MIXED, "estimated_benefit": 562}}).status_code == 422
-    assert client.post(public + "/rule-check", json={**body, "facts": {**MIXED, "monthly_other": None}}).status_code == 422
+    assert client.post(public + "/rule-check", json={**body, "facts": {**facts, "estimated_benefit": 562}}).status_code == 422
+    assert client.post(public + "/rule-check", json={**body, "facts": {**facts, next(iter(facts)): None}}).status_code == 422
     result = client.post(public + "/rule-check", json=body)
     result.raise_for_status()
     assert result.json()["answer"] == test.json()["answer"]
     assert not calls
 
 
-def test_rule_examples_copy_only_the_table(hosted, rule):
+def test_rule_examples_copy_only_the_table(hosted, rule, simple):
     _, _, _, client, as_user, calls = hosted
     assert client.get("/api/rules/examples").status_code == 401
     as_user("alice")
     examples = client.get("/api/rules/examples").json()
-    assert [r["key"] for r in examples] == ["ma_93a_multiple_damages", "ma_snap_feel"]
-    assert examples[1] == rule
+    assert [r["key"] for r in examples] == ["ma_93a_multiple_damages", "ma_snap_simple", "ma_snap_feel"]
+    assert examples[1:] == [simple, rule]
     bot = client.post("/api/bots", json={"org_id": "school", "title": "Existing draft"}).json()
     path = f"/api/bots/{bot['id']}"
     # Earlier drafts saved the upload flag even for AskLits without tools.

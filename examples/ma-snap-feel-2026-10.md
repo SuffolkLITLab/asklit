@@ -1,8 +1,10 @@
-# Massachusetts SNAP decision table example
+# Massachusetts SNAP estimate (full)
+
+For a two-question walkthrough, start with the [simple example](ma-snap-simple-2026-10.md). Compare either version with [MLRI’s SNAP interview on GitHub](https://github.com/MassLegalHelp/docassemble-SNAP/blob/main/docassemble/SNAP/data/questions/SnapCalculator-logic.yml).
 
 Use fictional households to estimate one ongoing month of Massachusetts SNAP in October 2026. Massachusetts DTA determines actual eligibility and benefits.
 
-In **Instructions (prompts)** turn on **Use rules**. In **Rules → Start with an example**, select **Massachusetts SNAP estimate (example)**. Studio copies the rule into your draft. You can also import the [example workspace](ma-snap-feel-2026-10.yaml) into an empty AskLit through **Settings → Import workspace**.
+In **Instructions (prompts)** turn on **Use rules**. In **Rules → Start with an example**, select **Massachusetts SNAP estimate (full)**. Studio copies the rule into your draft. You can also import the [example workspace](ma-snap-feel-2026-10.yaml) into an empty AskLit through **Settings → Import workspace**.
 
 ## Try the rule
 

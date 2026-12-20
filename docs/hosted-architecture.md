@@ -205,9 +205,10 @@ Participant messages and retrieved documents are not interpolated. Use an
 explicit local time zone when a deadline can turn on a date boundary.
 
 
-In **Rules → Start with an example**, choose the Chapter 93A example or a
-[Massachusetts SNAP calculation](../examples/ma-snap-feel-2026-10.md).
-Studio adds an editable copy to the current draft. The SNAP example uses
+In **Rules → Start with an example**, choose the Chapter 93A example, the
+[two-question SNAP example](../examples/ma-snap-simple-2026-10.md) or the
+[full SNAP calculation](../examples/ma-snap-feel-2026-10.md).
+Studio adds an editable copy to the current draft. Both SNAP examples use
 fictional inputs for Massachusetts households in October 2026.
 
 ### Authoring FEEL calculations

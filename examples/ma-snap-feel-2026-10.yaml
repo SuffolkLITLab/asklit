@@ -1,9 +1,10 @@
+# MLRI interview: https://github.com/MassLegalHelp/docassemble-SNAP/blob/main/docassemble/SNAP/data/questions/SnapCalculator-logic.yml
 # Import into an empty hosted AskLIT. Use fictional data for this test.
 asklit_workspace:
   schema_version: 1
   app_config:
     app:
-      title: Massachusetts SNAP estimate (example)
+      title: Massachusetts SNAP estimate (full)
       welcome_message: Ask for a SNAP estimate for a fictional Massachusetts household.
     prompt_profiles:
       - key: snap-demo
@@ -15,7 +16,7 @@ asklit_workspace:
       student_instructions: For fictional cases only. This example estimates one ongoing month for a Massachusetts household in October 2026. Massachusetts DTA determines actual eligibility and benefits.
     hosted_decision_rules:
       - key: ma_snap_feel
-        title: Massachusetts SNAP estimate (example)
+        title: Massachusetts SNAP estimate (full)
         description: Estimate an ongoing month of Massachusetts SNAP in October 2026. Household size, income, medical costs and shelter expenses determine the estimate. Cases requiring an asset test or special eligibility rules need DTA review.
         fields:
           - key: household_size

@@ -546,6 +546,10 @@ function renderRules(message = "") {
       field(identity, "Rule ID", rule.key, (v) => mutate(() => rule.key = v));
       field(panel, "When to use this rule", rule.description, (v) => mutate(() => rule.description = v), {multiline: true});
 
+      for (const link of document.querySelectorAll("#rule-examples-dialog a[data-example-keys]")) {
+        if (link.dataset.exampleKeys.split(" ").includes(rule.key)) panel.append(link.cloneNode(true));
+      }
+
       const calculated = rule.computed_facts ??= [];
       const allFacts = [...rule.fields, ...calculated];
 

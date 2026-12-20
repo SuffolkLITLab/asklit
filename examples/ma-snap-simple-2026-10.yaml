@@ -1,0 +1,57 @@
+# MLRI interview: https://github.com/MassLegalHelp/docassemble-SNAP/blob/main/docassemble/SNAP/data/questions/SnapCalculator-logic.yml
+asklit_workspace:
+  schema_version: 1
+  app_config:
+    app:
+      title: Massachusetts SNAP estimate (simple)
+      welcome_message: Try a fictional two-person Massachusetts SNAP household with $1,600 rent. Change monthly wages to see how the estimate changes.
+    prompt_profiles:
+      - key: snap-simple
+        label: SNAP teaching example
+        knowledgebase: default
+        files_enabled: false
+        prompt: Use the simple SNAP rule for fictional examples. Explain its assumptions and direct real applications to Massachusetts DTA.
+    hosted_presentation:
+      student_instructions: Use October 2026, two people under 60 without disabilities, wages only, $1,600 rent, the nonheating utility allowance and no extra deductions. Enter whole monthly dollars.
+    hosted_decision_rules:
+      - key: ma_snap_simple
+        title: Massachusetts SNAP estimate (simple)
+        description: Vary whole-dollar monthly wages for two people in Massachusetts in October 2026. Both are under 60 without disabilities. Assume $1,600 rent, the nonheating utility allowance, wages only and no extra deductions. Use the full example for other households.
+        fields:
+          - key: fits_example
+            label: Fits the example
+            type: boolean
+            question: In October 2026, does this MA household have two people under 60 without disabilities, wages only, $1,600 rent, the nonheating utility allowance and no extra deductions?
+          - key: wages
+            label: Monthly wages ($)
+            type: number
+            question: What are the household’s total monthly wages before taxes, in whole dollars?
+        computed_facts:
+          - key: valid_wages
+            label: Whole dollars, zero or more
+            type: boolean
+            expression: wages >= 0 and wages = floor(wages)
+          - key: net_income
+            label: Net income after deductions ($)
+            type: number
+            expression: max([0, floor(wages * 0.8 + 0.5) - 217 - 769])
+          - key: estimated_benefit
+            label: Monthly benefit ($)
+            type: number
+            expression: >-
+              if fits_example and valid_wages and wages < 3607
+              then max([25, 562 - ceiling(net_income * 3 / 10)]) else 0
+        rows:
+          - conditions:
+              - {field: fits_example, op: equals, value: false}
+            answer: Undetermined. Try the full Massachusetts SNAP example for other household circumstances.
+          - conditions:
+              - {field: valid_wages, op: equals, value: false}
+            answer: Undetermined. Enter monthly wages in whole dollars, zero or more.
+          - conditions:
+              - {field: wages, op: greater_than, value: 3607}
+            answer: Ineligible under this example’s income test. Monthly wages exceed $3,607. Massachusetts DTA decides actual eligibility.
+          - conditions:
+              - {field: wages, op: less_than, value: 3607}
+            answer: 'Estimated SNAP benefit for this example: ${{estimated_benefit}} per month. Massachusetts DTA decides actual eligibility and benefits.'
+        fallback: Undetermined. Wages are at the $3,607 guideline. Ask Massachusetts DTA to check the income limit.

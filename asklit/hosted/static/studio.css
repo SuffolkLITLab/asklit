@@ -844,30 +844,17 @@ footer nav { margin-top: 1rem; font-size: .875rem; }
 #tab-tools h3 { margin: 1.6rem 0 .5rem; }
 #tools-count { color: var(--navy); font-weight: 600; }
 .assistant-features {
-  container-type: inline-size;
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
-  gap: .6rem 1.25rem;
-  margin-top: 1rem;
-  padding: 1rem;
-  background: #f2f6fb;
-  border-radius: .6rem;
-}
-.assistant-features strong { grid-column: 1 / -1; }
-.assistant-features div {
-  display: flex;
+  grid-template-columns: max-content 1fr;
   align-items: center;
-  gap: .8rem;
-  font-size: .93rem;
+  gap: .75rem 1rem;
 }
-.assistant-features button { flex: none; }
-@container (max-width: 24rem) {
-  .assistant-features div {
-    flex-direction: column;
-    align-items: stretch;
+@media (max-width: 600px) {
+  .assistant-features {
+    grid-template-columns: 1fr;
     gap: .35rem;
   }
-  .assistant-features div + div { margin-top: .5rem; }
+  .assistant-features span + button { margin-top: .5rem; }
 }
 .tool-grid {
   display: grid;

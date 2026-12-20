@@ -5,9 +5,10 @@ from .voice_diagnostics import BrowserFailure, record
 import copy
 import hashlib
 import time
-from functools import partial
+from functools import lru_cache, partial
 from pathlib import Path
 
+import yaml
 from fastapi import APIRouter, WebSocket, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import Response
 from .usage import meter
@@ -41,12 +42,11 @@ from .models import (
 )
 from .runtime import MAX_CHUNKS, profile_for, selected_documents, validate_config
 from .rules import (
-    LIBRARY_LIMIT, InvalidDraft, RowDraftRequest, RuleDraftRequest, RulePublish, RuleTest, ScreenInput,
+    LIBRARY_LIMIT, DecisionRule, InvalidDraft, RowDraftRequest, RuleDraftRequest, RulePublish, RuleTest, ScreenInput,
     draft_schema, evaluate as evaluate_decision_rule, has_active_checks, rule_cards, suggest_conditions, suggest_rule,
 )
 from .screening import screen
 from .chat_tools import ChatTools
-from .paystub_evidence import suggest_paystub
 from . import resource_directory
 from .built_in_checks import DEADLINE
 from .tool_registry import RETIRED_TOOLS, available_tools, granted_tools, may_share_rules, selected_tools
@@ -75,6 +75,18 @@ from .security import (
     reserve_calls,
     token,
 )
+
+
+@lru_cache(maxsize=1)
+def rule_examples():
+    """Share the same decision tables as the downloadable example workspaces."""
+    directory = Path(__file__).resolve().parents[2] / "examples"
+    examples = []
+    for name in ("workshop-capacity.yaml", "ma-snap-feel-2026-10.yaml"):
+        workspace = yaml.safe_load((directory / name).read_text(encoding="utf-8"))
+        rules = workspace["asklit_workspace"]["app_config"]["hosted_decision_rules"]
+        examples.extend(DecisionRule.model_validate(rule).model_dump() for rule in rules)
+    return examples
 
 
 def draft_config(config):
@@ -482,6 +494,12 @@ def management_router(settings, store, runtime):
             audit(db, session.user_id, bot.org_id, "bot.save", bot.id)
             return bot_view(db, bot, settings)
 
+    @router.get("/rules/examples")
+    def list_rule_examples(request: Request):
+        with store.transaction() as db:
+            login_session(db, request)
+        return rule_examples()
+
     @router.get("/bots/{bot_id}/rules/library")
     def rule_library(bot_id: str, request: Request):
         with store.transaction() as db:
@@ -574,15 +592,6 @@ def management_router(settings, store, runtime):
             return bot, draft_config(bot.draft), bot.version
 
         return screen(store, settings, runtime, body, authorize, audience="authoring")
-
-    @router.post("/bots/{bot_id}/snap-evidence/{snapshot}")
-    def preview_snap_evidence(bot_id: str, snapshot: str, request: Request,
-                          file: UploadFile | None = File(None), sample: str | None = Form(None)):
-        def authorize(db):
-            session = login_session(db, request, True)
-            bot = accessible_bot(db, bot_id, session.user_id)
-            return bot, bot.draft, bot.version
-        return suggest_paystub(store, settings, request, snapshot, file, sample, authorize)
 
     @router.post("/bots/{bot_id}/rules/test")
     def test_rule(bot_id: str, body: RuleTest, request: Request):

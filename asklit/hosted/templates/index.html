@@ -33,7 +33,7 @@
 <script src="/static/voice.js" defer></script><script src="/static/voice-ui.js" defer></script>
 
 
-<script src="/static/sources.js" defer></script><script src="/static/rules.js" defer></script><script src="/static/rule-check-voice.js" defer></script><script src="/static/snap-income.js" defer></script><script src="/static/rule-check.js" defer></script><script src="/static/open311.js" defer></script><script src="/static/studio.js" defer></script>
+<script src="/static/sources.js" defer></script><script src="/static/rules.js" defer></script><script src="/static/rule-check-voice.js" defer></script><script src="/static/rule-check.js" defer></script><script src="/static/open311.js" defer></script><script src="/static/studio.js" defer></script>
 </head>
 <body data-approval-required="{{ 'true' if require_author_approval else 'false' }}">
 <header><a href="/" class="brand"><img src="/static/brand/lit-lab.svg" alt="Suffolk LIT Lab"><span class="product">AskLit <span>Studio</span></span></a><a id="nav-gallery" href="/gallery" class="quiet button" target="_blank" rel="noopener">Gallery</a><button id="operator" class="quiet" hidden>Admin</button><a href="https://assemblyline.suffolklitlab.org/docs/asklits/studio" target="_blank" rel="noopener">Builder guide</a><span id="identity"></span><button id="change-password" class="quiet" hidden>Change password</button><button id="logout" class="quiet" hidden>Sign out</button></header>
@@ -252,14 +252,6 @@
             <label class="choice"><input id="builtin-poverty" type="checkbox" aria-describedby="poverty-help"><span>Federal poverty guideline lookup</span></label>
             <p id="poverty-help">Look up the federal poverty level (FPL) for a state and household size. The lookup starts with the current year and the lower 48 states and DC. You can change the year or choose Alaska or Hawaii. You can compare annual household income with the guideline.</p>
           </div>
-          <div class="tool-option">
-            <label class="choice"><input id="builtin-snap" type="checkbox" aria-describedby="snap-help" aria-controls="snap-paystub-option"><span>Massachusetts SNAP benefit estimate (test)</span></label>
-            <p id="snap-help">Estimate benefits for a full month from October through December 2026.</p>
-            <div id="snap-paystub-option" hidden>
-              <label class="choice"><input id="snap-paystub" type="checkbox" aria-describedby="paystub-help"><span>Suggest income from a pay stub</span></label>
-              <p id="paystub-help">Participants can review amounts from a PDF or pasted text. AskLit processes the file once on this server and discards it after reading.</p>
-            </div>
-          </div>
         </div>
       </section>
     </section>
@@ -460,6 +452,11 @@
 <p id="registration-error" role="alert"></p><button id="registration-submit">Create account</button>
 </form></dialog>
 {% endif %}
+<dialog id="rule-examples-dialog" aria-labelledby="rule-examples-title">
+  <div class="dialog-header"><h2 id="rule-examples-title">Start with an example</h2><button id="rule-examples-close" type="button" class="quiet" aria-label="Close"><span aria-hidden="true">×</span> Close</button></div>
+  <p>Choose a decision table to add an editable copy to this AskLit.</p>
+  <div id="rule-examples-list" class="example-cards"></div>
+</dialog>
 <dialog id="prompt-examples-dialog" aria-labelledby="prompt-examples-title">
   <div class="dialog-header"><h2 id="prompt-examples-title">Start with an example</h2><button id="prompt-examples-close" type="button" class="quiet" aria-label="Close"><span aria-hidden="true">×</span> Close</button></div>
   <p class="muted">Choose a starter template to fill in this prompt’s instructions, suggested user messages, and the AskLit’s opening greeting. You can edit everything afterward.</p>

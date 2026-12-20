@@ -508,10 +508,7 @@ window.AskLitChecks = (() => {
       function fieldEditor(form, field, value) {
         const label = node("label", field.label);
         let readAnswer;
-        const editField = window.AskLitFieldEditors?.get(field.format);
-        if (editField) {
-          readAnswer = editField(form, value, selection, send, {node, button, selectControl});
-        } else if (field.choices) {
+        if (field.choices) {
           const choice = selectControl(field.label, field.choices, value);
           if (field.choices.length > 15) {
             const search = node("input");
@@ -623,10 +620,10 @@ window.AskLitChecks = (() => {
         if (kind !== "unavailable" && (groups.length || kind === "general")) {
           card.append(ruleSummary(result.rule));
         }
-        const calculated = result.calculation || result.calculated;
+        const calculated = result.calculated;
         if (calculated?.length) {
           const breakdown = node("details");
-          breakdown.append(node("summary", result.calculation ? "How we estimated it" : "Calculated facts"));
+          breakdown.append(node("summary", "Calculated facts"));
           const figures = node("dl");
           for (const {label, value} of calculated) {
             figures.append(node("dt", label), node("dd", value));

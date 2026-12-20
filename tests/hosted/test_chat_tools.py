@@ -112,13 +112,12 @@ def test_address_consent_screening_and_rules_are_always_guided(hosted, monkeypat
             "version": bot["version"],
             "config": {
                 **bot["config"],
-                "built_in_checks": ["massachusetts_snap_estimate"],
                 "rules": [sample()],
             },
         },
     ).json()
     send = public_chat(c, bot, path)
-    for name in (key, "massachusetts_snap_estimate", "example_screen"):
+    for name in (key, "example_screen"):
         runtime.completion = lambda *_, name=name: json.dumps(
             {"tool": name, "facts": {"address": "123 Main St, Boston, MA", "consent": True, "pay": 100}}
         )
@@ -231,7 +230,7 @@ def test_shared_recovery_for_rules_tools_and_ambiguous_intent(hosted, monkeypatc
     zip_key = address_zip_tool.KEY
     c, runtime, bot, path = setup_chat(hosted, [KEY, income, zip_key])
     bot = c.put(path, json={"version": bot["version"], "config": {
-        **bot["config"], "rules": [sample()], "built_in_checks": ["massachusetts_snap_estimate"],
+        **bot["config"], "rules": [sample()],
     }}).json()
     monkeypatch.setitem(address_zip_tool.run.__kwdefaults__, "lookup", lambda *_: pytest.fail("address sent"))
     runtime.completion = lambda *_: "Invalid model output"
@@ -240,7 +239,6 @@ def test_shared_recovery_for_rules_tools_and_ambiguous_intent(hosted, monkeypatc
         ("Could you convert income to a monthly amount for me?", income),
         ("Can you find my ZIP code?", zip_key),
         ("Help with the example screening please", "example_screen"),
-        ("Could you estimate my SNAP benefits?", "massachusetts_snap_estimate"),
         ("How do I add calendar days?", KEY),
     ]:
         result = send(text, expected)

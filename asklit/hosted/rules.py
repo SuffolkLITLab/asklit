@@ -405,7 +405,7 @@ def rule_cards(config, tools=()):
     # Never expose authored conditions, calculations or answers to participants.
     rules = [{k: rule[k] for k in ("key", "title", "fields")} for rule in active_rules(config)]
     for card in [*(tool.card() for tool in tools), *built_in_cards(config)]:
-        public = {k: card[k] for k in ("key", "title", "fields", "manual_only", "external_provider", "paystub") if k in card}
+        public = {k: card[k] for k in ("key", "title", "fields", "manual_only", "external_provider") if k in card}
         rules.append({**public, "tool": True})
     return rules
 

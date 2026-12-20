@@ -76,9 +76,8 @@ class BotConfig(Strict):
     tools_enabled: bool | None = None
     rules_enabled: bool | None = None
     rules: list[DecisionRule] = Field(default_factory=list, max_length=RULE_LIMIT)
-    snap_paystub_suggestions: bool = False
     registered_tools: list[str] = Field(default_factory=list, max_length=8)
-    built_in_checks: list[Literal["federal_poverty_guideline", "fictional_two_year_deadline", "massachusetts_snap_estimate"]] = Field(default_factory=list, max_length=3)
+    built_in_checks: list[Literal["federal_poverty_guideline", "fictional_two_year_deadline"]] = Field(default_factory=list, max_length=2)
 
     source_details: list[SourceDetails] = Field(default_factory=list, max_length=100)
     show_citations: bool = True
@@ -112,6 +111,15 @@ class BotConfig(Strict):
     rubrics: list[str] = Field(default_factory=list, max_length=10)
     footer: str = Field(default="Made with AskLit", max_length=1000)
     top_k: int = Field(default=3, ge=1, le=10)
+
+    @model_validator(mode="before")
+    @classmethod
+    def discard_obsolete_upload_setting(cls, value):
+        # Earlier Studio drafts included this flag even with no tools selected.
+        if isinstance(value, dict) and "snap_paystub_suggestions" in value:
+            value = value.copy()
+            del value["snap_paystub_suggestions"]
+        return value
 
     @field_validator("built_in_checks")
     @classmethod

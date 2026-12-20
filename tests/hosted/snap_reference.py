@@ -3,7 +3,7 @@
 import re
 from decimal import Decimal, InvalidOperation, ROUND_CEILING, ROUND_DOWN
 
-from .rule_engine import first_match
+from asklit.hosted.rule_engine import first_match
 
 SOURCE_URL = "https://www.masslegalservices.org/content/massachusetts-snap-calculators"
 # MLRI October worksheet and linked workbook; see result notes for discrepancies.

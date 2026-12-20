@@ -621,7 +621,8 @@ def test_studio_editor_tab_order_and_section_layout(hosted):
         assert f'role="switch" id="{feature}-enabled"' in response.text
     assert 'href="https://www.omg.org/dmn/"' in response.text
     assert "builtin-deadline" not in parser.all_ids
-    tools = {"builtin-poverty", "builtin-snap", "snap-paystub", "approved-tool-choices"}
+    assert {"builtin-snap", "snap-paystub"}.isdisjoint(parser.all_ids)
+    tools = {"builtin-poverty", "approved-tool-choices"}
     assert tools <= set(parser.tab_ids["tab-tools"])
     assert tools.isdisjoint(prompt_ids + parser.tab_ids["tab-rules"])
     assert "preview-rule-check" in parser.tab_ids["tab-chat"]

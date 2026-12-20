@@ -61,8 +61,6 @@ def workspace_yaml(config, settings, docs):
         source["hosted_decision_rules"] = config["rules"]
     if config.get("built_in_checks"):
         source["hosted_built_in_checks"] = config["built_in_checks"]
-    if config.get("snap_paystub_suggestions"):
-        source["hosted_snap_paystub_suggestions"] = True
     for key in ("tools_enabled", "rules_enabled"):
         if config.get(key) is not None:
             source["hosted_" + key] = config[key]
@@ -96,7 +94,6 @@ def read_workspace(value, settings):
         rules_enabled=source.get("hosted_rules_enabled"),
         rules=source.get("hosted_decision_rules", []),
         built_in_checks=source.get("hosted_built_in_checks", []),
-        snap_paystub_suggestions=source.get("hosted_snap_paystub_suggestions", False),
         source_details=source.get("hosted_source_details", []),
         show_citations=presentation.get("show_citations", True),
         student_instructions=presentation.get("student_instructions", ""),

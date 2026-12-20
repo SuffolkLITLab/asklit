@@ -3,7 +3,7 @@ asklit_workspace:
   schema_version: 1
   app_config:
     app:
-      title: Massachusetts SNAP estimate in FEEL (test)
+      title: Massachusetts SNAP estimate (example)
       welcome_message: Use Tools and rules to try a fictional October 2026 case.
     prompt_profiles:
       - key: snap-demo
@@ -15,8 +15,8 @@ asklit_workspace:
       student_instructions: For fictional cases only. This example estimates one ongoing month for a Massachusetts household of two with the non-heating utility allowance. Massachusetts DTA determines actual eligibility and benefits.
     hosted_decision_rules:
       - key: ma_snap_feel
-        title: Massachusetts SNAP estimate in FEEL (test)
-        description: October 2026 test for a Massachusetts SNAP household of two using the non-heating utility allowance. Use fictional figures only.
+        title: Massachusetts SNAP estimate (example)
+        description: Practice converting wages and applying deductions for a two-person Massachusetts household with the non-heating utility allowance in October 2026. Use fictional figures only.
         fields:
           - key: standard_case
             label: Fits this test case

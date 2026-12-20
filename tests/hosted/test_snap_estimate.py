@@ -4,7 +4,7 @@ from decimal import Decimal
 
 import pytest
 
-from asklit.hosted.snap_estimate import snap_estimate
+from snap_reference import snap_estimate
 
 
 def facts(**changes):

@@ -779,7 +779,7 @@ footer nav { margin-top: 1rem; font-size: .875rem; }
 .preview-models label {
   margin: 0;
 }
-#prompt-examples-dialog {
+:is(#prompt-examples-dialog, #rule-examples-dialog) {
   width: min(680px, calc(100vw - 2rem));
   padding: 2rem;
   border: 1px solid var(--line);
@@ -788,16 +788,18 @@ footer nav { margin-top: 1rem; font-size: .875rem; }
   background: #fff;
   box-shadow: 0 18px 60px #172a4726;
 }
-#prompt-examples-dialog::backdrop {
+:is(#prompt-examples-dialog, #rule-examples-dialog)::backdrop {
   background: #172a4766;
 }
 .example-cards {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
   gap: 1rem;
   margin-top: 1rem;
 }
 .example-cards button.card {
+  display: flex;
+  flex-direction: column;
   min-height: 0;
   padding: 1.15rem;
 }
@@ -898,7 +900,6 @@ footer nav { margin-top: 1rem; font-size: .875rem; }
 .directory-settings { margin-top: .75rem; }
 .tool-option .directory-settings p { margin: .75rem 0; }
 .directory-settings input { max-width: 100%; }
-#snap-paystub-option { margin: .8rem 0 0 1.55rem; padding-top: .8rem; border-top: 1px solid var(--line); }
 #tab-rules .rule-sharing { margin-block: .75rem; }
 #tab-rules .feel-help {
   margin-block: .75rem;
@@ -1074,8 +1075,6 @@ footer nav { margin-top: 1rem; font-size: .875rem; }
 .rule-check-explanation p { margin: .25rem 0; }
 .rule-check-explanation ul { margin: .25rem 0 .75rem; padding-inline-start: 1.5rem; }
 
-.rule-income-lines { padding: 0; border: 0; }
-.rule-income-source { margin: .5rem 0; min-width: 0; }
 .tool-form .choice input[type="checkbox"] { width: auto; display: inline-block; }
 
 .rule-calculated .rule-feel-expression { font-family: ui-monospace, monospace; }

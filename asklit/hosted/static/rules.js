@@ -225,6 +225,30 @@ function renderRules(message = "") {
     }
   }
 
+  async function chooseExample() {
+    const examples = await api("/rules/examples");
+    if (generation !== ruleRenderGeneration || bot?.id !== id || $("tab-rules").hidden) return;
+    if (bot.config.rules !== rules || rules.length >= 8) return;
+    const dialog = $("rule-examples-dialog");
+    const list = $("rule-examples-list");
+    list.replaceChildren();
+    for (const rule of examples) {
+      const card = el("button", undefined, "card");
+      card.type = "button";
+      card.append(el("span", rule.title, "example-title"), el("span", rule.description, "example-summary muted"));
+      card.disabled = rules.some(r => r.key === rule.key);
+      if (card.disabled) card.append(el("span", "Already added", "example-badge"));
+      card.onclick = () => {
+        dialog.close();
+        refresh(() => rules.push(structuredClone(rule)), "rule-" + rules.length);
+        status.textContent = "Example added. Review and test the rule, then save to keep it.";
+      };
+      list.append(card);
+    }
+    $("rule-examples-close").onclick = () => dialog.close();
+    dialog.showModal();
+  }
+
   function draw() {
     root.replaceChildren();
     rules.forEach((rule, i) => {
@@ -498,7 +522,9 @@ function renderRules(message = "") {
     generate.id = "draft-rule";
     generate.disabled = rules.length >= 8 || !me.models.length;
     const actions = el("div", undefined, "actions");
-    actions.append(generate, addRule);
+    const examples = action("Start with an example", chooseExample);
+    examples.disabled = rules.length >= 8;
+    actions.append(generate, examples, addRule);
     root.prepend(actions);
   }
 

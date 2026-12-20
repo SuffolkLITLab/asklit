@@ -213,7 +213,7 @@ def test_workspace_round_trip(hosted):
     rule = sample()
     as_user("alice")
     bot = create(c)
-    bot["config"].update(built_in_checks=["massachusetts_snap_estimate"], snap_paystub_suggestions=True)
+    bot["config"]["built_in_checks"] = ["federal_poverty_guideline"]
     bot = save(c, bot, rule)
     download = c.get(f"/api/bots/{bot['id']}/workspace")
     assert download.status_code == 200
@@ -222,8 +222,7 @@ def test_workspace_round_trip(hosted):
     assert response.status_code == 200, response.text
     config = response.json()["bot"]["config"]
     assert config["rules"] == [rule]
-    assert config["built_in_checks"] == ["massachusetts_snap_estimate"]
-    assert config["snap_paystub_suggestions"] is True
+    assert config["built_in_checks"] == ["federal_poverty_guideline"]
 
 
 def test_plain_language_add_and_edit_are_author_only_and_never_save(hosted):

@@ -7,7 +7,7 @@ import pytest
 import yaml
 
 from asklit.hosted.rules import DecisionRule, evaluate
-from asklit.hosted.snap_estimate import snap_estimate
+from snap_reference import snap_estimate
 
 
 WORKSPACE = Path(__file__).resolve().parents[2] / "examples/ma-snap-feel-2026-10.yaml"
@@ -102,4 +102,28 @@ def test_import_test_publish_and_run_anonymously(hosted):
     result = client.post(public + "/rule-check", json=body)
     result.raise_for_status()
     assert result.json()["calculated"][-1]["value"] == 337
+    assert not calls
+
+
+def test_rule_examples_copy_only_the_table(hosted, rule):
+    _, _, _, client, as_user, calls = hosted
+    assert client.get("/api/rules/examples").status_code == 401
+    as_user("alice")
+    examples = client.get("/api/rules/examples").json()
+    assert [r["key"] for r in examples] == ["workshop_capacity", "ma_snap_feel"]
+    assert examples[1] == rule
+    bot = client.post("/api/bots", json={"org_id": "school", "title": "Existing draft"}).json()
+    path = f"/api/bots/{bot['id']}"
+    # Earlier drafts saved the upload flag even for AskLits without tools.
+    config = {**bot["config"], "rules_enabled": True, "rules": examples, "snap_paystub_suggestions": False}
+    response = client.put(path, json={"version": bot["version"], "config": config})
+    response.raise_for_status()
+    draft = response.json()
+    assert draft["config"]["profiles"] == bot["config"]["profiles"]
+    assert draft["config"]["built_in_checks"] == []
+    assert draft["config"]["rules"] == examples
+    assert "snap_paystub_suggestions" not in draft["config"]
+    assert client.put(path, json={
+        "version": draft["version"], "config": {**config, "built_in_checks": ["massachusetts_snap_estimate"]},
+    }).status_code == 422
     assert not calls

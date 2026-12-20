@@ -198,12 +198,10 @@ Participant messages and retrieved documents are not interpolated. Use an
 explicit local time zone when a deadline can turn on a date boundary.
 
 
-The optional Massachusetts SNAP example goes beyond fixed-answer rows. An
-intake adapter collects and confirms facts, then normalizes each countable
-income stream. Small typed arithmetic functions compute monthly gross and
-net values; a separate first-match table decides whether to estimate or
-flag a review. Developers maintain this built-in tool in Python.
-Authors can write their own calculations in FEEL. See the [example](../examples/ma-snap-estimate-2026-10.md).
+In **Rules → Start with an example**, choose a workshop capacity check or a
+[Massachusetts SNAP calculation](../examples/ma-snap-feel-2026-10.md).
+Studio adds an editable copy to the current draft. The SNAP example uses
+fictional inputs for one two-person household in October 2026.
 
 ### Authoring FEEL calculations
 
@@ -225,8 +223,7 @@ dynamic calls, clock calls, list comprehensions and DMN import. Unknown names ar
 mismatched calculation stops the check.
 The underlying engine uses JavaScript numbers; use explicit `decimal(..., n)`
 rounding or integer minor units where exact comparisons matter, and test
-both sides of policy cutoffs. SNAP’s versioned calculator uses its own
-decimal arithmetic and does not depend on FEEL numeric rounding.
+both sides of policy cutoffs.
 
 For local hosted development, install Node.js 24 with npm. `./run_all.sh`
 installs the FEEL dependencies. To run tests without starting Studio, run
@@ -267,7 +264,7 @@ ASKLIT_ORG_FEEL_PUBLISHERS='{"example-org-id":["approved-author-id"]}'
 
 Both maps default to empty. With `ASKLIT_DEV_MODE=true`, an active organization
 without explicit tool approvals can choose from the six reviewed development
-tools in `DEV_TOOL_DEFAULTS` alongside the two built-in checks. Authors still
+tools in `DEV_TOOL_DEFAULTS` alongside the built-in poverty guideline lookup. Authors still
 choose which tools to enable on each AskLit. **Find local resources** requires
 an uploaded directory. An explicit organization entry (including `[]`) overrides
 the development defaults. Approvals saved in Admin take precedence over the
@@ -338,10 +335,7 @@ state consistently in the directory and search text.
 
 The income converter multiplies a recurring payment by the number of
 payments per year and divides by 12. It displays the monthly average without
-passing it to a decision table. The optional Massachusetts SNAP estimator
-handles its own program-specific conversion. Authors can separately enable a feature to
-[suggest pay stub facts](../examples/ma-snap-paystub-evidence.md); the
-participant must review the evidence and confirm inputs before they are used.
+passing it to a decision table.
 
 The address lookup sends only the exact reviewed street address to
 the U.S. Census Bureau, only after affirmative permission. No AI suggestion

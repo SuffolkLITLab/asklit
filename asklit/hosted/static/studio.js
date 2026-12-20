@@ -320,7 +320,6 @@ function updateToolSummary() {
 }
 $("tab-tools").addEventListener("change", (event) => {
   if (event.target.type !== "checkbox") return;
-  $("snap-paystub-option").hidden = !$("builtin-snap").checked;
   updateToolSummary();
   markDirty();
 });
@@ -439,10 +438,8 @@ function readConfig() {
     tools_enabled: $("tools-enabled").checked,
     rules_enabled: $("rules-enabled").checked,
     uploads_enabled: $("uploads-enabled").checked,
-    snap_paystub_suggestions: $("builtin-snap").checked && $("snap-paystub").checked,
     built_in_checks: [
       $("builtin-poverty").checked && "federal_poverty_guideline",
-      $("builtin-snap").checked && "massachusetts_snap_estimate",
     ].filter(Boolean),
     registered_tools: [...$("approved-tool-choices").querySelectorAll("input:checked")]
       .map((input) => input.value),
@@ -499,7 +496,6 @@ async function save() {
     instructor_shared: $("instructor-shared").checked,
     instructor_password: $("instructor-password").value || null,
   });
-  $("snap-paystub").checked = bot.config.snap_paystub_suggestions;
   renderApprovedTools();
   $("instructor-password").value = "";
   dirty = false;
@@ -776,9 +772,6 @@ async function openBot(id) {
   for (const name of ["tools", "rules"]) syncFeatureTab(name);
   $("shared-rules").open = false;
   $("builtin-poverty").checked = bot.config.built_in_checks?.includes("federal_poverty_guideline") ?? false;
-  $("builtin-snap").checked = bot.config.built_in_checks?.includes("massachusetts_snap_estimate") ?? false;
-  $("snap-paystub").checked = bot.config.snap_paystub_suggestions ?? false;
-  $("snap-paystub-option").hidden = !$("builtin-snap").checked;
   renderApprovedTools();
   mountPreviewRuleChecks();
   updateGalleryNav(bot.org_id);
@@ -1276,7 +1269,7 @@ $("upload").onsubmit = (e) => {
 function mountPreviewRuleChecks(force = false) {
   const {id, version, config} = bot;
   AskLitChecks.mount($("preview-rule-check"), bot.rule_checks || [], String(version),
-    (body) => api(body instanceof FormData ? `/bots/${id}/snap-evidence/${version}` : `/bots/${id}/rule-check`, "POST", body), id + ":" + version,
+    (body) => api(`/bots/${id}/rule-check`, "POST", body), id + ":" + version,
     config.voice_enabled !== false && config.voice_mode !== "stt-llm-tts" &&
       config.voice_listen !== "service" && config.voice_speak !== "service"
       ? {lang: () => $("preview-voice-lang").value, beforeStart: () => previewVoice.stop()}

@@ -10,6 +10,7 @@ let me,
   previewGeneration = 0,
   draftDocuments = [],
   dirty = false,
+  editGeneration = 0,
   polling,
   resourcesKey = "",
   jobBusy = false;
@@ -99,6 +100,7 @@ function show(section) {
     $(id).hidden = id !== section;
 }
 function markDirty() {
+  editGeneration++;
   dirty = true;
   $("save-status").textContent = "Unsaved changes";
 }
@@ -393,9 +395,9 @@ function renderDirectory(item, checkbox, directory) {
 function renderApprovedTools() {
   const available = [...(bot.available_tools || [])];
   const directory = bot.resource_directory;
-  if (directory && !directory.count) available.push(directory.tool);
   const selected = new Set(bot.config.registered_tools || []);
   const revoked = [...selected].some((key) => !available.some((tool) => tool.key === key));
+  if (directory && !directory.count) available.push(directory.tool);
   const list = $("approved-tool-choices");
   list.replaceChildren();
   $("approved-tools").hidden = !bot.supports_tool_grants;
@@ -407,7 +409,7 @@ function renderApprovedTools() {
     const input = el("input");
     input.type = "checkbox";
     input.value = tool.key;
-    input.checked = selected.has(tool.key);
+    input.checked = selected.has(tool.key) && (tool.key !== directory?.tool.key || !!directory.count);
     const description = el("p", tool.description, "muted");
     description.id = "approved-tool-description-" + i;
     input.setAttribute("aria-describedby", description.id);
@@ -450,7 +452,7 @@ function readConfig() {
 }
 function revealInvalid(input) {
   const tab = input.closest(".tab");
-  if (tab) selectTab(tab.id.replace("tab-", ""));
+  if (tab?.hidden) selectTab(tab.id.replace("tab-", ""), true);
   for (
     let parent = input.parentElement;
     parent;
@@ -489,13 +491,20 @@ async function save() {
     throw new Error("Check the highlighted field.");
   }
   readConfig();
-  bot = await api(`/bots/${bot.id}`, "PUT", {
+  const draft = bot, generation = editGeneration;
+  const saved = await api(`/bots/${bot.id}`, "PUT", {
     version: bot.version,
     config: bot.config,
     instructor_notes: $("instructor-notes").value,
     instructor_shared: $("instructor-shared").checked,
     instructor_password: $("instructor-password").value || null,
   });
+  if (bot !== draft) throw new Error("The workspace changed while saving.");
+  if (generation !== editGeneration) {
+    bot.version = saved.version;
+    throw new Error("Earlier edits saved. Save again to include your latest changes.");
+  }
+  bot = saved;
   renderApprovedTools();
   $("instructor-password").value = "";
   dirty = false;
@@ -771,6 +780,9 @@ async function openBot(id) {
   $("rules-enabled").checked = bot.config.rules_enabled ?? Boolean(bot.config.rules?.length);
   for (const name of ["tools", "rules"]) syncFeatureTab(name);
   $("shared-rules").open = false;
+  // Clear validation state from the previous workspace before the first save.
+  $("rule-editor").replaceChildren();
+  $("rule-library").replaceChildren();
   $("builtin-poverty").checked = bot.config.built_in_checks?.includes("federal_poverty_guideline") ?? false;
   renderApprovedTools();
   mountPreviewRuleChecks();
@@ -853,7 +865,7 @@ for (const name of ["tools", "rules"]) {
   };
 }
 
-function selectTab(tab) {
+function selectTab(tab, keepEditor = false) {
   if (tab !== "chat") { previewVoice.stop(); AskLitChecks.stop($("preview-rule-check")); }
   else {
     renderPreviewIntro();
@@ -872,7 +884,7 @@ function selectTab(tab) {
     .forEach((e) =>
       e.setAttribute("aria-current", String(e.dataset.tab === tab)),
     );
-  if (tab === "rules") renderRules();
+  if (tab === "rules" && !keepEditor) renderRules();
   if (tab === "prompt") updateToolSummary();
 }
 document
@@ -1269,15 +1281,17 @@ $("upload").onsubmit = (e) => {
 };
 function mountPreviewRuleChecks(force = false) {
   const {id, version, config} = bot;
+  const identity = JSON.stringify([id, bot.rule_checks, config.rules, config.model_preset,
+    config.voice_enabled, config.voice_mode, config.voice_listen, config.voice_speak]);
   AskLitChecks.mount($("preview-rule-check"), bot.rule_checks || [], String(version),
-    (body) => api(`/bots/${id}/rule-check`, "POST", body), id + ":" + version,
+    (body) => api(`/bots/${id}/rule-check`, "POST", body), identity,
     config.voice_enabled !== false && config.voice_mode !== "stt-llm-tts" &&
       config.voice_listen !== "service" && config.voice_speak !== "service"
       ? {lang: () => $("preview-voice-lang").value, beforeStart: () => previewVoice.stop()}
       : null, force);
 }
 function renderPreviewIntro() {
-  $("transcript").querySelectorAll(".message > details").forEach((reference) => {
+  $("transcript").querySelectorAll(".message:not(.tool-result) > details").forEach((reference) => {
     reference.hidden = !$("show-citations").checked;
   });
   $("preview-opening").textContent = $("welcome").value;
@@ -1310,17 +1324,19 @@ async function submitPreview(e, audio, live, spokenText) {
   AskLitChecks.stop($("preview-rule-check"));
   e.preventDefault();
   if (previewUploadBusy) { previewVoice.stop(); return; }
+  const generation = previewGeneration;
   const question = audio || live ? "" : (spokenText ?? $("question").value).trim();
-  if (!audio && !live && !previewAttachments.length) {
+  if (!audio && !live) {
     const toolReply = AskLitChecks.reply($("preview-rule-check"), $("question"), spokenText);
     if (toolReply) {
       const answer = await toolReply;
       if (answer !== AskLitChecks.continueChat) {
-        if (answer && spokenText !== undefined) await previewVoice.reply(answer, []);
+        if (answer) await previewVoice.guidedReply(answer, spokenText !== undefined);
         return;
       }
     }
   }
+  if (generation !== previewGeneration) return;
   if (!live) previewVoice.wait();
   previewVoice.setBusy(true);
   let answered = false, usingBrowser = false;
@@ -1329,6 +1345,7 @@ async function submitPreview(e, audio, live, spokenText) {
     if (history.length >= 24)
       throw new Error("Start a new preview after 12 questions.");
     if (dirty) await save();
+    if (generation !== previewGeneration) return;
     const userMessage = appendMessage("user", audio || live ? "Voice message" : question);
     const pending = previewVoice.isActive() ? null : appendMessage("assistant", "Thinking…");
     let result;
@@ -1354,6 +1371,7 @@ async function submitPreview(e, audio, live, spokenText) {
     } finally {
       pending?.remove();
     }
+    if (generation !== previewGeneration) return;
     const reply = appendMessage("assistant", result.answer, result.sources);
     AskLitChecks.showTool(reply, result, $("preview-rule-check"));
     if (audio || live) userMessage.textContent = result.voice_question;

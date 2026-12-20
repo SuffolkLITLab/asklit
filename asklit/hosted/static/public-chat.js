@@ -22,7 +22,11 @@ function persist() {
 }
 function remember(question, result) {
   transcript.push({ role: "user", text: question });
-  transcript.push({ role: "assistant", text: result.answer, sources: result.sources || [],
+  // A restored question has no active form to receive the next answer.
+  const text = result.guided_check || result.tool_picker
+    ? "Guided check started. Open Tools and rules to start a new check."
+    : result.answer;
+  transcript.push({ role: "assistant", text, sources: result.sources || [],
     tool_title: result.tool_title, tool_links: result.tool_links });
   saved = false;
   $("chat-download").disabled = false;
@@ -53,6 +57,9 @@ async function restore() {
   saved = value.saved === true;
   setBusy(false);
   if (session) {
+    if (session.revision_id !== metadata.rule_snapshot && metadata.rule_checks?.length) {
+      $("chat-status").textContent = "This conversation uses an earlier version. Choose Clear conversation to chat with the updated tools and rules.";
+    }
     try {
       // Drop a stored session the server no longer honours.
       await request(`/api/public/conversations/${session.id}/voice`, "GET", undefined, session.token);
@@ -186,6 +193,7 @@ function showMetadata(data) {
     data.locked && data.access_mode === "organization"
   );
   $("chat-content").hidden = data.locked;
+  $("guided-privacy").hidden = !data.rule_checks?.length;
   AskLitChecks.mount($("public-rule-check"), data.rule_checks || [], data.rule_snapshot,
     (body) => request(`/api/public/bots/${botId}/rule-check`, "POST", body, accessToken),
     String(data.rule_snapshot) + ":" + accessToken,
@@ -303,12 +311,12 @@ async function sendMessage(event, audio, live, spokenText) {
   if (busy) return;
   const question = audio || live ? "" : (spokenText ?? $("chat-question").value).trim();
   if (!question && !audio && !live) return;
-  if (!audio && !live && !attachments.length) {
+  if (!audio && !live) {
     const toolReply = AskLitChecks.reply($("public-rule-check"), $("chat-question"), spokenText);
     if (toolReply) {
       const answer = await toolReply;
       if (answer !== AskLitChecks.continueChat) {
-        if (answer && spokenText !== undefined) await chatVoice.reply(answer, []);
+        if (answer) await chatVoice.guidedReply(answer, spokenText !== undefined);
         return;
       }
     }
@@ -384,6 +392,7 @@ $("chat-clear").onclick = async () => {
       !confirm("You may not have saved this conversation as a PDF. Clear it anyway?")) return;
   chatVoice.stop();
   AskLitChecks.reset($("public-rule-check"));
+  $("chat-status").textContent = "";
   try {
     if (session)
       await request(

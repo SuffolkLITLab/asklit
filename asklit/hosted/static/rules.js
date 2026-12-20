@@ -785,13 +785,17 @@ function renderRules(message = "") {
           }
           type.id = id + "-type";
           type.value = fact.type;
-          type.onchange = () => refresh(() => {
-            fact.type = type.value;
-            for (const row of rule.rows) for (const c of row.conditions) if (c.field === fact.key) {
-              c.op = "equals";
-              c.value = fact.type === "number" ? 0 : fact.type === "boolean" ? false : "";
+          type.onchange = () => {
+            if (used) {
+              type.value = fact.type;
+              status.textContent = "Remove this variable’s conditions before changing its type.";
+              type.setCustomValidity(status.textContent);
+              type.reportValidity();
+              type.setCustomValidity("");
+              return;
             }
-          }, type.id);
+            refresh(() => { fact.type = type.value; }, type.id);
+          };
           const menu = action("•••", () => {
             const dialog = tableDialog(name + " · " + (fact.label || fact.key));
             const actions = el("div", undefined, "actions");
@@ -870,8 +874,9 @@ function renderRules(message = "") {
       }), result);
       panel.append(test);
 
-      if (canPublish) {
+      {
         const sharing = el("div", undefined, "actions rule-sharing");
+        sharing.hidden = !canPublish;
         sharing.append(action("Share with my organization", async () => {
           if (!confirm("Share this rule with your organization? If you’re an administrator, this replaces any library rule with the same ID.")) return;
           const ruleKey = rule.key;
@@ -925,7 +930,8 @@ function renderRules(message = "") {
       }));
       library.append(item);
     }
-    draw();
+    // Keep focused inputs and in-progress test answers intact.
+    root.querySelectorAll(".rule-sharing").forEach(item => item.hidden = !canPublish);
   }
 
   draw();

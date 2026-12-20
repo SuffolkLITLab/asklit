@@ -94,6 +94,10 @@ automatic selection. For example, with the income converter enabled, ask
 **Tools and rules** themselves. Each guided card appears in its own chat turn.
 The questions, edits and result stay in that turn while the conversation is open.
 Form answers stay separate from the model conversation and saved transcript.
+Reloading clears guided answers and results. The PDF includes ordinary chat
+and automatic tool results. Service-based speech playback uses a saved chat
+turn, so participants switch to text for guided follow-ups. Browser voice can
+read those follow-ups directly.
 
 In text chat, including transcribed messages, the model can request one
 attached tool per turn. Studio checks access, the saved version and current
@@ -124,7 +128,9 @@ same session. Reloading clears those answers.
 If the model returns an unusable selection, Studio can recover an explicit
 request by title. A general reply in ordinary prose stays in chat. Ambiguous
 requests for multiple tools can open the chooser. Only verified input from
-a strict tool request can trigger automatic execution.
+a strict tool request can trigger automatic execution. Direct commands that
+skip model inference count toward the conversation turn limit and leave the
+daily model-call allowance unchanged.
 
 For ZIP lookups, Studio shows the address before asking permission to send it
 to the Census Bureau. Participants can type yes or no or select an option
@@ -190,7 +196,8 @@ workspace, owners, admins and approved authors can also choose **Share with
 my organization** to put a copy in the library. Admins can replace an entry.
 Other authors can copy a rule into their own AskLit. Existing copies and
 published revisions stay independent. Studio exports attached rules in
-workspace YAML. Decision rules run in Studio text chat and transcribed voice.
+workspace YAML. Turn off tools and rules before exporting to Streamlit.
+The Studio draft keeps the disabled configuration. Decision rules run in Studio text chat and transcribed voice.
 
 ## Built-in lookups and prompt dates
 

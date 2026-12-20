@@ -97,7 +97,7 @@ function setupVoiceUi() {
   const source = fs.readFileSync('asklit/hosted/static/voice-ui.js', 'utf8');
   vm.createContext(context);
   vm.runInContext(source, context);
-  context.mountVoicePanel('preview', {
+  const panel = context.mountVoicePanel('preview', {
     opening: () => '',
     getPolicy: async () => ({ browser: true }),
     getOpening: async () => null,
@@ -109,7 +109,7 @@ function setupVoiceUi() {
     onError: () => {},
   });
   return {
-    toggle,
+    panel, nodes, toggle,
     toggleHome,
     panelActions,
     triggerState: (state) => onState(state),
@@ -136,4 +136,15 @@ test('voice-ui keeps toggle focus when moving between composer and voice panel a
   assert.equal(ui.toggle.parentNode, ui.toggleHome);
   assert.equal(ui.getActiveElement(), ui.toggle);
   assert.equal(ui.counts().insertCount, 1);
+});
+
+test('guided replies cannot replay the previous paid voice turn', async () => {
+  const {panel, nodes} = setupVoiceUi();
+  panel.setPolicy({speak_mode: 'service'});
+  panel.setAnswer('Previous answer', 'previous-id');
+  await panel.guidedReply('Current check', true);
+  assert.equal(nodes.get('preview-voice-play').disabled, true);
+  panel.setPolicy({speak_mode: 'browser'});
+  await panel.guidedReply('Current check', true);
+  assert.equal(nodes.get('preview-voice-play').disabled, false);
 });

@@ -53,10 +53,10 @@ function setup(rules = [sample], send = () => result) {
   root.dataset = {thread: 'transcript', composer: 'question'};
   root.ownerDocument = {getElementById: id => id === 'transcript' ? thread : input};
   const calls = [];
-  const mount = version => api.mount(root, rules, version, async body => {
+  const mount = (version, identity = 'demo:' + version) => api.mount(root, rules, version, async body => {
     calls.push(body);
     return send(body);
-  }, 'demo:' + version);
+  }, identity);
   mount('1');
   function show(data) {
     const message = element('div');
@@ -277,4 +277,50 @@ test('manual pause releases the composer until resume or reset', () => {
   assert.equal(api.pausedRule(root), 'workshop');
   reset();
   assert.equal(api.pausedRule(root), undefined);
+});
+
+for (const [file, handler] of [['public-chat', 'sendMessage'], ['studio', 'submitPreview']]) {
+  test(file + ' routes guided answers to the active check even with a file attached', async () => {
+    const {api, root, input, start, calls} = setup([zip]);
+    start();
+    input.value = '120 Main St, Cambridge MA';
+    const source = fs.readFileSync('asklit/hosted/static/' + file + '.js', 'utf8');
+    const startIndex = source.indexOf('async function ' + handler + '(');
+    const submit = vm.runInNewContext('(' + source.slice(startIndex, source.indexOf('\n};', startIndex) + 2) + ')', {
+      chatVoice: {guidedReply() {}}, previewVoice: {guidedReply() {}},
+      AskLitChecks: api, $: id => id.endsWith('rule-check') ? root : input,
+      busy: false, previewUploadBusy: false, previewGeneration: 0, attachments: [{}], previewAttachments: [{}],
+    });
+    await submit({preventDefault() {}});
+    assert.equal(input.value, '');
+    assert.equal(calls.length, 0);
+    assert.ok(root.ownerDocument.getElementById('transcript').find(item => item.textContent?.includes('Share?')));
+  });
+}
+
+test('unchanged preview checks resume against the saved version after a prompt edit', async () => {
+  const {start, reply, mount, byText, api, root, calls, input} = setup([sample], body =>
+    body.action === 'explain' ? {continue_chat: true} :
+    body.action === 'suggest' ? {facts: {day: 'Tuesday'}, direct: true} : result);
+  start({suggestions: {guests: 3}, focus: 'day'});
+  assert.equal(await reply('Where is the office?'), api.continueChat);
+  assert.equal(input.value, 'Where is the office?');
+  mount('2', 'demo:1');
+  assert.equal(api.pausedRule(root), 'workshop');
+  byText('Resume rule').click();
+  await reply('Tuesday');
+  assert.equal(calls.at(-1).snapshot, '2');
+  assert.equal(calls.at(-1).facts.guests, 3);
+});
+
+test('validation errors let participants correct earlier answers in place', async () => {
+  const {start, reply, thread, byText} = setup([sample], body => {
+    if (body.action === 'suggest') return {facts: {day: 'Tuesday'}, direct: true};
+    throw Object.assign(new Error('Enter a positive guest count.'), {status: 422});
+  });
+  start({suggestions: {guests: -1}, focus: 'day'});
+  await reply('Tuesday');
+  assert.ok(byText('Enter a positive guest count.'));
+  assert.deepEqual(thread.find(child => child.tag === 'form').querySelectorAll('input').map(i => i.value),
+    ['-1', 'Tuesday']);
 });

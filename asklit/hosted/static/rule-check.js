@@ -125,7 +125,11 @@ window.AskLitChecks = (() => {
   }
 
   function mount(root, rules, snapshot, send, identity, voiceOptions = null, force = false) {
-    if (!force && mounted.get(root)?.identity === identity) return;
+    const previous = mounted.get(root);
+    if (!force && previous && previous.identity === identity) {
+      previous.updateSnapshot(snapshot);
+      return;
+    }
     mounted.get(root)?.destroy(root.dataset?.thread === "transcript");
     root.replaceChildren();
     root.hidden = !rules.length;
@@ -182,14 +186,17 @@ window.AskLitChecks = (() => {
       container.append(label, controls);
     }
     mounted.set(root, {
-      identity, clearTurns, destroy: clearTurns, pausedRule: () => paused,
+      identity, updateSnapshot: value => { snapshot = value; }, clearTurns, destroy: clearTurns, pausedRule: () => paused,
       stop: () => { for (const turn of turns) turn.stop(); },
       reset: () => { clearTurns(); mount(root, rules, snapshot, send, identity, voiceOptions, true); },
       receive: (text, dictated) => active?.receive(text, dictated),
       show(message, result) {
         const check = result.guided_check;
         const rule = rules.find(r => r.key === (check?.key || result.tool_used));
-        if (check && rule && check.snapshot === snapshot) {
+        if (check && (!rule || check.snapshot !== snapshot)) {
+          activate(null);
+          message.textContent = "This check changed. Reload the page and start a new conversation.";
+        } else if (check) {
           launch(rule, check, message).begin(false);
         } else if (result.tool_picker === snapshot) {
           activate(null);
@@ -213,7 +220,7 @@ window.AskLitChecks = (() => {
       const discussions = new Map();
       const messages = new Set();
       const visible = (values = answers) => activeFields(selection, values, requested);
-      const data = {key: selection.key, snapshot};
+      const data = {key: selection.key, get snapshot() { return snapshot; }};
       const external = selection.external_provider;
       let answers = {...check.suggestions};
       if (external) delete answers.consent;
@@ -437,7 +444,7 @@ window.AskLitChecks = (() => {
         if (!dictated && proposed.direct && fields.length === 1 && fields[0].key === focus) return advance(pending);
         prompt();
       }
-      function openForm() {
+      function openForm(issue) {
         if (dialog || disposed) return;
         stop();
         const values = {...answers, ...pending};
@@ -447,7 +454,9 @@ window.AskLitChecks = (() => {
         dialog.className = "tool-form";
         dialog.setAttribute("aria-label", selection.title);
         const form = node("form");
-        dialog.append(node("h2", selection.title), form);
+        dialog.append(node("h2", selection.title));
+        if (typeof issue === "string") dialog.append(node("p", issue));
+        dialog.append(form);
         const inputs = new Map();
         const all = new Set(selection.fields.map(f => f.key));
         for (const field of selection.fields) {
@@ -610,6 +619,11 @@ window.AskLitChecks = (() => {
           result = await send({...data, action: "run", confirmed: true, facts: results});
         } catch (error) {
           if (disposed || active !== turn) return;
+          if (!external && fields.length > 1 && error.status === 422) {
+            prompt(error.message);
+            openForm(error.message);
+            return;
+          }
           correction = external ? fields.find(field => field.key === "address") : fields.at(-1);
           prompt(error.message);
           return;
@@ -699,7 +713,13 @@ window.AskLitChecks = (() => {
     const text = (spokenText ?? input.value).trim();
     const response = mounted.get(root)?.receive(text, spokenText !== undefined);
     if (response === false) return Promise.resolve(null);
-    if (response && spokenText === undefined) input.value = "";
+    if (response && spokenText === undefined) {
+      input.value = "";
+      return response.then(result => {
+        if (result === continueChat && !input.value) input.value = text;
+        return result;
+      });
+    }
     return response;
   }
 

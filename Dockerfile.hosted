@@ -12,7 +12,7 @@ COPY requirements.txt requirements-hosted.txt ./
 RUN pip install --no-cache-dir torch --index-url https://download.pytorch.org/whl/cpu && \
     pip install --no-cache-dir -r requirements-hosted.txt
 COPY asklit ./asklit
-COPY examples/ma-93a-multiple-damages.yaml examples/ma-snap-simple-2026-10.yaml examples/ma-snap-feel-2026-10.yaml ./examples/
+COPY examples/library-loans.yaml examples/ma-93a-multiple-damages.yaml examples/ma-snap-simple-2026-10.yaml examples/ma-snap-feel-2026-10.yaml ./examples/
 COPY --from=feel-runtime /usr/local/bin/node /usr/local/bin/node
 COPY --from=feel-runtime /feel/node_modules ./asklit/hosted/feel_runtime/node_modules
 COPY runtime ./runtime

@@ -606,3 +606,29 @@ def test_explanations_keep_the_hosted_provider_and_region(hosted):
     assert explanation_preset(settings, "default") == "default"
     settings.models["default"]["region"] = "us-east-1"
     assert explanation_preset(settings, "default") == "gpt-6.1-terra"
+
+
+def test_library_lookup_example(hosted):
+    from pathlib import Path
+
+    _, _, _, client, as_user, calls = hosted
+    as_user("alice")
+    bot = create(client)
+    path = f"/api/bots/{bot['id']}"
+    example = Path(__file__).resolve().parents[2] / "examples/library-loans.yaml"
+    imported = client.post(path + "/workspace", json={"version": bot["version"], "yaml": example.read_text()})
+    imported.raise_for_status()
+    rule, = imported.json()["bot"]["config"]["rules"]
+    assert rule == client.get("/api/rules/examples").json()[0]
+
+    def test_item(item):
+        result = client.post(path + "/rules/test", json={"rule": rule, "facts": {"item_type": item}})
+        result.raise_for_status()
+        return result.json()["answer"]
+
+    for item, days in [("book", 21), ("magazine", 14), ("DVD", 7)]:
+        assert test_item(item) == f"You can borrow this item for {days} days."
+    assert test_item("map") == rule["fallback"]
+    rule["lookup_tables"][0]["rows"][2]["value"] = 10
+    assert test_item("DVD") == "You can borrow this item for 10 days."
+    assert not calls

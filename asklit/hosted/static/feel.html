@@ -60,10 +60,10 @@
     <li>Alongside the date and time examples above, try <code>day of week</code>, <code>month of year</code> or <code>years and months duration</code>.</li>
   </ul>
   <h3 id="lookup">Lookup tables</h3>
-  <p>Use a lookup table when each input has one corresponding result. Choose <strong>Add lookup table</strong>, name it <code>rates</code>, and choose Number. Add a row matching <code>weekly</code> to <code>4.333</code> and one matching <code>monthly</code> to <code>1</code>. Choose <strong>Apply</strong>.</p>
-  <p>In a calculation, use <code>lookup("rates", lower case(period))</code> to find the multiplier for a text answer named <code>period</code>. Wrap the table name in double quotes. Update formulas if you rename a table.</p>
-  <p>Matches use exact, case-sensitive text with surrounding spaces removed. A numeric input of 2 matches the key <code>2</code>. Each key must be unique. Results in a table must all be numbers or all be text.</p>
-  <p>A missing match stops the calculation unless you provide a default. For example, <code>lookup("rates", period, -1)</code> returns −1 for an unknown period so you can flag it in a decision row. A matching result of zero stays zero.</p>
+  <p>Choose <strong>Rules → Start with an example → Library loan periods (lookup table)</strong>. In <strong>Test this rule</strong>, enter <code>DVD</code>. The answer should say 7 days.</p>
+  <p><code>lookup("loans", lower case(item_type), 0)</code> turns <code>DVD</code> into <code>dvd</code> and finds the matching row in <code>loans</code>. The decision table displays the result using <code>{{loan_days}}</code>. Change the DVD row to 10, choose <strong>Apply</strong> and run the same test again.</p>
+  <p>Try <code>map</code>. The third argument supplies 0 for an unknown item, so the rule uses <strong>Otherwise</strong>. Without a default, a missing match stops the calculation.</p>
+  <p>To build your own, choose <strong>Add lookup table</strong> and enter a unique match for each row. Matches use exact, case-sensitive text with surrounding spaces removed. A numeric input of 2 matches the key <code>2</code>. Results in a table must all be numbers or all be text. Use the table name in double quotes in your formula.</p>
   <p><code>lookup</code> is an AskLit extension. Each rule can have up to eight tables with 64 rows each. Use decision rows for ranges and combinations of conditions.</p>
   <h3 id="fpl">Federal poverty level (FPL)</h3>
   <p>Use <code>fpl(household_size, year, state)</code> in a Number calculation to get the annual federal poverty guideline in dollars. For example, <code>fpl(2, 2026, "MA")</code> returns 21640. To calculate a monthly limit at 200%, use <code>decimal(fpl(household_size, 2026, "MA") * 2 / 12, 0)</code>.</p>

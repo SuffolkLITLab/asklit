@@ -210,7 +210,9 @@ Participant messages and retrieved documents are not interpolated. Use an
 explicit local time zone when a deadline can turn on a date boundary.
 
 
-In **Rules → Start with an example**, choose the Chapter 93A example, the
+In **Rules → Start with an example**, try [Library loan periods](../examples/library-loans.yaml)
+to see one question feed a three-row lookup table. Enter `DVD` to get 7 days
+or `map` to try the fallback. Other options include the Chapter 93A example, the
 [two-question SNAP example](../examples/ma-snap-simple-2026-10.md) or the
 [full SNAP calculation](../examples/ma-snap-feel-2026-10.md).
 Studio adds an editable copy to the current draft. Both SNAP examples use

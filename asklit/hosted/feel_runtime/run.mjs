@@ -1,5 +1,5 @@
 // Evaluate a deliberately bounded subset of *actual* FEEL using bpmn-io's engine.
-// No custom functions. Input is plain JSON; the worker has no app credentials.
+// Only explicitly allowed functions. Input is plain JSON; the worker has no app credentials.
 import { evaluate, FeelDate, FeelTime, FeelDateTime, FeelDuration, FeelRange, parseDate, parseExpression } from "@bpmn-io/feelin";
 
 const functions = new Set([
@@ -29,6 +29,7 @@ function validate(text, context) {
   const tree = parseExpression(text, context);
   let count = 0;
   let height = 0;
+  let usesFpl = false;
   tree.iterate({
     enter(node) {
       count++;
@@ -47,7 +48,14 @@ function validate(text, context) {
       if (node.name === "FunctionInvocation") {
         const target = node.node.firstChild;
         const name = target && text.slice(target.from, target.to);
-        if (!["VariableName", "SpecialFunctionName"].includes(target?.name) ||
+        if (name === "fpl") {
+          usesFpl = true;
+          const args = node.node.getChild("PositionalParameters");
+          let arity = 0;
+          for (let arg = args?.firstChild; arg; arg = arg.nextSibling) arity++;
+          if (arity < 1 || arity > 3 || Object.hasOwn(context, name))
+            throw new Error("Use fpl(household_size, year, state) without a variable named fpl.");
+        } else if (!["VariableName", "SpecialFunctionName"].includes(target?.name) ||
             (!functions.has(name) && !additionalFunctions.has(name)) || Object.hasOwn(context, name)) {
           throw new Error("Use one of the supported, deterministic FEEL functions.");
         }
@@ -77,7 +85,7 @@ function validate(text, context) {
     },
     leave() { height--; },
   });
-  return tree;
+  return { tree, usesFpl };
 }
 
 function checkedValue(text, tree, context) {
@@ -158,6 +166,27 @@ function typed(type, value) {
   throw new Error("The expression did not give a valid value of the selected type.");
 }
 
+// Request only evaluated calls. Python supplies the numeric result on replay.
+// The function is absent from the validation context so it cannot be read as data.
+class GuidelineRequest {
+  constructor(args) { this.args = args; }
+}
+
+function guidelineLookup(answers) {
+  return function fpl(size, year, state) {
+    if (!Number.isInteger(size) || size < 1 || size > 1e12)
+      throw new Error("Enter a positive whole household size for fpl.");
+    if (year !== undefined && !Number.isInteger(year))
+      throw new Error("Use a whole year for fpl.");
+    if (state !== undefined && (typeof state !== "string" || state.length > 160))
+      throw new Error("Use a state name or abbreviation for fpl.");
+    const args = [size, year ?? null, state ?? null];
+    const match = answers.find(entry => entry.args.every((value, i) => value === args[i]));
+    if (!match) throw new GuidelineRequest(args);
+    return match.amount;
+  };
+}
+
 let raw = "";
 let current = null;
 try {
@@ -165,7 +194,7 @@ try {
     raw += chunk;
     if (raw.length > 24000) throw new Error("The rule input is too large.");
   }
-  const { expressions, facts, syntaxOnly, types } = JSON.parse(raw);
+  const { expressions, facts, syntaxOnly, types, guidelines = [] } = JSON.parse(raw);
   if (!Array.isArray(expressions) || expressions.length > 20 || !facts || Array.isArray(facts))
     throw new Error("Invalid FEEL request.");
   const context = Object.create(null);
@@ -175,15 +204,17 @@ try {
     context[key] = !syntaxOnly && types[key] === "date" ? parseDate(value) : value;
   }
   const values = Object.create(null);
+  const fpl = guidelineLookup(guidelines);
   for (const {key, type, expression} of expressions) {
     current = key;
     if (!safeKey.test(key) || reserved.has(key) || Object.hasOwn(context, key))
       throw new Error("Use a unique variable name that is not a FEEL keyword or function.");
-    const tree = validate(expression, context);
+    const { tree, usesFpl } = validate(expression, context);
     if (syntaxOnly) {
       context[key] = 0;
     } else {
-      const value = typed(type, checkedValue(expression, tree, context));
+      const scope = usesFpl ? Object.assign(Object.create(null), context, { fpl }) : context;
+      const value = typed(type, checkedValue(expression, tree, scope));
       context[key] = value;
       // Keep native values for later FEEL expressions and scalar traces for chat.
       values[key] = ["list", "context"].includes(type) ? JSON.stringify(value)
@@ -192,5 +223,7 @@ try {
   }
   process.stdout.write(JSON.stringify({ values }));
 } catch (error) {
-  process.stdout.write(JSON.stringify({error: String(error.message).slice(0, 240), key: current}));
+  process.stdout.write(JSON.stringify(error instanceof GuidelineRequest
+    ? { guideline: error.args, key: current }
+    : { error: String(error.message).slice(0, 240), key: current }));
 }

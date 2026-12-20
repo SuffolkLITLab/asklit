@@ -121,11 +121,12 @@ asklit_workspace:
             type: number
             expression: floor(monthly_earned + monthly_other - child_support + 0.5)
           - key: gross_limit
-            label: Monthly income guideline ($)
+            label: Monthly income limit at 200% FPL ($)
             type: number
             expression: >-
-              if valid_household then floor((15960 + (min([household_size, 8]) - 1) * 5680) / 6 + 0.5)
-              + max([0, household_size - 8]) * 947 else 0
+              if not(valid_household) then 0
+              else if household_size <= 8 then decimal(fpl(household_size, 2026, "MA") * 2 / 12, 0)
+              else 9287 + (household_size - 8) * 947
           - key: screening
             label: Income and input checks
             type: text

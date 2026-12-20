@@ -11,7 +11,7 @@
 <main class="feel-guide">
   <h1>Writing FEEL formulas</h1>
   <p>FEEL stands for Friendly Enough Expression Language. Think of a calculated fact as a spreadsheet formula that uses answers to your questions. A decision table can then use the result to choose a response.</p>
-  <nav aria-label="On this page"><a href="#first">First formula</a> · <a href="#types">Result types</a> · <a href="#functions">Functions</a> · <a href="#testing">Troubleshooting</a></nav>
+  <nav aria-label="On this page"><a href="#first">First formula</a> · <a href="#types">Result types</a> · <a href="#functions">Functions</a> · <a href="#fpl">Federal poverty level</a> · <a href="#testing">Troubleshooting</a></nav>
   <section class="panel" id="first">
     <h2>Will everyone fit in the room?</h2>
     <ol>
@@ -59,6 +59,10 @@
     <li>Work with text using <code>string length</code>, <code>starts with</code>, <code>ends with</code>, <code>contains</code>, <code>substring</code>, <code>lower case</code> and <code>upper case</code>. Convert with <code>string</code> or <code>number</code>.</li>
     <li>Alongside the date and time examples above, try <code>day of week</code>, <code>month of year</code> or <code>years and months duration</code>.</li>
   </ul>
+  <h3 id="fpl">Federal poverty level (FPL)</h3>
+  <p>Use <code>fpl(household_size, year, state)</code> in a Number calculation to get the annual federal poverty guideline in dollars. For example, <code>fpl(2, 2026, "MA")</code> returns 21640. To calculate a monthly limit at 200%, use <code>decimal(fpl(household_size, 2026, "MA") * 2 / 12, 0)</code>.</p>
+  <p>Enter a positive whole household size. Use a state name or abbreviation. <code>fpl(household_size, 2026)</code> uses the lower 48 states and DC. <code>fpl(household_size)</code> also uses the current UTC year. Specify a year to keep a published rule consistent.</p>
+  <p>AskLit runs this function locally using the FPL tool’s <a href="https://aspe.hhs.gov/poverty-guidelines/">published HHS data</a>. The current table covers 2026. An unavailable year stops the calculation. A rule can use up to four distinct lookups per run.</p>
   <h2 id="testing">When a calculation fails</h2>
   <p>Check the spelling and order of your variable names, the selected result type and any divisions by zero. Use lowercase names with underscores. Missing or invalid results stop the check. Test values on both sides of a cutoff and round explicitly when comparing decimals.</p>
   <p>Studio supports up to 16 questions and 20 calculations per rule. Each formula can contain up to 500 characters. Keep lists and contexts small. Use the operators and functions listed above. Participants can see calculated values, so use public labels and avoid private data.</p>

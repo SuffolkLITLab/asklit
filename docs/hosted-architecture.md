@@ -195,7 +195,12 @@ either source the lookup reports the requested year as unavailable.
 Explicit income comparisons with the federal poverty level (FPL) prompt for annual income. The optional comparison uses annual household income locally
 on the server. HHS receives the year, geographic zone and household size.
 
-The FEEL guide shows how to build a two-year window using two date inputs.
+Rules can use `fpl(household_size, 2026, "MA")` to calculate the annual guideline
+with the same local `poverty_guideline` function as the FPL tool. This works
+independently of the chat tool setting. Omitting the state selects the lower 48
+and DC. Omitting the year as well selects the current UTC year. Pin the year
+for reproducible results. Only 2026 is currently installed. Missing data stops
+the check. No household information leaves the server for this lookup.
 Existing published revisions keep the retired example until republished.
 
 Use `{{today}}` in an author’s prompt to insert the UTC date at response time
@@ -246,7 +251,11 @@ For local hosted development, install Node.js 24 with npm. `./run_all.sh`
 installs the FEEL dependencies. To run tests without starting Studio, run
 `npm ci --prefix asklit/hosted/feel_runtime --ignore-scripts` first. The hosted
 Dockerfile and CI install the pinned dependencies. The worker receives only a
-bounded JSON request and has no app credentials or custom callbacks.
+bounded JSON request and runs without app credentials. On an uncached
+`fpl` call, the worker returns the arguments to Python. The server resolves
+the local table entry and reruns the calculation with that numeric result.
+All passes share one two-second deadline and a per-run cache of up to four
+distinct lookups. Validation and skipped branches perform no lookups.
 
 ### Approved tools and organization sharing
 

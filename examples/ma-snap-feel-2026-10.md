@@ -36,6 +36,7 @@ The first column uses `screening` to identify input errors, income limits and ca
 - Enter each income as `weekly`, `biweekly` (every two weeks) or `monthly`. The rule converts weekly amounts by multiplying by 4.333 and biweekly amounts by 2.17. Combine mixed schedules into monthly totals first.
 - Choose the highest applicable utility allowance from `heating` (including AC), `nonheating`, `phone` or `none`. For a household qualifying for the homeless shelter deduction, the rule takes the larger of $206 and the applicable excess shelter deduction.
 - Older or disabled members can qualify for medical deductions and an uncapped shelter deduction. Include only eligible unreimbursed medical expenses.
+- For households of one through eight, `decimal(fpl(household_size, 2026, "MA") * 2 / 12, 0)` doubles the annual poverty guideline, converts it to a monthly amount and rounds to whole dollars. For two people, $21,640 becomes $3,607 per month. This uses the FPL tool’s local table. The year stays fixed when you rerun the rule.
 - The example accepts household sizes 1 through 100. It uses the October schedule through eight people, adds $947 to the income guideline per additional person, and caps the maximum allotment at $3,887 for 18 or more.
 - Rounded income exactly at the published guideline triggers review because the [MLRI calculator](https://www.masslegalservices.org/content/massachusetts-snap-calculators) uses a strict comparison. Refer initial-month benefits, special eligibility rules and cases requiring an asset test to DTA.
 

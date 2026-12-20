@@ -285,7 +285,9 @@ def suggest_rule(call, preset, request, reserve_repair):
             "Use {{variable_name}} in answers or fallback to show a defined scalar value, "
             "such as an amount calculated by the table. Use no expressions inside braces. "
             "Use computed_facts only when a calculation is needed. Write FEEL expressions "
-            "using input keys and earlier calculated keys. Follow this rule JSON schema: "
+            "using input keys and earlier calculated keys. For the annual federal poverty guideline "
+            'in dollars, use fpl(household_size, 2026, "MA") with the requested state and year. '
+            "Only 2026 is installed. Follow this rule JSON schema: "
         ) + json.dumps(DecisionRule.model_json_schema(), separators=(",", ":"))},
         {"role": "user", "content": draft_context(request)},
     ]

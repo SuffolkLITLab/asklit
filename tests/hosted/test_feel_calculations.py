@@ -260,3 +260,48 @@ def test_invalid_answer_reference_rejected(token):
     rule["fallback"] = token
     with pytest.raises(ValueError, match="variable"):
         DecisionRule.model_validate(rule)
+
+
+def test_fpl_reuses_local_tool_without_external_calls(monkeypatch):
+    from asklit.hosted import poverty_guidelines
+
+    calls = []
+    lookup = poverty_guidelines.poverty_guideline
+
+    def track(year, state, size):
+        calls.append((year, state, size))
+        return lookup(year, state, size)
+
+    monkeypatch.setattr(poverty_guidelines, "poverty_guideline", track)
+    monkeypatch.setattr(poverty_guidelines, "current_year", lambda: 2026)
+    monkeypatch.setattr(poverty_guidelines, "_fetch_api", lambda url: pytest.fail("unexpected HHS request"))
+    formulas = [
+        {**expression("adults + 1"), "key": "size"},
+        {**expression("fpl(size)"), "key": "annual"},
+        expression('if annual = fpl(size) then fpl(size, 2026, area) else 0'),
+    ]
+    facts = {"adults": 1, "area": "Alaska"}
+    assert run_feel(formulas, facts, {}, syntax_only=True) == {}
+    assert not calls
+    assert run_feel(formulas, facts, {}) == {"size": 2, "annual": 21640, "derived_value": 27050}
+    assert calls == [(2026, poverty_guidelines.DEFAULT_AREA, 2), (2026, "Alaska", 2)]
+
+
+def test_fpl_pinned_year_and_conditional_evaluation(monkeypatch):
+    monkeypatch.setattr("asklit.hosted.poverty_guidelines.current_year", lambda: 2027)
+    formula = 'if fpl(9, 2026, "HI") = 70600 then fpl(2, 2026) else fpl(0)'
+    assert run_feel([expression(formula)], {}, {})["derived_value"] == 21640
+    with pytest.raises(FeelError, match="2026") as error:
+        run_feel([expression("fpl(2)")], {}, {})
+    assert error.value.key == "derived_value"
+    assert run_feel([expression("fpl + 1")], {"fpl": 99}, {})["derived_value"] == 100
+
+
+@pytest.mark.parametrize("formula", [
+    "fpl()", 'fpl(1, 2026, "CA", 2)', "fpl", "fpl(0)", "fpl(2.5)",
+    'fpl(1, 2026, "Guam")', 'fpl(1, "2026")', "fpl(true)", "fpl(1, 2026, 1)",
+    "fpl(1, 2026) + fpl(2, 2026) + fpl(3, 2026) + fpl(4, 2026) + fpl(5, 2026)",
+])
+def test_fpl_rejects_invalid_or_excessive_requests(formula):
+    with pytest.raises(FeelError):
+        run_feel([expression(formula)], {}, {})

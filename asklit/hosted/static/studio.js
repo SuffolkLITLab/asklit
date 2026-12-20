@@ -2724,7 +2724,7 @@ async function refreshAdminSchool() {
     const row = el("div", undefined, "actions");
     row.append(el("span", `${member.name} · ${member.email} · ${member.role}${me.approval_required ? " · " + (member.approved ? "Approved" : "Pending approval") : ""}`));
     row.append(action("Manage AskLits", () => manageAccountBots(member)));
-    if (org.can_manage_tools && member.role === "member") {
+    if (org.can_manage_rule_sharing && member.role === "member") {
       row.append(approvalButton(`rule sharing for ${member.name}`, member.rule_publishing_approved,
         base + "/members/" + encodeURIComponent(member.id) + "/rule-publishing"));
     }

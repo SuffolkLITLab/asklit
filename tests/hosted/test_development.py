@@ -10,7 +10,7 @@ from sqlalchemy import inspect
 
 from asklit.hosted.app import create_app
 from asklit.hosted.models import Organization, Store
-from asklit.hosted.tool_registry import DEV_TOOL_DEFAULTS, KEY, granted_tools
+from asklit.hosted.tool_registry import REGISTRY, KEY, granted_tools
 from asklit.hosted.contributors import DEFAULT_ID
 from asklit.hosted.settings import Settings
 
@@ -71,7 +71,7 @@ def test_sqlite_migrations_and_local_login(tmp_path, monkeypatch):
         draft = bot.json()
         choices = {tool["key"] for tool in draft["available_tools"]}
         assert draft["resource_directory"]["count"] == 0
-        assert choices | {draft["resource_directory"]["tool"]["key"]} == DEV_TOOL_DEFAULTS
+        assert choices | {draft["resource_directory"]["tool"]["key"]} == set(REGISTRY)
         assert draft["rule_checks"] == []
         assert client.post("/api/logout").status_code == 200
         assert client.get("/api/me").status_code == 401
@@ -82,13 +82,13 @@ def test_sqlite_migrations_and_local_login(tmp_path, monkeypatch):
     store.engine.dispose()
 
 
-def test_dev_tool_defaults_respect_organization_approvals(hosted):
+@pytest.mark.parametrize("dev_mode", [False, True])
+def test_tool_defaults_respect_organization_approvals(hosted, dev_mode):
     settings = hosted[0]
     org = Organization(id="school", name="School")
-    assert not granted_tools(settings, org.id, org)
-    settings.dev_mode = True
-    assert set(granted_tools(settings, org.id, org)) == DEV_TOOL_DEFAULTS
-    assert not granted_tools(settings, DEFAULT_ID)
+    settings.dev_mode = dev_mode
+    assert set(granted_tools(settings, org.id, org)) == set(REGISTRY)
+    assert set(granted_tools(settings, DEFAULT_ID)) == set(REGISTRY)
     settings.org_tool_grants = {org.id: frozenset()}
     assert not granted_tools(settings, org.id, org)
     settings.org_tool_grants[org.id] = frozenset({KEY})

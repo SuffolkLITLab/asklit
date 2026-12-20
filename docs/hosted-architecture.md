@@ -288,7 +288,7 @@ There are three separate paths:
 
 | Who | What they can do |
 | --- | --- |
-| Deployment operator | Register and deploy a reviewed, versioned Python callable and approve it for named organizations. |
+| Deployment operator | Register and deploy a reviewed, versioned Python callable and manage organization-specific restrictions. |
 | AskLIT author | Write deterministic decision tables and FEEL expressions. In **Tools → Calculations and lookups**, attach one of the packaged tools approved for their organization. |
 | Participant | Supply and confirm answers to an attached check on the AskLIT they can access. They cannot supply code, select a callable, or run an unapproved tool. |
 
@@ -313,16 +313,21 @@ ASKLIT_ORG_TOOL_GRANTS='{"example-org-id":["calendar_days_v1"]}'
 ASKLIT_ORG_FEEL_PUBLISHERS='{"example-org-id":["approved-author-id"]}'
 ```
 
-Both maps default to empty. With `ASKLIT_DEV_MODE=true`, an active organization
-without explicit tool approvals can choose from the six reviewed development
-tools in `DEV_TOOL_DEFAULTS` alongside the built-in poverty guideline lookup. Authors still
-choose which tools to enable on each AskLit. **Find local resources** requires
-an uploaded directory. An explicit organization entry (including `[]`) overrides
-the development defaults. Approvals saved in Admin take precedence over the
-environment. Outside development mode, registered tools require approval.
+All active workspaces, including Contributed, have approval for every
+installed registry tool by default. This applies in development and production.
+New tools become available when deployed. Authors choose which tools to
+enable on each AskLIT. **Find local resources** requires an uploaded directory.
+Address lookup still requires participant permission before sending an address.
 
-The default Contributed workspace cannot get
-operator tools or publish to an organization library. A named AskLIT owner
+An explicit organization entry in `ASKLIT_ORG_TOOL_GRANTS` replaces the default
+list. Use `[]` to disable all registry tools for that organization. Approvals
+saved in Admin take precedence over the environment, including for newly
+installed tools. To revoke an approval through the environment, keep the
+organization entry and remove the tool ID. Removing the entire entry restores
+the default list unless Admin has a saved override.
+
+Rule sharing uses separate permissions. The Contributed workspace has no
+shared rule library. A named AskLIT owner
 with an explicit publisher grant can add a new decision table to their own
 organization’s library. Only organization admins can replace an existing
 entry. Other authors in that organization can make independent copies;
@@ -344,11 +349,10 @@ validation and privacy requirements.
 Platform operators can use **Admin → Organizations → Manage organization**
 to approve or revoke installed tools and to approve or revoke rule sharing
 for individual ordinary members. These controls do not install or edit
-Python. Organization roles alone cannot use them, and the default Contributed
-workspace has no approval controls.
+Python. Only platform operators can change these approvals.
 
 A dashboard change saves in the database. Before an organization has an
-explicit dashboard tool list, its environment grant is used. After the first
+explicit dashboard tool list, its environment grant or the registry default applies. After the first
 change, the dashboard list takes precedence, even when empty. For author
 sharing, an explicit decision about a membership overrides the corresponding
 environment grant. The defaults, overrides, and audit records are scoped to
@@ -367,15 +371,14 @@ revoked grant. Downgrading the schema drops these overrides.
 
 ### Resource, income, and ZIP tools
 
-The [resource guide](resource-directory.md) explains the three independently approved tools.
+The [resource guide](resource-directory.md) explains the three resource tools.
 `community_211_v1` selects directory links locally and searches the public Connecticut 211 form for supported topics and locations. `municipal_311_v1`
 checks a fixed Open311 endpoint selected by municipality. Each worker caches up to
 256 catalogs, refreshing on access in the next hourly window. Both support automatic
 selection and guided questions. `resource_directory_v1` searches an organization's uploaded listings.
 
 Platform operators can upload the public directory under **Admin → Organizations
-→ Manage organization** or beside **Find local resources** in **Tools**
-after approval. Start from the [sample directory](../examples/ma-public-resource-directory.csv)
+→ Manage organization** or beside **Find local resources** in **Tools**. Start from the [sample directory](../examples/ma-public-resource-directory.csv)
 and follow the [CSV and Open311 JSON instructions](resource-directory.md). Use only public
 contact information. Each upload replaces the organization’s directory,
 including listings used by published AskLits. The directory belongs to

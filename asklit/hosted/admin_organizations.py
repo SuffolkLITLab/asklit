@@ -72,7 +72,7 @@ def admin_organizations_router(settings, store):
             for row in usage_report(db,days)['rows']:
                 if row['org_id'] in usage:
                     for key in usage[row['org_id']]:usage[row['org_id']][key]+=row[key]
-            return {'page':page,'has_more':len(orgs)>100,'days':days,'organizations':[{'id':o.id,'name':o.name,'slug':o.slug,'gallery_name': o.gallery_name or o.name,'gallery_enabled':o.gallery_enabled,'gallery_url': settings.base_url + '/' + (o.slug or 'org-' + o.id),'archived':o.archived,'can_manage_tools':o.id != DEFAULT_ID and not o.archived,'members':counts.get(o.id,(0,0))[0],'approved_members':counts.get(o.id,(0,0))[1],**usage[o.id]} for o in orgs[:100]]}
+            return {'page':page,'has_more':len(orgs)>100,'days':days,'organizations':[{'id':o.id,'name':o.name,'slug':o.slug,'gallery_name': o.gallery_name or o.name,'gallery_enabled':o.gallery_enabled,'gallery_url': settings.base_url + '/' + (o.slug or 'org-' + o.id),'archived':o.archived,'can_manage_tools':not o.archived,'can_manage_rule_sharing':o.id != DEFAULT_ID and not o.archived,'members':counts.get(o.id,(0,0))[0],'approved_members':counts.get(o.id,(0,0))[1],**usage[o.id]} for o in orgs[:100]]}
 
     @router.post('/organizations')
     def create(body: NewOrganization, request: Request):
@@ -143,8 +143,6 @@ def admin_organizations_router(settings, store):
             return usage_report(db,days,org_id)
 
     def active_tool_org(db, org_id, lock=False):
-        if org_id == DEFAULT_ID:
-            raise HTTPException(404, "Active organization not found.")
         org = db.get(Organization, org_id, with_for_update=lock)
         if not org or org.archived:
             raise HTTPException(404, "Active organization not found.")
@@ -235,6 +233,8 @@ def admin_organizations_router(settings, store):
         with store.transaction() as db:
             actor = platform_operator(db, request, True)
             org = active_tool_org(db, org_id, lock=True)
+            if org.id == DEFAULT_ID:
+                raise HTTPException(404, "Rule sharing is unavailable in Contributed.")
             member = db.get(Membership, (org.id, user_id), with_for_update=True)
             if not member or member.role != "member":
                 raise HTTPException(404, "Ordinary organization member not found.")

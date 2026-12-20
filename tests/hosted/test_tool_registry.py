@@ -47,7 +47,7 @@ def test_grant_controls_preview_public_restore_and_export(hosted):
     assert "2024-02-29" in result.json()["answer"]
     assert not calls
 
-    settings.org_tool_grants.clear()
+    settings.org_tool_grants["school"] = frozenset()
     assert c.get(public).json()["rule_checks"] == []
     assert c.post(public + "/rule-check", json=body).status_code == 404
     as_user("alice")
@@ -59,9 +59,9 @@ def test_grant_controls_preview_public_restore_and_export(hosted):
     assert attach(c, bot, []).status_code == 200
 
 
-def test_cross_org_and_default_are_not_grantable_by_authors(hosted):
+def test_explicit_restrictions_are_scoped_and_contributors_can_use_tools(hosted):
     settings, store, _, c, as_user, _ = hosted
-    settings.org_tool_grants = {"school": {KEY}, DEFAULT_ID: {KEY}}
+    settings.org_tool_grants = {"school": {KEY}, "other": set()}
     with store.transaction() as db:
         contributor_workspace(db)
         db.add(Membership(org_id=DEFAULT_ID, user_id="alice", role="member"))
@@ -71,9 +71,12 @@ def test_cross_org_and_default_are_not_grantable_by_authors(hosted):
     assert attach(c, other, [KEY]).status_code == 403
     as_user("alice")
     default = create(c, DEFAULT_ID)
-    assert default["available_tools"] == []
-    assert not default["supports_tool_grants"]
-    assert attach(c, default, [KEY]).status_code == 403
+    assert default["supports_tool_grants"]
+    assert default["rule_checks"] == []
+    assert {tool["key"] for tool in default["available_tools"]} == {
+        key for key, tool in REGISTRY.items() if not tool.requires_directory
+    }
+    assert attach(c, default, [KEY]).status_code == 200
     settings.org_feel_publishers = {DEFAULT_ID: {"alice"}}
     assert c.get(library(default)).json() == {"can_publish": False, "rules": []}
 

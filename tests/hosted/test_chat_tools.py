@@ -53,7 +53,7 @@ def test_chat_tool_preview_public_replay_and_revocation(hosted):
     assert len(calls) == 2
 
     def revoke(messages, preset):
-        hosted[0].org_tool_grants.clear()
+        hosted[0].org_tool_grants["school"] = frozenset()
         return model(messages, preset)
 
     runtime.completion = revoke

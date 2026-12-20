@@ -388,7 +388,22 @@ def public_router(settings, store, runtime):
                     return turn_error(exc.status_code, "voice_unavailable", exc.detail)
                 require_live_model(microphone, voice_model)
                 config["voice_persona"] = current_config.get("voice_persona", "neutral")
-            reserve_calls(db, bot.org_id, settings, audience="public")
+            chat_tools = None
+            if not body.voice and has_active_checks(config):
+                def authorize_tool(db):
+                    conv = authorized_conversation(db, conversation_id, request)
+                    if conv.active_request != body.request_id or conv.busy_until <= time.time():
+                        raise HTTPException(410, "This turn has expired.")
+                    current = public_bot(db, conv.bot_id)
+                    return current, db.get(Revision, current.published_id).config, current.published_id
+
+                chat_tools = ChatTools(
+                    store, settings, bot, db.get(Organization, bot.org_id), config, revision.id, authorize_tool,
+                    question=body.message, attachments=attachments, paused_rule=body.paused_rule,
+                    throttle=lambda db: limit_session_creation(db, request, settings, namespace="rule-suggestions"),
+                )
+            if not chat_tools or not chat_tools.direct:
+                reserve_calls(db, bot.org_id, settings, audience="public")
             if body.voice:
                 reserve_speech(db, org, "chat:" + conversation.id, request, settings)
             conversation.turns += 1
@@ -403,19 +418,6 @@ def public_router(settings, store, runtime):
             )
             history = conversation.messages
             profile = conversation.profile
-            chat_tools = None
-            if not body.voice and has_active_checks(config):
-                def authorize_tool(db):
-                    conv = authorized_conversation(db, conversation_id, request)
-                    if conv.active_request != body.request_id or conv.busy_until <= time.time():
-                        raise HTTPException(410, "This turn has expired.")
-                    current = public_bot(db, conv.bot_id)
-                    return current, db.get(Revision, current.published_id).config, current.published_id
-
-                chat_tools = ChatTools(
-                    store, settings, bot, db.get(Organization, bot.org_id), config, revision.id, authorize_tool, paused_rule=body.paused_rule,
-                    throttle=lambda db: limit_session_creation(db, request, settings, namespace="rule-suggestions"),
-                )
 
         def check_audio_access():
             with store.transaction() as db:

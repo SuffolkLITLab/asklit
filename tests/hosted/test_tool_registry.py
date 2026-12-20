@@ -159,6 +159,7 @@ def test_feature_switches_pause_checks_independently_and_preserve_configuration(
         config = bot["config"]
         assert {card["key"] for card in bot["rule_checks"]} == expected
         if not expected:
+            c.post(route + "/export").raise_for_status()
             for key in (KEY, poverty, rule["key"]):
                 assert c.post(route + "/rule-check", json={
                     "action": "run", "confirmed": True, "snapshot": str(bot["version"]), "key": key, "facts": {},

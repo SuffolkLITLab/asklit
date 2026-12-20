@@ -2,6 +2,7 @@
 
 import json
 import re
+from functools import partial
 
 from . import (
     address_zip_tool,
@@ -102,7 +103,8 @@ def tool_answer(key, card, result, facts):
 
 
 class ChatTools:
-    def __init__(self, store, settings, bot, org, config, snapshot, authorize, throttle=None, *, paused_rule=None):
+    def __init__(self, store, settings, bot, org, config, snapshot, authorize, throttle=None,
+                 *, question, attachments, paused_rule=None):
         self.store, self.settings = store, settings
         self.authorize, self.throttle = authorize, throttle
         self.snapshot = str(snapshot)
@@ -113,6 +115,11 @@ class ChatTools:
             del self.cards[paused_rule]
         for key, tool in tool_registry.selected_tools(config, settings, bot.org_id, org).items():
             self.cards[key] = {**tool.card(), "description": tool.description}
+
+        self.prepare(question)
+        # Decide before reserving model quota. Dispatch only after the caller
+        # commits the turn and releases its database transaction.
+        self.direct = None if attachments else self._direct_request(question)
 
     def _named(self, text, *, exact=False):
         """Resolve only names in the current authorized catalog, including authored rules."""
@@ -136,14 +143,14 @@ class ChatTools:
                 and any(re.search(rf"\b{re.escape(term)}\b", question, re.I) for term in field["request_terms"])
                 and not any(term in question.casefold() for term in field.get("exclude_terms", []))]
 
-    def direct_request(self, question):
+    def _direct_request(self, question):
         """Explicit invocations can start a check without model inference."""
         if self._avoid_recovery(question):
             return None
         command = re.sub(r"^(?:please )?(?:use|open|run|start) (?:the )?", "", question.strip(), flags=re.I)
         exact = self._named(command, exact=True)
         if len(exact) == 1 and (exact[0] not in self.rules or command != question.strip()):
-            return self._dispatch(exact[0], {}, question)
+            return partial(self._dispatch, exact[0], {}, question)
         named = self._named(question)
         if (not named and service_finders.COMMUNITY in self.cards
                 and service_finders.community_topic(question)
@@ -154,11 +161,11 @@ class ChatTools:
             inputs = {}
             service_finders.complete_inputs(service_finders.COMMUNITY, inputs, question)
             if "state" in inputs and "need" in inputs:
-                return self._dispatch(service_finders.COMMUNITY, inputs, question)
+                return partial(self._dispatch, service_finders.COMMUNITY, inputs, question)
         if named == [address_zip_tool.KEY] and address_zip_tool.address_from_question(question):
-            return self._dispatch(named[0], {}, question)
+            return partial(self._dispatch, named[0], {}, question)
         if len(named) == 1 and self._requested(named[0], question):
-            return self._dispatch(named[0], {}, question)
+            return partial(self._dispatch, named[0], {}, question)
         return None
 
     def prepare(self, question):

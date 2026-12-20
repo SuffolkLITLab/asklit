@@ -400,3 +400,17 @@ def test_unrelated_question_can_pause_a_rule_without_exposing_answers(hosted):
     headers = {"Authorization": "Bearer " + chat["token"]}
     assert client.post(url, headers=headers, json={**body, "request_id": "a"}).json()["answer"] == "See our contact page."
     assert client.post(url, headers=headers, json={"message": question, "request_id": "a"}).status_code == 409
+
+
+def test_direct_tools_do_not_consume_model_quota(hosted):
+    client, runtime, bot, path = setup_chat(hosted, [KEY])
+    hosted[0].daily_calls = 0
+    runtime.completion = lambda *_: pytest.fail("Direct commands should skip inference")
+    command = "Run Add calendar days"
+    preview = client.post(path + "/preview", json={"message": command})
+    assert preview.json()["guided_check"]["key"] == KEY
+    assert client.post(path + "/preview", json={"message": "Hello"}).status_code == 429
+    send = public_chat(client, bot, path)
+    assert send(command)["guided_check"]["key"] == KEY
+    with hosted[1].transaction() as db:
+        assert db.get(Organization, "school").calls == 0

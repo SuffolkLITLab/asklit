@@ -882,24 +882,26 @@ def management_router(settings, store, runtime):
             profile_for(bot.draft, body.profile)
             from .uploads import attachment_context
             attachment_context(bot.draft, [a.model_dump() for a in body.attachments])
-            reserve_calls(db, bot.org_id, settings)
             config = draft_config(bot.draft)
             extra = {}
-            if body.voice:
-                org = db.get(Organization, bot.org_id)
-                extra["voice_model"] = voice_pilots.selected(config, org, settings, db.get(User, bot.owner_id), bot)
-                require_live_model(microphone, extra["voice_model"])
-                extra["voice_input"] = microphone or body.voice_input
-                reserve_speech(db, org, "author:" + session.user_id, request, settings)
-            elif has_active_checks(config):
+            if not body.voice and has_active_checks(config):
                 def authorize_tool(db):
                     current = login_session(db, request, True)
                     draft = accessible_bot(db, bot_id, current.user_id)
                     return draft, draft.draft, draft.version
 
                 extra["chat_tools"] = ChatTools(
-                    store, settings, bot, db.get(Organization, bot.org_id), config, bot.version, authorize_tool, paused_rule=body.paused_rule,
+                    store, settings, bot, db.get(Organization, bot.org_id), config, bot.version, authorize_tool,
+                    question=body.message, attachments=body.attachments, paused_rule=body.paused_rule,
                 )
+            if "chat_tools" not in extra or not extra["chat_tools"].direct:
+                reserve_calls(db, bot.org_id, settings)
+            if body.voice:
+                org = db.get(Organization, bot.org_id)
+                extra["voice_model"] = voice_pilots.selected(config, org, settings, db.get(User, bot.owner_id), bot)
+                require_live_model(microphone, extra["voice_model"])
+                extra["voice_input"] = microphone or body.voice_input
+                reserve_speech(db, org, "author:" + session.user_id, request, settings)
 
         def check_audio_access():
             with store.transaction() as db:
@@ -1047,9 +1049,10 @@ def management_router(settings, store, runtime):
         with store.transaction() as db:
             session = login_session(db, request, True)
             bot = accessible_bot(db, bot_id, session.user_id, True)
-            if set(bot.draft.get("registered_tools", [])) - RETIRED_TOOLS:
+            config = draft_config(bot.draft)
+            if config.get("tools_enabled") is not False and set(config.get("registered_tools", [])) - RETIRED_TOOLS:
                 raise HTTPException(422, "Deployment-approved tools cannot be exported to Streamlit.")
-            if bot.draft.get("rules") or draft_config(bot.draft).get("built_in_checks"):
+            if has_active_checks({**config, "registered_tools": []}):
                 raise HTTPException(422, "Rule checks run in Studio only. Download workspace YAML to keep them.")
             docs = ready_documents(db, bot)
             return enqueue(
@@ -1102,14 +1105,18 @@ def management_router(settings, store, runtime):
 
         with store.transaction() as db:
             session = login_session(db, request, True)
+            bot = accessible_bot(db, bot_id, session.user_id)
+            check_version(bot, body.version)
+        try:
+            config, missing = read_workspace(body.yaml, settings)
+        except (ValueError, TypeError, KeyError):
+            raise HTTPException(
+                422, "Invalid or unsupported workspace YAML."
+            ) from None
+        with store.transaction() as db:
+            session = login_session(db, request, True)
             bot = accessible_bot(db, bot_id, session.user_id, True)
             check_version(bot, body.version)
-            try:
-                config, missing = read_workspace(body.yaml, settings)
-            except (ValueError, TypeError, KeyError):
-                raise HTTPException(
-                    422, "Invalid or unsupported workspace YAML."
-                ) from None
             if selected_documents(db, bot_id):
                 raise HTTPException(
                     409,

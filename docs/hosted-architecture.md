@@ -265,7 +265,15 @@ ASKLIT_ORG_TOOL_GRANTS='{"example-org-id":["calendar_days_v1"]}'
 ASKLIT_ORG_FEEL_PUBLISHERS='{"example-org-id":["approved-author-id"]}'
 ```
 
-Both maps default to empty. The default Contributed workspace cannot get
+Both maps default to empty. With `ASKLIT_DEV_MODE=true`, an active organization
+without explicit tool approvals can choose from the six reviewed development
+tools in `DEV_TOOL_DEFAULTS` alongside the two built-in checks. Authors still
+choose which tools to enable on each AskLit. **Find local resources** requires
+an uploaded directory. An explicit organization entry (including `[]`) overrides
+the development defaults. Approvals saved in Admin take precedence over the
+environment. Outside development mode, registered tools require approval.
+
+The default Contributed workspace cannot get
 operator tools or publish to an organization library. A named AskLIT owner
 with an explicit publisher grant can add a new decision table to their own
 organization’s library. Only organization admins can replace an existing

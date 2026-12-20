@@ -401,7 +401,7 @@ function renderApprovedTools() {
   list.replaceChildren();
   $("approved-tools").hidden = !bot.supports_tool_grants;
   $("tool-availability").textContent = available.length
-    ? "Your organization has approved these tools."
+    ? "Choose which tools this AskLit can use in chat."
     : "Ask your platform administrator to enable calculators or lookups for your organization.";
   $("approved-tools-revoked").hidden = !revoked;
   available.forEach((tool, i) => {

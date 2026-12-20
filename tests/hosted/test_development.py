@@ -9,7 +9,9 @@ from fastapi.testclient import TestClient
 from sqlalchemy import inspect
 
 from asklit.hosted.app import create_app
-from asklit.hosted.models import Store
+from asklit.hosted.models import Organization, Store
+from asklit.hosted.tool_registry import DEV_TOOL_DEFAULTS, KEY, granted_tools
+from asklit.hosted.contributors import DEFAULT_ID
 from asklit.hosted.settings import Settings
 
 
@@ -66,6 +68,11 @@ def test_sqlite_migrations_and_local_login(tmp_path, monkeypatch):
             json={"org_id": me["organizations"][0]["id"], "title": "Local test"},
         )
         assert bot.status_code == 200
+        draft = bot.json()
+        choices = {tool["key"] for tool in draft["available_tools"]}
+        assert draft["resource_directory"]["count"] == 0
+        assert choices | {draft["resource_directory"]["tool"]["key"]} == DEV_TOOL_DEFAULTS
+        assert draft["rule_checks"] == []
         assert client.post("/api/logout").status_code == 200
         assert client.get("/api/me").status_code == 401
         credentials["csrf"] = csrf(client)
@@ -73,6 +80,24 @@ def test_sqlite_migrations_and_local_login(tmp_path, monkeypatch):
         assert client.get("/api/me").json()["id"] == me["id"]
         assert len(client.get("/api/bots").json()) == 1
     store.engine.dispose()
+
+
+def test_dev_tool_defaults_respect_organization_approvals(hosted):
+    settings = hosted[0]
+    org = Organization(id="school", name="School")
+    assert not granted_tools(settings, org.id, org)
+    settings.dev_mode = True
+    assert set(granted_tools(settings, org.id, org)) == DEV_TOOL_DEFAULTS
+    assert not granted_tools(settings, DEFAULT_ID)
+    settings.org_tool_grants = {org.id: frozenset()}
+    assert not granted_tools(settings, org.id, org)
+    settings.org_tool_grants[org.id] = frozenset({KEY})
+    assert set(granted_tools(settings, org.id, org)) == {KEY}
+    org.registered_tool_grants = []
+    assert not granted_tools(settings, org.id, org)
+    org.registered_tool_grants = [KEY]
+    org.archived = True
+    assert not granted_tools(settings, org.id, org)
 
 
 def test_local_login_absent_without_dev_mode(hosted):

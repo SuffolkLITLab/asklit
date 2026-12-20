@@ -1001,6 +1001,31 @@ footer nav { margin-top: 1rem; font-size: .875rem; }
   min-width: 44px;
 }
 .definition-line > button { justify-self: center; }
+
+/* Keep the compact text mirror in the grid while the active editor floats over it. */
+@container (width > 36rem) {
+  .definition-formula { position: relative; }
+  .definition-formula textarea:focus {
+    position: absolute;
+    z-index: 2;
+    right: -8rem;
+    top: 50%;
+    transform: translateY(-50%);
+    width: calc(150% + 8rem);
+    height: calc(100% + 1rem);
+    min-height: 6rem;
+    padding: .85rem 1rem;
+    font-size: 1rem;
+    line-height: 1.55;
+    box-shadow: 0 .4rem 1.2rem #172a4733;
+  }
+}
+@container (36rem < width <= 56rem) {
+  .definition-formula textarea:focus {
+    right: -7rem;
+    width: calc(166.667% + 7rem);
+  }
+}
 @container (max-width: 56rem) {
   .definition-line { grid-template-columns: 2rem minmax(0, 1fr) minmax(0, 1.5fr) 7rem 3rem; }
   .definition-line > :nth-child(2) { grid-column: 2; grid-row: 1; align-self: end; }
@@ -1113,7 +1138,14 @@ main:has(#tab-rules:not([hidden])) { max-width: 1240px; }
 .rule-comparison + .rule-comparison::before { content: "and"; }
 #rule-editor > .actions { margin-bottom: 1rem; }
 @container (width > 39rem) {
-  .rule-table-scroll { scroll-padding-inline: 3.6rem 40cqw; }
+  .rule-table.wide-conditions .rule-answer-box textarea:focus {
+    left: auto;
+    width: 68cqw;
+    font-size: 1rem;
+    border-radius: .4rem 0 0 .4rem;
+    box-shadow: -.45rem 0 1rem #172a4726;
+  }
+  .rule-table-scroll:has(.rule-input :focus) { scroll-padding-inline: 3.6rem 40cqw; }
   .rule-table :is(.rule-then, .rule-answer) { position: sticky; right: 0; z-index: 1; }
   .rule-table .rule-order { position: sticky; left: 0; z-index: 1; }
 }

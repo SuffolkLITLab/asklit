@@ -361,7 +361,8 @@ function renderRules(message = "") {
     const table = el("table", undefined, "rule-table");
     table.setAttribute("aria-label", "Decision table for " + (rule.title || "rule " + (i + 1)));
     const width = Math.max(1, columns.length);
-    table.style.setProperty("--conditions-width", (width * 8.5 + 3.6) + "rem");
+    if (columns.length >= 3) table.classList.add("wide-conditions");
+    table.style.setProperty("--conditions-width", (width * 7.25 + 3.6) + "rem");
     const head = el("thead");
     const band = el("tr");
     const order = el("th", "Row", "rule-order");

@@ -89,7 +89,7 @@ function renderRules(message = "") {
     hint.id = "rule-draft-example";
     description.setAttribute("aria-describedby", hint.id);
     dialog.append(hint);
-    const answer = whole ? null : field(dialog, "Fixed answer", row?.answer ?? "", () => {
+    const answer = whole ? null : field(dialog, "Answer", row?.answer ?? "", () => {
       apply.disabled = !proposal || !answer.value.trim();
     }, {multiline: true});
     if (answer) answer.maxLength = 1000;
@@ -198,7 +198,7 @@ function renderRules(message = "") {
           list.append(el("li", (fact.label || fact.key) + " " + comparison + " " + value));
         }
         preview.append(list);
-        feedback.textContent = "Review the conditions and fixed answer before applying.";
+        feedback.textContent = "Review the conditions and answer before applying.";
         apply.disabled = !answer.value.trim();
       } catch (error) {
         if (dialog.open) feedback.textContent = error.message;
@@ -364,8 +364,14 @@ function renderRules(message = "") {
         draw();
         $(check.id).focus();
       };
-      toggle.append(check, "Show all " + available.length + " facts, including unused facts");
+      toggle.append(check, "Show all " + available.length + " facts as columns");
+      section.append(el("p", "The table shows one column per condition variable. Other facts can supply values to formulas and answers.", "muted"));
       section.append(toggle);
+    }
+    if (available.length) {
+      const hint = el("p", "To include a value in an answer, wrap its variable name in double braces, like ", "muted");
+      hint.append(el("code", "{{" + available.at(-1).key + "}}"), ".");
+      section.append(hint);
     }
     const viewport = el("div", undefined, "rule-table-scroll");
     viewport.tabIndex = 0;
@@ -679,7 +685,7 @@ function renderRules(message = "") {
             }, "secondary danger");
             remove.disabled = used;
             if (used) dialog.append(el("p", "Remove this fact’s conditions from the decision table before deleting it."));
-            if (calculated.length) dialog.append(el("p", "If you rename a variable, update any formulas that use it. Each formula can use only earlier calculations."));
+            if (calculated.length) dialog.append(el("p", "If you rename a variable, update any formulas and answers that use it. Each formula can use only earlier calculations."));
             actions.append(remove);
             dialog.append(actions);
             dialog.showModal();

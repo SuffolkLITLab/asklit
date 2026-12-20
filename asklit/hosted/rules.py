@@ -66,6 +66,22 @@ def valid_fact(field_type, value):
     return isinstance(value, str) and 0 < len(value.strip()) <= 160
 
 
+ANSWER_VARIABLE = re.compile(r"\{\{([a-z][a-z0-9_]{0,39})\}\}")
+
+
+def render_answer(template, values):
+    """Insert typed values once, without evaluating expressions or participant text."""
+    def substitute(match):
+        value = values[match[1]]
+        if isinstance(value, bool):
+            return "Yes" if value else "No"
+        if isinstance(value, float) and value.is_integer():
+            return str(int(value))
+        return str(value)
+
+    return ANSWER_VARIABLE.sub(substitute, template)
+
+
 class DecisionRule(RuleData):
     key: Key
     title: str = Field(min_length=1, max_length=120)
@@ -81,6 +97,15 @@ class DecisionRule(RuleData):
         by_key = {field.key: field for field in all_fields}
         if len(by_key) != len(all_fields):
             raise ValueError("Choose a unique variable name for each question and calculation.")
+        for answer in [self.fallback, *(row.answer for row in self.rows)]:
+            literal = ANSWER_VARIABLE.sub("", answer)
+            if "{{" in literal or "}}" in literal:
+                raise ValueError("Use {{variable_name}} to include a value in an answer.")
+            for name in ANSWER_VARIABLE.findall(answer):
+                if name not in by_key:
+                    raise ValueError(f"Unknown variable in answer: {name}.")
+                if by_key[name].type not in ("number", "text", "boolean", "date"):
+                    raise ValueError(f"Use a number, text, date or yes/no value in the answer for {name}.")
         for index, row in enumerate(self.rows):
             if not row.conditions and index != len(self.rows) - 1:
                 raise ValueError("An unconditional row must be the last row.")
@@ -255,6 +280,8 @@ def suggest_rule(call, preset, request, reserve_repair):
             "question. Keep the rule description under 300 characters. Conditions in each row are ANDed. "
             "Use separate rows for OR. Use fallback if no row matches. Use typed literals "
             "(dates as YYYY-MM-DD). Only numbers and dates support ordering comparisons. "
+            "Use {{variable_name}} in answers or fallback to show a defined scalar value, "
+            "such as an amount calculated by the table. Use no expressions inside braces. "
             "Use computed_facts only when a calculation is needed. Write FEEL expressions "
             "using input keys and earlier calculated keys. Follow this rule JSON schema: "
         ) + json.dumps(DecisionRule.model_json_schema(), separators=(",", ":"))},
@@ -386,8 +413,8 @@ def evaluate(rule, facts):
     match = first_match(rows, normalized)
     if match:
         position, row = match
-        return {"status": "matched", "row": position, "answer": row["answer"], "missing": [], **extra}
-    return {"status": "no_match", "answer": rule["fallback"], "missing": [], **extra}
+        return {"status": "matched", "row": position, "answer": render_answer(row["answer"], values), "missing": [], **extra}
+    return {"status": "no_match", "answer": render_answer(rule["fallback"], values), "missing": [], **extra}
 
 
 def active_rules(config):

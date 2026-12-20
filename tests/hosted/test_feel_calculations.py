@@ -234,3 +234,29 @@ def test_text_and_list_functions_and_calendar_components():
         expression('if available then interval_value.months + count(states) else 0'),
     ]
     assert run_feel(calculations, {}, {})["derived_value"] == 4
+
+def test_answer_variables_use_original_values_and_verified_calculations():
+    rule = example()
+    rule["rows"][0]["answer"] = "Total ${{monthly_total}} from pay of ${{weekly_pay}} a week."
+    rule["fallback"] = "Over the limit at ${{monthly_total}}."
+    rule = DecisionRule.model_validate(rule).model_dump()
+    assert run_screen(rule, {"weekly_pay": 600.0, "other": .20})["answer"] == "Total $2600 from pay of $600 a week."
+    assert run_screen(rule, {"weekly_pay": 600, "other": .21})["answer"] == "Over the limit at $2600.01."
+
+
+def test_answer_values_are_plain_text_and_substituted_once():
+    rule = example()
+    rule["fields"] = [{"key": "name", "type": "text", "label": "Name", "question": "Your name?"},
+                      {"key": "ready", "type": "boolean", "label": "Ready", "question": "Ready?"}]
+    rule["computed_facts"] = []
+    rule["rows"] = [{"conditions": [], "answer": "{{name}} · {{ready}}"}]
+    values = {"name": "McKay {{ready}}", "ready": False}
+    assert run_screen(DecisionRule.model_validate(rule).model_dump(), values)["answer"] == "McKay {{ready}} · No"
+
+
+@pytest.mark.parametrize("token", ["{{absent}}", "{{weekly_pay + 1}}", "{{other", "{{}}"])
+def test_invalid_answer_reference_rejected(token):
+    rule = example()
+    rule["fallback"] = token
+    with pytest.raises(ValueError, match="variable"):
+        DecisionRule.model_validate(rule)

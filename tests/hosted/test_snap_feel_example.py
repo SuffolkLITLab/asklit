@@ -12,8 +12,7 @@ from snap_reference import snap_estimate
 
 WORKSPACE = Path(__file__).resolve().parents[2] / "examples/ma-snap-feel-2026-10.yaml"
 MIXED = dict(
-    standard_case=True, weekly_pay=200, biweekly_pay=300, twice_monthly_other=125,
-    monthly_other=100, child_support=50, dependent_care=80, rent=500,
+    standard_case=True, monthly_earned=1516.70, monthly_other=350, child_support=50, dependent_care=80, rent=500,
 )
 ZERO = {key: (0 if key != "standard_case" else True) for key in MIXED}
 
@@ -31,9 +30,7 @@ def python_estimate(facts):
     return snap_estimate(dict(
         ma=True, older_or_disabled=False, ipv=False, homeless_deduction=False,
         household_size=2, utilities="nonheating",
-        monthly_earned=amount("weekly_pay") * Decimal("4.333")
-        + amount("biweekly_pay") * Decimal("2.167"),
-        monthly_unearned=amount("twice_monthly_other") * 2 + amount("monthly_other"),
+        monthly_earned=amount("monthly_earned"), monthly_unearned=amount("monthly_other"),
         monthly_child_support_paid=facts["child_support"],
         monthly_dependent_care=facts["dependent_care"], monthly_shelter=facts["rent"],
     ))
@@ -46,7 +43,7 @@ def python_estimate(facts):
     ({**ZERO, "monthly_other": 3607}, 25, 3390),
     ({**ZERO, "monthly_other": 1367}, 217, 1150),  # 30% already a whole dollar
     ({**ZERO, "monthly_other": 1367.01}, 216, 1150.01),
-    ({**ZERO, "weekly_pay": 201.37, "biweekly_pay": 310.58, "rent": 500}, None, None),
+    ({**ZERO, "monthly_earned": 1545.37, "rent": 500}, None, None),
 ])
 def test_feel_matches_decimal_calculator(rule, facts, amount, net):
     result = evaluate(rule, facts)
@@ -55,14 +52,15 @@ def test_feel_matches_decimal_calculator(rule, facts, amount, net):
     assert oracle["status"] == "estimate"
     figures = [row["value"] for row in result["calculated"]]
     assert figures[-2] == float(oracle["calculation"]["net_monthly"])
-    assert figures[-1] == oracle["monthly_benefit"]
+    assert figures[-1] == f"${oracle['monthly_benefit']}"
+    assert figures[-1] + " per month" in result["answer"]
     if amount is not None:
-        assert figures[-2:] == [net, amount]
+        assert figures[-2:] == [net, f"${amount}"]
 
 
 @pytest.mark.parametrize("changes, row", [
     ({"standard_case": False}, 1),
-    ({"weekly_pay": -1}, 2),
+    ({"monthly_earned": -1}, 2),
     ({"rent": 1.001}, 2),
     ({"child_support": 2000}, 3),
     ({"monthly_other": 3607.01}, 4),
@@ -70,7 +68,9 @@ def test_feel_matches_decimal_calculator(rule, facts, amount, net):
 def test_abstains_without_an_estimated_amount(rule, changes, row):
     result = evaluate(rule, {**ZERO, **changes})
     assert result.get("row") == row, result
-    assert result["calculated"][-1]["value"] == 0
+    assert result["answer"].startswith("Ineligible" if row == 4 else "Undetermined")
+    assert "per month" not in result["answer"] or row == 4
+    assert result["calculated"][-1]["value"] == "Outside the calculation"
 
 
 def test_import_test_publish_and_run_anonymously(hosted):
@@ -85,7 +85,7 @@ def test_import_test_publish_and_run_anonymously(hosted):
     bot = imported.json()["bot"]
     test = client.post(url + "/rules/test", json={"rule": bot["config"]["rules"][0], "facts": MIXED})
     test.raise_for_status()
-    assert test.json()["calculated"][-1]["value"] == 337
+    assert "$337 per month" in test.json()["answer"]
     client.post(url + "/publish", json={"version": bot["version"]}).raise_for_status()
 
     client.cookies.clear()
@@ -101,7 +101,7 @@ def test_import_test_publish_and_run_anonymously(hosted):
     assert client.post(public + "/rule-check", json={**body, "facts": {**MIXED, "monthly_other": None}}).status_code == 422
     result = client.post(public + "/rule-check", json=body)
     result.raise_for_status()
-    assert result.json()["calculated"][-1]["value"] == 337
+    assert result.json()["answer"] == test.json()["answer"]
     assert not calls
 
 

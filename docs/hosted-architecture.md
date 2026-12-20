@@ -155,7 +155,7 @@ showing it. Authors verify that the logic reflects their intended policy.
 
 For **Describe a row** and **Revise with AI**, the drafting model receives
 the description, fact definitions and current conditions. Authors supply
-the fixed answer. Both workflows default to `gpt-6.1-terra` when available
+the answer. Both workflows default to `gpt-6.1-terra` when available
 and otherwise use the host default. The drafting model selection leaves the
 chat model unchanged. Use fictional or general descriptions.
 
@@ -214,7 +214,7 @@ fictional inputs for one two-person household in October 2026.
 
 Each question has a label for the decision table and a variable name for
 formulas. Renaming a variable updates its table conditions automatically.
-Edit any formulas that refer to the old name.
+Edit any formulas or answers that refer to the old name.
 
 Under **Calculated facts (FEEL)**, select **Add calculated fact**, give the
 result a variable name and type, and write its expression. For example, if `weekly_pay` is an input,
@@ -222,7 +222,12 @@ result a variable name and type, and write its expression. For example, if `week
 table. For a calendar example, a date input `event_date` plus
 `duration("P2Y")` gives the date two calendar years later. Each calculation can read the confirmed input facts
 and previously listed calculations. Try values in **Test this rule** to see
-the calculated value and the fixed row answer.
+the calculated value and the resulting answer.
+
+In a row answer or **Otherwise**, use `{{variable_name}}` to display a number,
+text, date or yes/no value. The SNAP example uses `{{estimated_benefit}}` for
+the dollar amount. Studio validates names when saving and inserts values
+once as plain text. Put arithmetic in **Calculated facts (FEEL)**.
 
 AskLIT runs FEEL using [@bpmn-io/feelin](https://github.com/bpmn-io/feelin). The [Studio FEEL guide](../asklit/hosted/static/feel.html) covers
 numeric and text operations, comparisons, Boolean conditions, ranges, lists,

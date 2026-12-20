@@ -320,6 +320,8 @@ class Runtime:
 
     def answer(self, config, docs, question, profile_key, history=None, attachments=None, voice_model=None, voice_input=None, on_audio=None, chat_tools=None):
         profile = profile_for(config, profile_key)
+        if chat_tools and not voice_model:
+            chat_tools.prepare(question)
         if chat_tools and not voice_model and not attachments:
             direct = chat_tools.direct_request(question)
             if direct:

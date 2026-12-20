@@ -74,7 +74,7 @@ function setup(rules = [sample], send = () => result) {
     byText('Open as form').click();
     return thread.find(child => child.tag === 'form');
   }
-  return {root, thread, input, show, start, reply, form, byText, calls, mount, reset: () => api.reset(root)};
+  return {api, root, thread, input, show, start, reply, form, byText, calls, mount, reset: () => api.reset(root)};
 }
 
 test('manual launcher separates tools and rules and starts in the main thread', () => {
@@ -246,4 +246,35 @@ test('a requested follow-up appears in chat without clearing prior answers', asy
   await reply('noon');
   assert.deepEqual({...calls[1].facts}, {day: 'Tuesday', time: 'noon'});
   assert.ok(byText('Finished'));
+});
+
+test('a topic change releases chat and resume keeps earlier answers', async () => {
+  const {start, reply, calls, byText, show, api, root} = setup([sample], body => {
+    if (body.action === 'explain') return {continue_chat: true};
+    if (body.action === 'suggest') return {facts: {day: 'Tuesday'}, direct: true};
+    return result;
+  });
+  start({suggestions: {guests: 3}, focus: 'day'});
+  assert.equal(await reply('Where is the office?'), api.continueChat);
+  assert.equal(byText('Where is the office?'), undefined);
+  assert.equal(api.pausedRule(root), 'workshop');
+  assert.equal(reply('Another topic'), undefined);
+  show({answer: 'The office is downtown.'});
+  byText('Resume rule').click();
+  assert.equal(api.pausedRule(root), undefined);
+  assert.ok(byText('Which day?'));
+  await reply('Tuesday');
+  assert.equal(calls.at(-1).facts.guests, 3);
+  assert.equal(calls.at(-1).facts.day, 'Tuesday');
+});
+
+test('manual pause releases the composer until resume or reset', () => {
+  const {start, reply, byText, calls, reset, api, root} = setup();
+  start();
+  byText('Pause rule').click();
+  assert.equal(reply('Tell me about something else'), undefined);
+  assert.equal(calls.length, 0);
+  assert.equal(api.pausedRule(root), 'workshop');
+  reset();
+  assert.equal(api.pausedRule(root), undefined);
 });

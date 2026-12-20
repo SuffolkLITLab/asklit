@@ -338,6 +338,8 @@ def public_router(settings, store, runtime):
             input_hash = digest(turn_input + (json.dumps([a.id for a in attachments]) if attachments else ""))
             if body.voice:
                 input_hash = digest("voice:" + input_hash)
+            if body.paused_rule:
+                input_hash = digest("paused:" + body.paused_rule + ":" + input_hash)
             previous = db.get(Turn, (conversation.id, body.request_id))
             if previous:
                 if previous.input_hash != input_hash:
@@ -411,7 +413,7 @@ def public_router(settings, store, runtime):
                     return current, db.get(Revision, current.published_id).config, current.published_id
 
                 chat_tools = ChatTools(
-                    store, settings, bot, db.get(Organization, bot.org_id), config, revision.id, authorize_tool,
+                    store, settings, bot, db.get(Organization, bot.org_id), config, revision.id, authorize_tool, paused_rule=body.paused_rule,
                     throttle=lambda db: limit_session_creation(db, request, settings, namespace="rule-suggestions"),
                 )
 

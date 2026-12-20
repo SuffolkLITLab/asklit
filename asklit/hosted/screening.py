@@ -66,7 +66,10 @@ def screen(store, settings, runtime, body, authorize, *, audience, throttle=None
     if isinstance(body, ScreenExplain):
         try:
             with meter(store, bot, "rule_field_explanation"):
-                return {"explanation": explain_screen_field(runtime.call, preset, rule, field, body)}
+                explanation = explain_screen_field(
+                    runtime.call, preset, rule, field, body, allow_topic_change=not tool and not built_in,
+                )
+                return {"continue_chat": True} if explanation is None else {"explanation": explanation}
         except HTTPException:
             raise
         except Exception:

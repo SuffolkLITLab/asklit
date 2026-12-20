@@ -112,10 +112,19 @@ appear as their dependencies change. **Back to chat** keeps completed edits.
 **Check my answers** submits the visible fields together. A completed lookup
 also offers the form with its original inputs for another run.
 
-If the model returns an unusable selection, Studio checks the question against
-the enabled titles and aliases. One recognizable match starts a check.
-Ambiguous requests open the chooser. Only verified input from a strict
-tool request can trigger automatic execution.
+Chat answers ordinary questions directly. A participant can ask to apply a
+rule to their situation or explicitly say “Run” followed by the rule title.
+Questions about a term or how a check works can stay in chat. When a rule is
+active, **Pause rule** returns the message box to general chat. A separate
+question recognized by the field explanation model also pauses the rule
+and sends that question to ordinary chat. The earlier answers stay in the
+browser. Choose **Resume rule** on the earlier message to continue in the
+same session. Reloading clears those answers.
+
+If the model returns an unusable selection, Studio can recover an explicit
+request by title. A general reply in ordinary prose stays in chat. Ambiguous
+requests for multiple tools can open the chooser. Only verified input from
+a strict tool request can trigger automatic execution.
 
 For ZIP lookups, Studio shows the address before asking permission to send it
 to the Census Bureau. Participants can type yes or no or select an option

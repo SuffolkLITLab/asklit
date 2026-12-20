@@ -122,6 +122,11 @@ def test_address_consent_screening_and_rules_are_always_guided(hosted, monkeypat
             {"tool": name, "facts": {"address": "123 Main St, Boston, MA", "consent": True, "pay": 100}}
         )
         result = send("123 Main St, Boston, MA. Yes", name)
+        if name == "example_screen":
+            # A malformed tool call naming an unrelated rule must not start it.
+            assert "guided_check" not in result
+            runtime.completion = lambda *_: '{"rule":"example_screen"}'
+            result = send("Can you check if I qualify?", "requested-screen")
         assert result["guided_check"]["key"] == name
         assert result["guided_check"]["suggestions"] == {}
         assert "tool_used" not in result
@@ -245,10 +250,11 @@ def test_shared_recovery_for_rules_tools_and_ambiguous_intent(hosted, monkeypatc
         assert result["guided_check"]["key"] == expected
         assert result["guided_check"]["suggestions"] == {}
         assert "tool_used" not in result
-    for text in ["Help with my ZIP code or my monthly income", "I need some help"]:
-        result = send(text, text[:8].replace(" ", "_"))
-        assert result["tool_picker"]
-        assert "guided_check" not in result and "tool_used" not in result
+    result = send("Help with my ZIP code or my monthly income", "ambiguous")
+    assert result["tool_picker"]
+    assert "guided_check" not in result and "tool_used" not in result
+    runtime.completion = lambda *_: "What would you like help with?"
+    assert send("I need some help", "general") == {"answer": "What would you like help with?", "sources": []}
 
 
 def test_partial_facts_focus_first_missing_question_and_ignore_model_prose(hosted):
@@ -337,3 +343,60 @@ def test_zip_chat_prefills_address_but_waits_for_consent(hosted, monkeypatch):
         assert check["suggestions"] == {"address": "120 main st, cambridge ma"}
         assert "120 main" not in result["answer"]
         assert "tool_used" not in result
+
+
+def test_authored_rule_allows_ordinary_chat_in_preview_and_public(hosted):
+    client, runtime, bot, path = setup_chat(hosted, [])
+    bot = client.put(path, json={"version": bot["version"], "config": {
+        **bot["config"], "rules": [sample()],
+    }}).json()
+    prompts = []
+
+    def reply(messages, preset):
+        prompts.append(messages[0]["content"])
+        return "Here is a general explanation."
+
+    runtime.completion = reply
+    for text in ["What does example screening mean?", "Please explain the example screening.",
+                 "Don't run the example screening. Define pay."]:
+        result = client.post(path + "/preview", json={"message": text}).json()
+        assert result == {"answer": "Here is a general explanation.", "sources": []}
+        assert "example_screen" not in prompts[-1]
+
+    send = public_chat(client, bot, path)
+    for i, text in enumerate(["Hello", "When is the office open?", "Who designed the example screening?"]):
+        assert send(text, str(i)) == {"answer": "Here is a general explanation.", "sources": []}
+        assert "example_screen" in prompts[-1]
+    runtime.completion = lambda *_: '{"rule":"example_screen","answer":"Gross pay means pay before deductions."}'
+    assert send("What is gross pay?", "mixed")["answer"] == "Gross pay means pay before deductions."
+    runtime.completion = lambda *_: '{"rule":"example_screen"}'
+    assert send("Do I qualify?", "screen")["guided_check"]["key"] == "example_screen"
+    runtime.completion = lambda *_: pytest.fail("Explicit command should route directly")
+    assert send("Run the example screening", "direct")["guided_check"]["key"] == "example_screen"
+
+
+def test_unrelated_question_can_pause_a_rule_without_exposing_answers(hosted):
+    client, runtime, bot, path = setup_chat(hosted, [])
+    bot = client.put(path, json={"version": bot["version"], "config": {
+        **bot["config"], "rules": [sample()],
+    }}).json()
+    question = "Where is your office?"
+    check = {"key": "example_screen", "action": "explain", "focus": "pay",
+             "snapshot": str(bot["version"]), "question": question}
+    runtime.completion = lambda *_: "CHAT"
+    assert client.post(path + "/rule-check", json=check).json() == {"continue_chat": True}
+
+    def reply(messages, preset):
+        assert "example_screen" not in messages[0]["content"]
+        return "See our contact page."
+
+    runtime.completion = reply
+    body = {"message": question, "paused_rule": "example_screen"}
+    assert client.post(path + "/preview", json=body).json()["answer"] == "See our contact page."
+    client.post(path + "/publish", json={"version": bot["version"]}).raise_for_status()
+    client.cookies.clear()
+    chat = client.post(f"/api/public/bots/{bot['id']}/conversations", json={"profile": "default"}).json()
+    url = f"/api/public/conversations/{chat['id']}/messages"
+    headers = {"Authorization": "Bearer " + chat["token"]}
+    assert client.post(url, headers=headers, json={**body, "request_id": "a"}).json()["answer"] == "See our contact page."
+    assert client.post(url, headers=headers, json={"message": question, "request_id": "a"}).status_code == 409

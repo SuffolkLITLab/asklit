@@ -307,8 +307,10 @@ async function sendMessage(event, audio, live, spokenText) {
     const toolReply = AskLitChecks.reply($("public-rule-check"), $("chat-question"), spokenText);
     if (toolReply) {
       const answer = await toolReply;
-      if (answer && spokenText !== undefined) await chatVoice.reply(answer, []);
-      return;
+      if (answer !== AskLitChecks.continueChat) {
+        if (answer && spokenText !== undefined) await chatVoice.reply(answer, []);
+        return;
+      }
     }
   }
   if (!live) chatVoice.wait();
@@ -326,10 +328,11 @@ async function sendMessage(event, audio, live, spokenText) {
       attachments = await request(`/api/public/conversations/${session.id}/attachments`, "GET", undefined, session.token);
       renderFiles();
     }
+    const paused_rule = AskLitChecks.pausedRule($("public-rule-check"));
     retry = live ? { request_id: crypto.randomUUID() } :
-      retry?.message === question && retry.voice_input === audio
+      retry?.message === question && retry.voice_input === audio && retry.paused_rule === paused_rule
         ? retry
-        : { message: question, request_id: crypto.randomUUID(), voice: !!audio, voice_input: audio };
+        : { message: question, paused_rule, request_id: crypto.randomUUID(), voice: !!audio, voice_input: audio };
     if (!chatVoice.isActive()) pending = append("assistant", "Thinking…");
     const path = `/api/public/conversations/${session.id}/messages`;
     const result = live ? await live.request(path, retry, {token: session.token}) : await request(

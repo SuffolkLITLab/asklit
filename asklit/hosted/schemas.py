@@ -5,7 +5,7 @@ from pydantic import HttpUrl, TypeAdapter, field_validator, ValidationInfo, Base
 
 from .voice_pilots import Pilot
 from asklit.prompt_dates import validate_date_tokens
-from .rules import DecisionRule, RULE_LIMIT
+from .rules import DecisionRule, Key, RULE_LIMIT
 from .built_in_checks import BUILT_IN_CHECKS, DEADLINE
 from .tool_registry import REGISTRY, RETIRED_TOOLS
 
@@ -235,6 +235,7 @@ class VoicePilotPolicy(Strict):
 
 
 class TurnInput(Strict):
+    paused_rule: Key | None = None
     voice: bool = False
     message: str = Field(default="", max_length=8000)
     voice_input: str | None = Field(default=None, min_length=1, max_length=1_400_000, repr=False)

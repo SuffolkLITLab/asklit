@@ -898,7 +898,7 @@ def management_router(settings, store, runtime):
                     return draft, draft.draft, draft.version
 
                 extra["chat_tools"] = ChatTools(
-                    store, settings, bot, db.get(Organization, bot.org_id), config, bot.version, authorize_tool,
+                    store, settings, bot, db.get(Organization, bot.org_id), config, bot.version, authorize_tool, paused_rule=body.paused_rule,
                 )
 
         def check_audio_access():

@@ -1309,12 +1309,15 @@ async function submitPreview(e, audio, live, spokenText) {
   AskLitChecks.stop($("preview-rule-check"));
   e.preventDefault();
   if (previewUploadBusy) { previewVoice.stop(); return; }
+  const question = audio || live ? "" : (spokenText ?? $("question").value).trim();
   if (!audio && !live && !previewAttachments.length) {
     const toolReply = AskLitChecks.reply($("preview-rule-check"), $("question"), spokenText);
     if (toolReply) {
       const answer = await toolReply;
-      if (answer && spokenText !== undefined) await previewVoice.reply(answer, []);
-      return;
+      if (answer !== AskLitChecks.continueChat) {
+        if (answer && spokenText !== undefined) await previewVoice.reply(answer, []);
+        return;
+      }
     }
   }
   if (!live) previewVoice.wait();
@@ -1325,13 +1328,13 @@ async function submitPreview(e, audio, live, spokenText) {
     if (history.length >= 24)
       throw new Error("Start a new preview after 12 questions.");
     if (dirty) await save();
-    const question = audio || live ? "" : (spokenText ?? $("question").value).trim();
     const userMessage = appendMessage("user", audio || live ? "Voice message" : question);
     const pending = previewVoice.isActive() ? null : appendMessage("assistant", "Thinking…");
     let result;
     try {
       const body = {
         message: question,
+        paused_rule: AskLitChecks.pausedRule($("preview-rule-check")),
         profile: bot.config.profiles[profileIndex].key,
         history,
         attachments: previewAttachments,

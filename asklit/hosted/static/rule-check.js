@@ -1,6 +1,7 @@
 /* Guided rule checks. Only confirmed, typed answers reach the decision table. */
 window.AskLitChecks = (() => {
   const mounted = new WeakMap();
+  const continueChat = Symbol("continueChat");
   const node = (tag, text) => {
     const element = document.createElement(tag);
     if (text !== undefined) element.textContent = text;
@@ -131,9 +132,9 @@ window.AskLitChecks = (() => {
     const thread = root.ownerDocument?.getElementById(root.dataset.thread) || root;
     const composer = root.ownerDocument?.getElementById(root.dataset.composer);
     const turns = new Set();
-    let active;
+    let active, paused;
     function clearTurns(keepResults = false) {
-      active = null;
+      active = paused = null;
       for (const turn of turns) turn.dispose(keepResults);
       turns.clear();
     }
@@ -146,6 +147,7 @@ window.AskLitChecks = (() => {
     }
     function activate(turn) {
       if (active && active !== turn) active.pause();
+      if (turn && turn.key === paused) paused = undefined;
       active = turn;
     }
     function launch(rule, check = {}, message) {
@@ -180,7 +182,7 @@ window.AskLitChecks = (() => {
       container.append(label, controls);
     }
     mounted.set(root, {
-      identity, clearTurns, destroy: clearTurns,
+      identity, clearTurns, destroy: clearTurns, pausedRule: () => paused,
       stop: () => { for (const turn of turns) turn.stop(); },
       reset: () => { clearTurns(); mount(root, rules, snapshot, send, identity, voiceOptions, true); },
       receive: (text, dictated) => active?.receive(text, dictated),
@@ -241,7 +243,7 @@ window.AskLitChecks = (() => {
           else item.querySelectorAll("button").forEach(b => b.remove());
         }
       }
-      const turn = {begin, receive, pause, stop, dispose, offerForm};
+      const turn = {key: selection.key, begin, receive, pause, stop, dispose, offerForm};
       function begin(asForm) {
         activate(turn);
         prompt(check.clarification, true);
@@ -279,8 +281,24 @@ window.AskLitChecks = (() => {
         controls = node("div");
         controls.className = "actions tool-controls";
         controls.append(formButton(openForm));
-        if (active === turn) controls.append(button("Cancel", cancel, "quiet"));
+        if (active === turn) {
+          if (!selection.tool && !external) controls.append(button("Pause rule", suspend, "quiet"));
+          controls.append(button("Cancel", cancel, "quiet"));
+        }
         card.append(controls);
+      }
+      function suspend() {
+        pause();
+        paused = selection.key;
+        controls = node("div");
+        controls.className = "actions tool-controls";
+        controls.append(button("Resume rule", () => {
+          if (disposed || busy) return;
+          activate(turn);
+          prompt();
+        }, "quiet"));
+        card.append(controls);
+        composer?.focus({preventScroll: true});
       }
       function cancel() {
         if (busy) return;
@@ -312,7 +330,8 @@ window.AskLitChecks = (() => {
       }
       async function explain(field, question) {
         const history = discussions.get(field.key) || [];
-        const {explanation} = await send({...data, action: "explain", focus: field.key, question, history});
+        const {explanation, continue_chat} = await send({...data, action: "explain", focus: field.key, question, history});
+        if (continue_chat && !selection.tool && !external) return continueChat;
         discussions.set(field.key, [...history, {question, explanation}].slice(-4));
         return explanation;
       }
@@ -336,10 +355,17 @@ window.AskLitChecks = (() => {
       async function respond(text, dictated) {
         busy = true;
         controls?.remove();
-        messages.add(append("user", text));
+        const user = append("user", text);
+        messages.add(user);
         const waiting = append("assistant", "Thinking…");
         try {
-          await processReply(text, dictated);
+          const result = await processReply(text, dictated);
+          if (result === continueChat && !disposed && active === turn) {
+            user.remove();
+            messages.delete(user);
+            suspend();
+            return continueChat;
+          }
         } catch (error) {
           if (!disposed && active === turn) prompt(error.message);
         } finally {
@@ -364,9 +390,14 @@ window.AskLitChecks = (() => {
         const no = /^(no|no,? that's wrong|that's wrong|not right)$/.test(short);
         const keys = Object.keys(pending);
         const field = keys.length === 1 ? selection.fields.find(f => f.key === keys[0]) : missing();
+        if (!selection.tool && !external && /^(?:pause|pause (?:this |the )?rule|back to chat)$/.test(short)) {
+          suspend();
+          return;
+        }
         if (field && (/\?$/.test(text) ||
-            /^(what|why|how|who|which|when|where|does|do i|should i|is (it|this|that)|can you|could you|explain|clarify|i don['’]t understand|give me an example)\b/i.test(text))) {
+            /^(what|why|how|who|which|when|where|does|do i|should i|is (it|this|that)|can you|could you|tell me|help me|explain|clarify|i don['’]t understand|give me an example)\b/i.test(text))) {
           const reply = await explain(field, text);
+          if (reply === continueChat) return continueChat;
           if (!disposed && active === turn) prompt(reply);
           return;
         }
@@ -672,5 +703,6 @@ window.AskLitChecks = (() => {
     return response;
   }
 
-  return {mount, showTool, reply, clearTurns: (root) => mounted.get(root)?.clearTurns(), reset: (root) => mounted.get(root)?.reset(), stop: (root) => mounted.get(root)?.stop()};
+  return {mount, showTool, reply, continueChat, pausedRule: root => mounted.get(root)?.pausedRule(),
+    clearTurns: (root) => mounted.get(root)?.clearTurns(), reset: (root) => mounted.get(root)?.reset(), stop: (root) => mounted.get(root)?.stop()};
 })();

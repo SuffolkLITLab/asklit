@@ -567,7 +567,7 @@ def test_studio_editor_tab_order_and_section_layout(hosted):
             if tag == "nav" and "tabs" in attr.get("class", "").split():
                 self.in_tab_nav = True
             elif self.in_tab_nav and tag == "button" and "data-tab" in attr:
-                assert "hidden" not in attr
+                assert ("hidden" in attr) == (attr["data-tab"] in {"tools", "rules"})
                 self.current_tab_button = []
             if elem_id:
                 for parent_tag, parent_attr in self.stack:
@@ -615,6 +615,8 @@ def test_studio_editor_tab_order_and_section_layout(hosted):
     for required in ("prompt", "prompt-examples", "starters", "uploads-enabled", "upload-prompt"):
         assert required in prompt_ids
     assert {"open-tools", "open-rules", "insert-today-token"} <= set(prompt_ids)
+    assert "Use tools</button>" in response.text and "Use rules</button>" in response.text
+    assert 'href="https://www.omg.org/dmn/"' in response.text
     assert "builtin-deadline" not in parser.all_ids
     tools = {"builtin-poverty", "builtin-snap", "snap-paystub", "approved-tool-choices"}
     assert tools <= set(parser.tab_ids["tab-tools"])

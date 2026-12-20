@@ -82,9 +82,11 @@ deployment prerequisites, not embedded development authentication bypasses.
 
 ## Decision rules in Studio
 
-Use **Tools** to turn on ready-made calculations and lookups. **Rules** lets
-you write a decision table or copy one from the organization library. Both
-apply across all prompts. Save and ask a question in **Preview** to test
+In **Instructions (prompts)**, select **Use tools** for ready-made calculations
+and lookups or **Use rules** to write a decision table or copy one from the
+organization library. Each button opens its own tab. Tabs with saved tools or
+rules stay visible when you reopen the AskLit. Both features apply across
+all prompts. Save and ask a question in **Preview** to test
 automatic selection. For example, with the income converter enabled, ask
 “What is $500 weekly per month?” To run a particular tool directly, open
 **Preview → Tools and rules · Test manually**. Participants can also open

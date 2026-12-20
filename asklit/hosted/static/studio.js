@@ -314,8 +314,9 @@ $("uploads-enabled").addEventListener("change", () => {
 function updateToolSummary() {
   const count = $("tab-tools").querySelectorAll('.tool-option > label > input:checked').length;
   $("tools-count").textContent = count === 1 ? "1 tool selected" : count + " tools selected";
-  $("open-tools").textContent = "Tools (" + count + ")";
-  $("open-rules").textContent = "Rules (" + (bot.config.rules?.length || 0) + ")";
+  const rules = bot.config.rules?.length || 0;
+  $("open-tools").textContent = count ? `Manage tools (${count})` : "Use tools";
+  $("open-rules").textContent = rules ? `Manage rules (${rules})` : "Use rules";
 }
 $("tab-tools").addEventListener("change", (event) => {
   if (event.target.type !== "checkbox") return;
@@ -767,6 +768,9 @@ async function openBot(id) {
     return;
   clearInterval(polling);
   bot = await api(`/bots/${id}`);
+  document.querySelector('[data-tab="tools"]').hidden =
+    !bot.config.built_in_checks?.length && !bot.config.registered_tools?.length;
+  document.querySelector('[data-tab="rules"]').hidden = !bot.config.rules?.length;
   $("shared-rules").open = false;
   $("builtin-poverty").checked = bot.config.built_in_checks?.includes("federal_poverty_guideline") ?? false;
   $("builtin-snap").checked = bot.config.built_in_checks?.includes("massachusetts_snap_estimate") ?? false;
@@ -841,8 +845,10 @@ async function openBot(id) {
 }
 for (const name of ["tools", "rules"]) {
   $("open-" + name).onclick = () => {
+    const tab = document.querySelector(`[data-tab="${name}"]`);
+    tab.hidden = false;
     selectTab(name);
-    document.querySelector('[data-tab="' + name + '"]').focus();
+    tab.focus();
   };
 }
 

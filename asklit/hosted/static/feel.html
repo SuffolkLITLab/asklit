@@ -11,7 +11,7 @@
 <main class="feel-guide">
   <h1>Writing FEEL formulas</h1>
   <p>FEEL stands for Friendly Enough Expression Language. Think of a calculated fact as a spreadsheet formula that uses answers to your questions. A decision table can then use the result to choose a response.</p>
-  <nav aria-label="On this page"><a href="#first">First formula</a> · <a href="#types">Result types</a> · <a href="#functions">Functions</a> · <a href="#fpl">Federal poverty level</a> · <a href="#testing">Troubleshooting</a></nav>
+  <nav aria-label="On this page"><a href="#first">First formula</a> · <a href="#types">Result types</a> · <a href="#functions">Functions</a> · <a href="#lookup">Lookup tables</a> · <a href="#fpl">Federal poverty level</a> · <a href="#testing">Troubleshooting</a></nav>
   <section class="panel" id="first">
     <h2>Will everyone fit in the room?</h2>
     <ol>
@@ -59,6 +59,12 @@
     <li>Work with text using <code>string length</code>, <code>starts with</code>, <code>ends with</code>, <code>contains</code>, <code>substring</code>, <code>lower case</code> and <code>upper case</code>. Convert with <code>string</code> or <code>number</code>.</li>
     <li>Alongside the date and time examples above, try <code>day of week</code>, <code>month of year</code> or <code>years and months duration</code>.</li>
   </ul>
+  <h3 id="lookup">Lookup tables</h3>
+  <p>Use a lookup table when each input has one corresponding result. Choose <strong>Add lookup table</strong>, name it <code>rates</code>, and choose Number. Add a row matching <code>weekly</code> to <code>4.333</code> and one matching <code>monthly</code> to <code>1</code>. Choose <strong>Apply</strong>.</p>
+  <p>In a calculation, use <code>lookup("rates", lower case(period))</code> to find the multiplier for a text answer named <code>period</code>. Wrap the table name in double quotes. Update formulas if you rename a table.</p>
+  <p>Matches use exact, case-sensitive text with surrounding spaces removed. A numeric input of 2 matches the key <code>2</code>. Each key must be unique. Results in a table must all be numbers or all be text.</p>
+  <p>A missing match stops the calculation unless you provide a default. For example, <code>lookup("rates", period, -1)</code> returns −1 for an unknown period so you can flag it in a decision row. A matching result of zero stays zero.</p>
+  <p><code>lookup</code> is an AskLit extension. Each rule can have up to eight tables with 64 rows each. Use decision rows for ranges and combinations of conditions.</p>
   <h3 id="fpl">Federal poverty level (FPL)</h3>
   <p>Use <code>fpl(household_size, year, state)</code> in a Number calculation to get the annual federal poverty guideline in dollars. For example, <code>fpl(2, 2026, "MA")</code> returns 21640. To calculate a monthly limit at 200%, use <code>decimal(fpl(household_size, 2026, "MA") * 2 / 12, 0)</code>.</p>
   <p>Enter a positive whole household size. Use a state name or abbreviation. <code>fpl(household_size, 2026)</code> uses the lower 48 states and DC. <code>fpl(household_size)</code> also uses the current UTC year. Specify a year to keep a published rule consistent.</p>

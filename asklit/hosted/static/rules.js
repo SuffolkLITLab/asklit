@@ -534,6 +534,127 @@ function renderRules(message = "") {
     return section;
   }
 
+  function lookupTables(rule, key) {
+    const tables = rule.lookup_tables || [];
+    const section = el("fieldset", undefined, "rule-section");
+    section.append(el("legend", "Lookup tables"));
+    const bar = el("div", undefined, "heading");
+    const add = action("Add lookup table", () => edit(tables.length));
+    add.id = key + "-add-lookup";
+    add.disabled = tables.length >= 8;
+    bar.append(el("span", "Match an input to a number or text value in a formula.", "muted"), add);
+    section.append(bar);
+    const grid = el("div", undefined, "lookup-grid");
+    tables.forEach((table, index) => {
+      const button = action("", () => edit(index), "lookup-preview");
+      button.id = key + "-lookup-" + index;
+      button.setAttribute("aria-label", "Edit lookup table " + table.key);
+      button.append(el("strong", table.key), el("span", "Edit"));
+      for (const row of table.rows.slice(0, 8)) {
+        button.append(el("span", row.match), el("span", String(row.value)));
+      }
+      if (table.rows.length > 8) button.append(el("span", "+" + (table.rows.length - 8) + " more"));
+      grid.append(button);
+    });
+    if (tables.length) section.append(grid);
+    return section;
+
+    function edit(index) {
+      const table = tables[index];
+      const dialog = tableDialog(table ? "Edit lookup table" : "New lookup table");
+      const form = el("form");
+      dialog.append(form);
+      const identity = el("div", undefined, "lookup-identity");
+      const sample = el("code");
+      function updateSample(name) {
+        sample.textContent = 'lookup("' + (name || "rates") + '", input)';
+      }
+      const name = field(identity, "Table name", table?.key, updateSample);
+      name.pattern = "[a-z][a-z0-9_]{0,39}";
+      name.title = "Start with a lowercase letter. Use lowercase letters, numbers and underscores.";
+      name.maxLength = 40;
+      name.required = true;
+      name.autocapitalize = "none";
+      const type = field(identity, "Result type", typeof table?.rows[0].value === "string" ? "text" : "number",
+        () => {}, {choices: [["number", "Number"], ["text", "Text"]]});
+      const help = el("p");
+      updateSample(table?.key);
+      help.append("Use ", sample, " with your input variable. Matches are case-sensitive. Add a third argument for a default value.");
+      const list = el("div", undefined, "lookup-rows");
+      list.append(el("strong", "Match"), el("strong", "Result"), el("span"));
+      const rows = [];
+      const addRow = action("Add row", () => append().focus());
+      function append(row = {}) {
+        const match = el("input");
+        const value = el("input");
+        match.value = row.match ?? "";
+        value.value = row.value ?? "";
+        match.maxLength = 80;
+        value.maxLength = 160;
+        match.required = value.required = true;
+        const remove = action("Remove", () => {
+          rows.splice(rows.indexOf(entry), 1);
+          for (const control of [match, value, remove]) control.remove();
+          update();
+        }, "quiet");
+        const entry = {match, value, remove};
+        rows.push(entry);
+        list.append(match, value, remove);
+        update();
+        return match;
+      }
+      function update() {
+        addRow.hidden = rows.length >= 64;
+        rows.forEach(({match, value, remove}, j) => {
+          match.setAttribute("aria-label", "Match " + (j + 1));
+          value.setAttribute("aria-label", "Result " + (j + 1));
+          remove.setAttribute("aria-label", "Remove lookup row " + (j + 1));
+          remove.hidden = rows.length === 1;
+          value.inputMode = type.value === "number" ? "decimal" : "text";
+        });
+      }
+      type.onchange = update;
+      for (const row of table?.rows || [{}]) append(row);
+      const actions = el("div", undefined, "actions dialog-actions");
+      const save = el("button", "Apply");
+      save.type = "submit";
+      actions.append(save);
+      if (table) actions.append(action("Remove table", () => {
+        dialog.close();
+        refresh(() => tables.splice(index, 1), add.id);
+      }, "secondary danger"));
+      form.append(identity, help, list, addRow, actions);
+      form.oninput = event => event.target.setCustomValidity("");
+      form.onsubmit = event => {
+        event.preventDefault();
+        function invalid(input, message) {
+          input.setCustomValidity(message);
+          input.reportValidity();
+          input.setCustomValidity("");
+        }
+        if (tables.some(t => t !== table && t.key === name.value))
+          return invalid(name, "Choose a unique table name.");
+        const entries = [];
+        for (const row of rows) {
+          const match = row.match.value.trim();
+          const raw = row.value.value.trim();
+          if (!match || entries.some(entry => entry.match === match))
+            return invalid(row.match, "Enter a unique match.");
+          const value = type.value === "number" ? Number(raw) : raw;
+          if (!raw || (type.value === "number" && (!Number.isFinite(value) || Math.abs(value) > 1e12)))
+            return invalid(row.value, "Enter a valid " + type.value + " result.");
+          entries.push({match, value});
+        }
+        dialog.close();
+        refresh(() => {
+          tables[index] = {key: name.value, rows: entries};
+          rule.lookup_tables = tables;
+        }, key + "-lookup-" + index);
+      };
+      dialog.showModal();
+    }
+  }
+
   function draw() {
     root.replaceChildren();
     rules.forEach((rule, i) => {
@@ -704,7 +825,7 @@ function renderRules(message = "") {
         return section;
       }
 
-      panel.append(definitions(false), definitions(true));
+      panel.append(definitions(false), lookupTables(rule, key), definitions(true));
       let decisions = decisionTable(rule, i, key, allFacts);
       panel.append(decisions);
 

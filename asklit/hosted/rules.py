@@ -47,6 +47,28 @@ class CalculatedFact(RuleData):
     expression: str = Field(min_length=1, max_length=500)
 
 
+class LookupRow(RuleData):
+    match: str = Field(min_length=1, max_length=80)
+    value: str | float
+
+
+class LookupTable(RuleData):
+    key: Key
+    rows: list[LookupRow] = Field(min_length=1, max_length=64)
+
+    @model_validator(mode="after")
+    def validate_rows(self):
+        if len({row.match for row in self.rows}) != len(self.rows):
+            raise ValueError(f"Use each match only once in {self.key}.")
+        numeric = isinstance(self.rows[0].value, float)
+        for row in self.rows:
+            if numeric != isinstance(row.value, float):
+                raise ValueError(f"Use all numbers or all text for results in {self.key}.")
+            if not valid_fact("number" if numeric else "text", row.value):
+                raise ValueError(f"Use a valid number or short text for each result in {self.key}.")
+        return self
+
+
 class RuleCondition(RuleData):
     field: Key
     op: Literal["equals", "not_equals", "greater_than", "greater_than_or_equal", "less_than", "less_than_or_equal"]
@@ -89,12 +111,15 @@ class DecisionRule(RuleData):
     title: str = Field(min_length=1, max_length=120)
     description: str = Field(min_length=1, max_length=300)
     fields: list[RuleField] = Field(min_length=1, max_length=RULE_INPUT_LIMIT)
+    lookup_tables: list[LookupTable] = Field(default_factory=list, max_length=8)
     computed_facts: list[CalculatedFact] = Field(default_factory=list, max_length=RULE_CALCULATION_LIMIT)
     rows: list[RuleRow] = Field(min_length=1, max_length=20)
     fallback: Answer
 
     @model_validator(mode="after")
     def validate_table(self):
+        if len({table.key for table in self.lookup_tables}) != len(self.lookup_tables):
+            raise ValueError("Use a unique name for each lookup table.")
         all_fields = [*self.fields, *self.computed_facts]
         by_key = {field.key: field for field in all_fields}
         if len(by_key) != len(all_fields):
@@ -122,15 +147,17 @@ class DecisionRule(RuleData):
                 run_feel(
                     [field.model_dump() for field in self.computed_facts],
                     dict.fromkeys((field.key for field in self.fields), 0), {},
-                    syntax_only=True,
+                    syntax_only=True, tables=[table.model_dump() for table in self.lookup_tables],
                 )
             except FeelError as error:
                 label = next((f.label for f in self.computed_facts if f.key == error.key), "Calculated facts")
                 raise ValueError(f"{label}: {error}") from None
 
     @model_serializer(mode="wrap")
-    def omit_empty_calculations(self, serialize):
+    def omit_empty_collections(self, serialize):
         value = serialize(self)
+        if not self.lookup_tables:
+            value.pop("lookup_tables", None)
         if not self.computed_facts:
             value.pop("computed_facts", None)
         return value
@@ -287,7 +314,9 @@ def suggest_rule(call, preset, request, reserve_repair):
             "Use computed_facts only when a calculation is needed. Write FEEL expressions "
             "using input keys and earlier calculated keys. For the annual federal poverty guideline "
             'in dollars, use fpl(household_size, 2026, "MA") with the requested state and year. '
-            "Only 2026 is installed. Follow this rule JSON schema: "
+            "Only 2026 is installed. For exact matches use lookup_tables with unique text match keys "
+            'and uniform numeric or text values. Use lookup("table_name", input, default) in FEEL. '
+            "Omit the default to stop on missing matches. Follow this rule JSON schema: "
         ) + json.dumps(DecisionRule.model_json_schema(), separators=(",", ":"))},
         {"role": "user", "content": draft_context(request)},
     ]
@@ -393,7 +422,8 @@ def evaluate(rule, facts):
     trace = []
     if calculated:
         try:
-            computed = run_feel(calculated, values, {key: f["type"] for key, f in by_key.items()})
+            computed = run_feel(calculated, values, {key: f["type"] for key, f in by_key.items()},
+                                tables=rule.get("lookup_tables", []))
         except FeelError as error:
             label = next((f["label"] for f in calculated if f["key"] == error.key), "Calculated facts")
             return {"status": "calculation_unavailable", "answer": "The calculation failed. Check your answers and try again.",

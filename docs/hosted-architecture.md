@@ -222,6 +222,13 @@ Each question has a label for the decision table and a variable name for
 formulas. Renaming a variable updates its table conditions automatically.
 Edit any formulas or answers that refer to the old name.
 
+**Lookup tables** store exact matches with a rule. Each table has a unique
+name and up to 64 rows pairing unique text keys with numeric or text results.
+Use `lookup("rates", period)` or provide a default as a third argument.
+The FEEL worker checks literal table names and keeps the tables separate
+from user-supplied facts. Tables travel with the saved rule, including
+workspace exports and library copies. Public rule cards omit their contents.
+
 Under **Calculated facts (FEEL)**, select **Add calculated fact**, give the
 result a variable name and type, and write its expression. For example, if `weekly_pay` is an input,
 `decimal(weekly_pay * 52 / 12, 2)` can supply a number to the decision

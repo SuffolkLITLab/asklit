@@ -20,7 +20,7 @@ _RUNTIME = Path(__file__).with_name("feel_runtime").resolve()
 _WORKERS = BoundedSemaphore(2)
 
 
-def run_feel(expressions, facts, types, *, syntax_only=False):
+def run_feel(expressions, facts, types, *, syntax_only=False, tables=()):
     if not expressions:
         return {}
     if not _WORKERS.acquire(timeout=.25):
@@ -36,7 +36,7 @@ def run_feel(expressions, facts, types, *, syntax_only=False):
         while True:
             data = json.dumps({
                 "expressions": expressions, "facts": facts, "types": types,
-                "syntaxOnly": syntax_only, "guidelines": guidelines,
+                "syntaxOnly": syntax_only, "guidelines": guidelines, "tables": tables,
             }, allow_nan=False, ensure_ascii=False)
             remaining = deadline - monotonic()
             if remaining <= 0:

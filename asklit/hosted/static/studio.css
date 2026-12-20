@@ -1266,3 +1266,37 @@ main:has(#tab-rules:not([hidden])) { max-width: 1240px; }
 .feel-guide dd { margin: .25rem 0 1rem; }
 .feel-guide li { margin-bottom: .5rem; }
 .feel-guide code, .feel-help code { background: #e3ebf4; padding: .1rem .25rem; }
+
+.lookup-grid, .lookup-identity {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: .75rem;
+  align-items: start;
+}
+.lookup-grid { margin-top: .7rem; }
+button.lookup-preview {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, .85fr);
+  gap: 0;
+  border: 1px solid var(--line);
+  background: white;
+  color: var(--navy);
+  font-size: .9rem;
+  font-weight: 400;
+  text-align: left;
+  padding: 0;
+  overflow: hidden;
+}
+button.lookup-preview:is(:hover,:focus-visible) { border-color: currentColor; background: #f6faff; }
+.lookup-preview > * { padding: .32rem .6rem; overflow-wrap: anywhere; }
+.lookup-preview > :nth-child(-n+2) { background: #eaf0f8; padding-block: .6rem; }
+.lookup-preview > :nth-child(n+3) { border-top: 1px solid var(--line); }
+.lookup-preview > :nth-child(even) { text-align: right; font-variant-numeric: tabular-nums; }
+.lookup-rows {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: .4rem;
+  margin-bottom: .7rem;
+}
+.lookup-rows input, .lookup-identity :is(input, select) { width: 100%; min-width: 0; min-height: 2.7rem; }

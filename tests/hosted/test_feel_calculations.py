@@ -305,3 +305,51 @@ def test_fpl_pinned_year_and_conditional_evaluation(monkeypatch):
 def test_fpl_rejects_invalid_or_excessive_requests(formula):
     with pytest.raises(FeelError):
         run_feel([expression(formula)], {}, {})
+
+
+def test_rule_lookup_tables_survive_publishing_and_stay_private(hosted):
+    _, _, _, client, as_user, _ = hosted
+    as_user("alice")
+    rule = example()
+    rule["lookup_tables"] = [{"key": "fees", "rows": [
+        {"match": "0", "value": 0}, {"match": "2", "value": 49.5},
+    ]}]
+    rule["computed_facts"][0]["expression"] = 'lookup("fees", weekly_pay)'
+    bot = save(client, create(client), rule)
+    path = f"/api/bots/{bot['id']}"
+    assert "lookup_tables" in client.get(path + "/workspace").text
+    client.post(path + "/publish", json={"version": bot["version"]}).raise_for_status()
+    public = f"/api/public/bots/{bot['id']}"
+    details = client.get(public).json()
+    assert "lookup_tables" not in str(details)
+    body = {"action": "run", "confirmed": True, "snapshot": details["rule_snapshot"], "key": rule["key"]}
+    for num, amount in [(0, 0), (2, 49.5), (3, None)]:
+        result = client.post(public + "/rule-check", json={
+            **body, "facts": {"weekly_pay": num, "other": 0},
+        }).json()
+        if amount is None:
+            assert result["status"] == "calculation_unavailable"
+            assert "issue" not in result
+        else:
+            assert result["calculated"][-1]["value"] == amount
+
+
+def test_lookup_table_text_result_defaults_and_literal_names():
+    tables = [{"key": "labels", "rows": [{"match": "a", "value": "First"}]}]
+    formula = expression('lookup("labels", lower case(code), "Other")', "text")
+    for code, expected in [("A", "First"), ("B", "Other")]:
+        assert run_feel([formula], {"code": code}, {}, tables=tables)["derived_value"] == expected
+    for text in ['lookup(code, "a")', 'lookup("absent", code)', 'lookup("labels")']:
+        with pytest.raises(FeelError):
+            run_feel([expression(text)], {"code": "labels"}, {}, tables=tables, syntax_only=True)
+
+
+def test_lookup_table_keys_and_result_types_are_unambiguous():
+    table = {"key": "cost", "rows": [{"match": "a", "value": 23}]}
+    for other in [{"match": " a ", "value": 45}, {"match": "b", "value": "text"}]:
+        with pytest.raises(ValueError):
+            DecisionRule.model_validate({**example(), "lookup_tables": [
+                {**table, "rows": [*table["rows"], other]},
+            ]})
+    with pytest.raises(ValueError):
+        DecisionRule.model_validate({**example(), "lookup_tables": [table, table]})

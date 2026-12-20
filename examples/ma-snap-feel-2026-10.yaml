@@ -67,6 +67,36 @@ asklit_workspace:
             label: Utility allowance
             type: text
             question: Which highest utility allowance applies? Enter heating (heat or AC), nonheating (other utilities such as electricity), phone (telephone only), or none.
+        lookup_tables:
+          - key: pay_periods
+            rows:
+              - {match: "weekly", value: 4.333}
+              - {match: "biweekly", value: 2.17}
+              - {match: "monthly", value: 1}
+          - key: utilities
+            rows:
+              - {match: "heating", value: 945}
+              - {match: "nonheating", value: 575}
+              - {match: "phone", value: 66}
+              - {match: "none", value: 0}
+          - key: deductions
+            rows:
+              - {match: "1", value: 217}
+              - {match: "2", value: 217}
+              - {match: "3", value: 217}
+              - {match: "4", value: 229}
+              - {match: "5", value: 268}
+              - {match: "6", value: 308}
+          - key: allotments
+            rows:
+              - {match: "1", value: 306}
+              - {match: "2", value: 562}
+              - {match: "3", value: 808}
+              - {match: "4", value: 1023}
+              - {match: "5", value: 1217}
+              - {match: "6", value: 1463}
+              - {match: "7", value: 1616}
+              - {match: "8", value: 1841}
         computed_facts:
           - key: valid_amounts
             label: Valid dollar amounts
@@ -86,28 +116,25 @@ asklit_workspace:
             label: Recognized pay schedules
             type: boolean
             expression: >-
-              list contains(["weekly", "biweekly", "monthly"], lower case(earned_period))
-              and list contains(["weekly", "biweekly", "monthly"], lower case(other_period))
+              lookup("pay_periods", lower case(earned_period), 0) > 0
+              and lookup("pay_periods", lower case(other_period), 0) > 0
           - key: utility_allowance
             label: Utility allowance ($)
             type: number
             expression: >-
-              if lower case(utilities) = "heating" then 945
-              else if lower case(utilities) = "nonheating" then 575
-              else if lower case(utilities) = "phone" then 66
-              else if lower case(utilities) = "none" then 0 else -1
+              lookup("utilities", lower case(utilities), -1)
           - key: converted_earned
             label: Monthly wages ($)
             type: number
             expression: >-
-              if valid_amounts then decimal(earned *
-              (if lower case(earned_period) = "weekly" then 4.333 else if lower case(earned_period) = "biweekly" then 2.17 else 1), 5) else 0
+              if valid_amounts and valid_periods
+              then decimal(earned * lookup("pay_periods", lower case(earned_period)), 5) else 0
           - key: converted_other
             label: Other monthly income ($)
             type: number
             expression: >-
-              if valid_amounts then decimal(other *
-              (if lower case(other_period) = "weekly" then 4.333 else if lower case(other_period) = "biweekly" then 2.17 else 1), 5) else 0
+              if valid_amounts and valid_periods
+              then decimal(other * lookup("pay_periods", lower case(other_period)), 5) else 0
           - key: monthly_earned
             label: Rounded wages ($)
             type: number
@@ -143,8 +170,7 @@ asklit_workspace:
             label: Standard deduction ($)
             type: number
             expression: >-
-              if household_size <= 3 then 217 else if household_size = 4 then 229
-              else if household_size = 5 then 268 else 308
+              if valid_household then lookup("deductions", min([household_size, 6])) else 0
           - key: medical_deduction
             label: Medical deduction ($)
             type: number
@@ -179,11 +205,9 @@ asklit_workspace:
             label: Maximum monthly benefit ($)
             type: number
             expression: >-
-              if not(valid_household) then 0 else if household_size = 1 then 306 else if household_size = 2 then 562
-              else if household_size = 3 then 808 else if household_size = 4 then 1023
-              else if household_size = 5 then 1217 else if household_size = 6 then 1463
-              else if household_size = 7 then 1616 else if household_size >= 18 then 3887
-              else 1841 + (household_size - 8) * 225
+              if not(valid_household) then 0
+              else if household_size >= 18 then 3887
+              else lookup("allotments", min([household_size, 8])) + max([0, household_size - 8]) * 225
           - key: estimated_benefit
             label: Monthly benefit ($)
             type: number

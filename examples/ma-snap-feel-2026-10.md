@@ -29,6 +29,19 @@ Enter these answers in **Test this rule**. Use the same monthly expenses for all
 - **Ineligible under the example’s income test.** Change wages to $5,000. Gross income exceeds the two-person guideline.
 - **Undetermined.** Keep wages at $5,000 and change older or disabled member to Yes. This household needs a separate asset and net income review.
 
+## Edit the schedules
+
+In **Lookup tables**, select **utilities** to see how the monthly utility allowance is chosen. The formula `lookup("utilities", lower case(utilities), -1)` matches the household’s answer to one row.
+
+| Match | Allowance |
+| --- | ---: |
+| heating | $945 |
+| nonheating | $575 |
+| phone | $66 |
+| none | $0 |
+
+An unknown category returns −1 so the decision table asks for a recognized category. The other three tables hold pay frequency multipliers, standard deductions and maximum allotments. Edit a row and choose **Apply** to test a different amount in your draft.
+
 ## How the table works
 
 The first column uses `screening` to identify input errors, income limits and cases for review. The second checks whether `estimated_benefit` is positive. The answer uses `${{estimated_benefit}} per month` to format the numeric result. Zero sends the household to a review or income-test answer.

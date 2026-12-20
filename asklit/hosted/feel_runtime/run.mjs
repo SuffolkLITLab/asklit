@@ -24,12 +24,12 @@ const allowed = new Set([
 const safeKey = /^[a-z][a-z0-9_]{0,39}$/;
 const reserved = new Set([...functions, "date", "duration", "true", "false", "null", "constructor", "prototype"]);
 
-function validate(text, context) {
+function validate(text, context, tables) {
   if (typeof text !== "string" || text.length > 500) throw new Error("Use a FEEL expression of at most 500 characters.");
   const tree = parseExpression(text, context);
   let count = 0;
   let height = 0;
-  let usesFpl = false;
+  const extensions = new Set();
   tree.iterate({
     enter(node) {
       count++;
@@ -48,13 +48,20 @@ function validate(text, context) {
       if (node.name === "FunctionInvocation") {
         const target = node.node.firstChild;
         const name = target && text.slice(target.from, target.to);
-        if (name === "fpl") {
-          usesFpl = true;
+        if (name === "fpl" || name === "lookup") {
+          extensions.add(name);
           const args = node.node.getChild("PositionalParameters");
           let arity = 0;
           for (let arg = args?.firstChild; arg; arg = arg.nextSibling) arity++;
-          if (arity < 1 || arity > 3 || Object.hasOwn(context, name))
-            throw new Error("Use fpl(household_size, year, state) without a variable named fpl.");
+          if (Object.hasOwn(context, name)) throw new Error("Rename the variable named " + name + " to use this function.");
+          if (name === "lookup") {
+            const first = args?.firstChild;
+            if (arity < 2 || arity > 3 || first?.name !== "StringLiteral")
+              throw new Error('Use lookup("table_name", input) with an optional third default value.');
+            if (!tables.has(text.slice(first.from + 1, first.to - 1)))
+              throw new Error("Choose a lookup table defined in this rule.");
+          } else if (arity < 1 || arity > 3)
+            throw new Error("Use fpl(household_size, year, state).");
         } else if (!["VariableName", "SpecialFunctionName"].includes(target?.name) ||
             (!functions.has(name) && !additionalFunctions.has(name)) || Object.hasOwn(context, name)) {
           throw new Error("Use one of the supported, deterministic FEEL functions.");
@@ -85,7 +92,7 @@ function validate(text, context) {
     },
     leave() { height--; },
   });
-  return { tree, usesFpl };
+  return { tree, extensions };
 }
 
 function checkedValue(text, tree, context) {
@@ -187,14 +194,30 @@ function guidelineLookup(answers) {
   };
 }
 
+function tableLookup(tables) {
+  return function lookup(name, input, fallback) {
+    if (typeof input !== "number" && typeof input !== "string")
+      throw new Error("Look up a number or text value.");
+    const table = tables.get(name);
+    const key = String(input).trim();
+    if (table.has(key)) return table.get(key);
+    if (fallback !== undefined) return fallback;
+    throw new Error("No matching entry in " + name + ". Add a row or supply a default.");
+  };
+}
+
 let raw = "";
 let current = null;
 try {
   for await (const chunk of process.stdin) {
     raw += chunk;
-    if (raw.length > 24000) throw new Error("The rule input is too large.");
+    if (raw.length > 200000) throw new Error("The rule input is too large.");
   }
-  const { expressions, facts, syntaxOnly, types, guidelines = [] } = JSON.parse(raw);
+  const { tables: definitions = [], ...request } = JSON.parse(raw);
+  if (JSON.stringify(request).length > 24000) throw new Error("The rule input is too large.");
+  const { expressions, facts, syntaxOnly, types, guidelines = [] } = request;
+  const tables = new Map(definitions.map(table =>
+    [table.key, new Map(table.rows.map(row => [row.match, row.value]))]));
   if (!Array.isArray(expressions) || expressions.length > 20 || !facts || Array.isArray(facts))
     throw new Error("Invalid FEEL request.");
   const context = Object.create(null);
@@ -204,16 +227,17 @@ try {
     context[key] = !syntaxOnly && types[key] === "date" ? parseDate(value) : value;
   }
   const values = Object.create(null);
-  const fpl = guidelineLookup(guidelines);
+  const available = { fpl: guidelineLookup(guidelines), lookup: tableLookup(tables) };
   for (const {key, type, expression} of expressions) {
     current = key;
     if (!safeKey.test(key) || reserved.has(key) || Object.hasOwn(context, key))
       throw new Error("Use a unique variable name that is not a FEEL keyword or function.");
-    const { tree, usesFpl } = validate(expression, context);
+    const { tree, extensions } = validate(expression, context, tables);
     if (syntaxOnly) {
       context[key] = 0;
     } else {
-      const scope = usesFpl ? Object.assign(Object.create(null), context, { fpl }) : context;
+      const scope = extensions.size ? Object.assign(Object.create(null), context) : context;
+      for (const name of extensions) scope[name] = available[name];
       const value = typed(type, checkedValue(expression, tree, scope));
       context[key] = value;
       // Keep native values for later FEEL expressions and scalar traces for chat.

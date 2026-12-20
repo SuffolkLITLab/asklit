@@ -192,3 +192,15 @@ def test_rule_examples_copy_only_the_table(hosted, rule, simple):
         "version": draft["version"], "config": {**config, "built_in_checks": ["massachusetts_snap_estimate"]},
     }).status_code == 422
     assert not calls
+
+
+@pytest.mark.parametrize("utilities, amount", [
+    ("Heating", 945), ("nonheating", 575), ("phone", 66), ("none", 0), ("unknown", -1),
+])
+def test_utility_lookup(rule, utilities, amount):
+    result, values = calculate(rule, utilities=utilities)
+    assert values["utility_allowance"] == amount
+    if amount < 0:
+        assert result["answer"].startswith("Undetermined")
+    else:
+        assert values["estimated_benefit"] == 562

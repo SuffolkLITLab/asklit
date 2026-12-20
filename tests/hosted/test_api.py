@@ -615,6 +615,7 @@ def test_studio_editor_tab_order_and_section_layout(hosted):
     for required in ("prompt", "prompt-examples", "starters", "uploads-enabled", "upload-prompt"):
         assert required in prompt_ids
     assert {"open-tools", "open-rules", "insert-today-token"} <= set(prompt_ids)
+    assert prompt_ids.index("upload-prompt") < prompt_ids.index("open-tools") < prompt_ids.index("open-rules")
     assert "Use tools</button>" in response.text and "Use rules</button>" in response.text
     assert 'href="https://www.omg.org/dmn/"' in response.text
     assert "builtin-deadline" not in parser.all_ids

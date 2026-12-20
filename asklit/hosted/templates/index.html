@@ -126,17 +126,6 @@
     </div>
     <div id="tab-prompt" class="panel tab" hidden>
       <p class="muted"><a href="https://assemblyline.suffolklitlab.org/docs/asklits/studio-sources#write-instructions" target="_blank" rel="noopener">Help with instructions and topics</a></p>
-      <div class="assistant-features">
-        <strong>Across all prompts</strong>
-        <div>
-          <button type="button" id="open-tools" aria-controls="tab-tools" aria-describedby="tools-purpose">Use tools</button>
-          <span id="tools-purpose">Run calculations or look up information from a service.</span>
-        </div>
-        <div>
-          <button type="button" id="open-rules" aria-controls="tab-rules" aria-describedby="rules-purpose">Use rules</button>
-          <span id="rules-purpose">Check eligibility or apply a legal rule using a decision table.</span>
-        </div>
-      </div>
       <label for="profile">Prompt name</label>
       <div class="toolbar prompt-toolbar"><select id="profile"></select><button id="add-profile" type="button" class="quiet">Add prompt</button><button id="prompt-examples" type="button" class="secondary">Start with an example</button></div>
       <label>Instructions the AskLit AI should follow (prompt)<textarea id="prompt" rows="12" maxlength="30000" aria-describedby="prompt-help"></textarea></label>
@@ -163,6 +152,17 @@
           <p class="muted">Up to 3 files, 5 MB each, 40 PDF pages, and 30,000 extracted characters per conversation. Changes apply after publishing.</p>
         </div>
       </section>
+      <div class="assistant-features">
+        <strong>Across all prompts</strong>
+        <div>
+          <button type="button" class="secondary" id="open-tools" aria-controls="tab-tools" aria-describedby="tools-purpose">Use tools</button>
+          <span id="tools-purpose">Run calculations or look up information from a service.</span>
+        </div>
+        <div>
+          <button type="button" class="secondary" id="open-rules" aria-controls="tab-rules" aria-describedby="rules-purpose">Use rules</button>
+          <span id="rules-purpose">Check eligibility or apply a legal rule using a decision table.</span>
+        </div>
+      </div>
     </div>
     <div id="tab-appearance" class="panel tab" hidden>
       <h2>Title &amp; gallery</h2>

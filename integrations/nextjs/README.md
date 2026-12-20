@@ -10,7 +10,7 @@ the hosted AskLit public API and is compatible with `output: 'export'`.
 3. Set `NEXT_PUBLIC_ASKLIT_API_URL=https://YOUR-ASKLIT-HOST` when building Next.js.
    This is a public API origin, not a secret. Never put model keys or SSO secrets
    in a `NEXT_PUBLIC_` variable.
-4. Copy `AskLitChat.tsx`, `AskLitVoiceControls.tsx`, `asklitVoice.js`, and `voice-status.css` into the same frontend component directory. Copy `asklit-voice-worklet.js` into `public/`. Pass a published bot ID:
+4. Copy `AskLitChat.tsx`, `AskLitInstructorNotes.tsx`, `AskLitVoiceControls.tsx`, `asklitVoice.js`, and `voice-status.css` into the same frontend component directory. Copy `asklit-voice-worklet.js` into `public/`. Pass a published bot ID:
 
 ```tsx
 <AskLitChat botId="THE_32_CHARACTER_BOT_ID" />
@@ -34,6 +34,11 @@ passages as text. It keeps conversation capabilities only in memory, sends them
 in an Authorization header, and omits cookies. Navigating away loses local
 conversation access; server retention cleanup still applies. No API token is
 put in a URL, local storage, or generated HTML.
+
+Automatic tool results include resource links in the embedded chat. When a
+tool needs additional answers or permission, the component links to the
+hosted AskLit. Participants start the check there under **Tools and rules**.
+The new tab starts a separate session and may require sign-in.
 
 The API chain is:
 

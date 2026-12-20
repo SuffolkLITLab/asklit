@@ -134,7 +134,11 @@ for the second row, and **No, Yes, No** for ordinary damages.
 
 Authors can attach up to eight tables to an AskLit. They define typed
 facts, the question to ask if a fact is missing, ordered rows, and an answer
-for no match. The table tester evaluates supplied facts without a model call.
+for no match. Each row gives one answer. Choose **Any** to leave a fact
+unrestricted, or select a cell to set its conditions. To enter a range, choose
+**Add another comparison** in the same cell. The first matching row wins.
+**Otherwise** supplies the answer if every row fails. **Test this rule**
+highlights the matching row and shows the answer without a model call.
 
 Choose **Rules → Draft rule with AI** to describe a complete table. Include
 the criteria and what to say for each outcome. **Generate draft** sends

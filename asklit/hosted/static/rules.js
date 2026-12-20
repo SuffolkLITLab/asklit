@@ -249,6 +249,273 @@ function renderRules(message = "") {
     dialog.showModal();
   }
 
+  const showAll = new WeakSet();
+
+  function tableDialog(title) {
+    const dialog = el("dialog", undefined, "rule-draft-dialog");
+    dialog.setAttribute("aria-label", title);
+    const heading = el("div", undefined, "dialog-header");
+    heading.append(el("h2", title), action("Close", () => dialog.close(), "quiet"));
+    dialog.append(heading);
+    dialog.addEventListener("close", () => dialog.remove(), {once: true});
+    document.body.append(dialog);
+    return dialog;
+  }
+
+  // Keep comparisons on the same fact together, e.g. age >= 18 and age < 65.
+  function editCell(row, fact, matches, number, apply) {
+    const dialog = tableDialog("Row " + number + " · " + (fact.label || fact.key));
+    const form = el("form");
+    dialog.append(form);
+    const limits = 8 - row.conditions.length + matches.length;
+    const entries = [];
+    const list = el("div");
+    const add = action("Add another comparison", () => append().focus());
+    const buttons = el("div", undefined, "actions dialog-actions");
+    const save = el("button", "Apply");
+    buttons.append(save, action("Use any value", () => {
+      dialog.close();
+      apply([]);
+    }, "secondary"));
+    form.append(list, add, buttons);
+    function append(condition = {}) {
+      const group = el("div", undefined, "rule-comparison");
+      const comparison = el("select");
+      comparison.setAttribute("aria-label", "Comparison");
+      const choices = ["number", "date"].includes(fact.type) ? ops : ops.slice(0, 2);
+      for (const [value, label] of choices) option(comparison, value, label);
+      comparison.value = condition.op || "equals";
+      const input = el(fact.type === "boolean" ? "select" : "input");
+      if (fact.type === "boolean") {
+        option(input, "true", "Yes");
+        option(input, "false", "No");
+      } else {
+        input.type = fact.type;
+        if (fact.type === "number") input.step = "any";
+        if (fact.type === "text") input.maxLength = 160;
+      }
+      input.required = true;
+      input.setAttribute("aria-label", "Value");
+      input.value = condition.value ?? (fact.type === "boolean" ? "true" : "");
+      const remove = action("Remove", () => {
+        group.remove();
+        entries.splice(entries.indexOf(entry), 1);
+        update();
+        add.focus();
+      }, "quiet");
+      const entry = {comparison, input, remove};
+      entries.push(entry);
+      group.append(comparison, input, remove);
+      list.append(group);
+      update();
+      return input;
+    }
+    function update() {
+      add.disabled = entries.length >= limits;
+      for (const entry of entries) entry.remove.hidden = entries.length === 1;
+    }
+    if (matches.length) matches.forEach(append);
+    else append();
+    form.onsubmit = (event) => {
+      event.preventDefault();
+      const next = entries.map(({comparison, input}) => ({
+        field: fact.key, op: comparison.value,
+        value: fact.type === "number" ? input.valueAsNumber :
+          fact.type === "boolean" ? input.value === "true" : input.value,
+      }));
+      dialog.close();
+      apply(next);
+    };
+    dialog.showModal();
+    entries[0].input.focus();
+  }
+
+  function decisionTable(rule, i, key, allFacts) {
+    const section = el("fieldset", undefined, "rule-section rule-decisions");
+    section.append(el("legend", "Decision table"));
+    const intro = el("p");
+    intro.append(el("strong", "Each row gives one answer. "),
+      "AskLit reads from top to bottom and uses the first row where all conditions match. “Any” accepts every value.");
+    section.append(intro);
+    const available = allFacts.filter(tableFact);
+    const used = available.filter(f => rule.rows.some(row => row.conditions.some(c => c.field === f.key)));
+    const compact = available.length > 4 && used.length && used.length < available.length;
+    const columns = compact && !showAll.has(rule) ? used : available;
+    if (compact) {
+      const toggle = el("label", undefined, "choice");
+      const check = el("input");
+      check.type = "checkbox";
+      check.id = key + "-all-columns";
+      check.checked = showAll.has(rule);
+      check.onchange = () => {
+        if (check.checked) showAll.add(rule);
+        else showAll.delete(rule);
+        draw();
+        $(check.id).focus();
+      };
+      toggle.append(check, "Show all " + available.length + " facts, including unused facts");
+      section.append(toggle);
+    }
+    const viewport = el("div", undefined, "rule-table-scroll");
+    viewport.tabIndex = 0;
+    const table = el("table", undefined, "rule-table");
+    table.setAttribute("aria-label", "Decision table for " + (rule.title || "rule " + (i + 1)));
+    const width = Math.max(1, columns.length);
+    table.style.setProperty("--conditions-width", (width * 8.5 + 3.6) + "rem");
+    const head = el("thead");
+    const band = el("tr");
+    const order = el("th", "Row", "rule-order");
+    order.scope = "col";
+    order.rowSpan = 2;
+    const when = el("th", "If all conditions match", "rule-if");
+    when.colSpan = width;
+    when.scope = "colgroup";
+    const then = el("th", "Then give this answer", "rule-then");
+    then.scope = "col";
+    then.rowSpan = 2;
+    band.append(order, when, then);
+    const labels = el("tr");
+    if (!columns.length) labels.append(el("th", "Add a fact above to define conditions."));
+    for (const fact of columns) {
+      const th = el("th", fact.label || fact.key);
+      th.scope = "col";
+      labels.append(th);
+    }
+    head.append(band, labels);
+    const body = el("tbody");
+    function answerCell(label, value, id, change) {
+      const cell = el("td", undefined, "rule-answer");
+      const wrapper = el("div", undefined, "rule-answer-box");
+      const input = el("textarea");
+      input.id = id;
+      input.rows = 2;
+      input.maxLength = 1000;
+      input.setAttribute("aria-label", label);
+      input.value = value;
+      wrapper.dataset.answer = value;
+      input.oninput = () => mutate(() => {
+        wrapper.dataset.answer = input.value;
+        change(input.value);
+      });
+      wrapper.append(input);
+      cell.append(el("span", "Answer", "rule-mobile-label"), wrapper);
+      return cell;
+    }
+    if (!rule.rows.length) {
+      const blank = el("tr");
+      const cell = el("td", "Add a row to pair conditions with an answer.", "rule-blank");
+      cell.colSpan = width + 2;
+      blank.append(cell);
+      body.append(blank);
+    }
+    rule.rows.forEach((row, j) => {
+      const number = j + 1;
+      const rowId = key + "-row-" + j;
+      const tr = el("tr");
+      const index = el("th", undefined, "rule-order");
+      index.scope = "row";
+      const menu = action("•••", () => {
+        const dialog = tableDialog("Row " + number);
+        const buttons = el("div", undefined, "actions");
+        function move(offset) {
+          dialog.close();
+          const target = j + offset;
+          refresh(() => {
+            [rule.rows[target], rule.rows[j]] = [row, rule.rows[target]];
+          }, key + "-row-" + target + "-menu");
+        }
+        if (j) buttons.append(action("Move up", () => move(-1)));
+        if (number < rule.rows.length) buttons.append(action("Move down", () => move(1)));
+        const revise = action("Revise with AI", () => {
+          dialog.close();
+          draftRule(rule, i, row, menu.id);
+        });
+        revise.disabled = !rule.fields.length;
+        buttons.append(revise, action("Remove row", () => {
+          dialog.close();
+          refresh(() => rule.rows.splice(j, 1), key + "-add-row");
+        }, "secondary danger"));
+        dialog.append(buttons);
+        dialog.showModal();
+      }, "quiet");
+      menu.id = rowId + "-menu";
+      menu.title = "Row " + number + " actions";
+      menu.setAttribute("aria-label", menu.title);
+      menu.setAttribute("aria-haspopup", "dialog");
+      index.append(el("span", "Row ", "rule-mobile-label"), String(number), menu);
+      if (!row.conditions.length && number < rule.rows.length) {
+        section.append(el("p", "Row " + number + " matches every case. Add a condition or move it to the end.", "error"));
+      }
+      tr.append(index);
+      if (!columns.length) tr.append(el("td", "Always matches"));
+      columns.forEach(fact => {
+        const cell = el("td", undefined, "rule-input");
+        const id = rowId + "-fact-" + allFacts.indexOf(fact);
+        const matches = row.conditions.filter(c => c.field === fact.key);
+        const apply = next => refresh(() => {
+          row.conditions = [...row.conditions.filter(c => c.field !== fact.key), ...next];
+        }, id);
+        const label = fact.label || fact.key;
+        const locked = !matches.length && row.conditions.length >= 8;
+        let control;
+        if (fact.type === "boolean" && matches.length <= 1) {
+          control = el("select");
+          option(control, "", "Any");
+          option(control, "true", "Yes");
+          option(control, "false", "No");
+          if (matches.length) {
+            const c = matches[0];
+            control.value = String(c.op === "equals" ? c.value : !c.value);
+          }
+          control.onchange = () => apply(control.value === "" ? [] :
+            [{field: fact.key, op: "equals", value: control.value === "true"}]);
+        } else {
+          const summary = matches.map(c => ops.find(([op]) => op === c.op)[1] + " " + c.value).join(" and ");
+          control = action(summary || "Any", () => editCell(row, fact, matches, number, apply), "secondary");
+          control.setAttribute("aria-haspopup", "dialog");
+        }
+        control.id = id;
+        control.disabled = locked;
+        if (locked) control.title = "A row can have up to eight conditions.";
+        control.classList.add(matches.length ? "has-condition" : "any-condition");
+        control.setAttribute("aria-label", "Row " + number + ", " + label +
+          (control.tagName === "BUTTON" ? ", " + control.textContent : ""));
+        cell.append(el("span", label, "rule-mobile-label"), control);
+        tr.append(cell);
+      });
+      tr.append(answerCell("Answer for row " + number, row.answer, rowId, v => row.answer = v));
+      body.append(tr);
+    });
+    const foot = el("tfoot");
+    const fallback = el("tr");
+    const otherwise = el("th");
+    otherwise.scope = "row";
+    otherwise.colSpan = width + 1;
+    const fallbackLabel = el("div", "Otherwise", "rule-otherwise");
+    fallbackLabel.append(el("span", "When no row matches", "muted"));
+    otherwise.append(fallbackLabel);
+    fallback.append(otherwise, answerCell("Answer when no row matches", rule.fallback,
+      key + "-fallback", v => rule.fallback = v));
+    foot.append(fallback);
+    table.append(head, body, foot);
+    viewport.append(table);
+    section.append(viewport);
+    const addRow = action("Add row", () => {
+      const last = rule.rows.at(-1);
+      const at = last && !last.conditions.length ? rule.rows.length - 1 : rule.rows.length;
+      refresh(() => rule.rows.splice(at, 0, {conditions: [], answer: ""}), key + "-row-" + at);
+    });
+    addRow.id = key + "-add-row";
+    addRow.disabled = rule.rows.length >= 20;
+    const describe = action("Describe a row", () => draftRule(rule, i, null, key + "-describe"));
+    describe.id = key + "-describe";
+    describe.disabled = !rule.fields.length || rule.rows.length >= 20;
+    const actions = el("div", undefined, "actions");
+    actions.append(addRow, describe);
+    section.append(actions);
+    return section;
+  }
+
   function draw() {
     root.replaceChildren();
     rules.forEach((rule, i) => {
@@ -261,20 +528,26 @@ function renderRules(message = "") {
       field(identity, "Rule ID", rule.key, (v) => mutate(() => rule.key = v));
       field(panel, "When to use this rule", rule.description, (v) => mutate(() => rule.description = v));
 
+      function factIdentity(group, fact) {
+        const label = field(group, "Label", fact.label, v => mutate(() => fact.label = v));
+        const identifier = field(group, "Fact ID", fact.key, v => mutate(() => {
+          for (const row of rule.rows) for (const c of row.conditions) if (c.field === fact.key) c.field = v;
+          fact.key = v;
+        }));
+        label.onchange = identifier.onchange = () => {
+          const next = decisionTable(rule, i, key, allFacts);
+          decisions.replaceWith(next);
+          decisions = next;
+        };
+        return label;
+      }
+
       const facts = el("fieldset", undefined, "rule-section");
       facts.append(el("legend", "Facts to ask for"));
       rule.fields.forEach((fact, j) => {
         const group = el("fieldset", undefined, "rule-fact");
         group.append(el("legend", "Fact " + (j + 1)));
-        field(group, "Label", fact.label, (v) => mutate(() => fact.label = v)).id = key + "-fact-" + j;
-        field(group, "Fact ID", fact.key, (v) => mutate(() => {
-          for (const row of rule.rows) for (const c of row.conditions) if (c.field === fact.key) c.field = v;
-          const old = fact.key;
-          fact.key = v;
-          group.parentElement.parentElement.querySelectorAll("[data-rule-fact] option").forEach((entry) => {
-            if (entry.value === old) entry.value = v;
-          });
-        }));
+        factIdentity(group, fact).id = key + "-fact-" + j;
         field(group, "Question if missing", fact.question, (v) => mutate(() => fact.question = v));
         field(group, "Type", fact.type, (v) => refresh(() => {
           fact.type = v;
@@ -319,15 +592,7 @@ function renderRules(message = "") {
       calculated.forEach((fact, j) => {
         const group = el("fieldset", undefined, "rule-fact");
         group.append(el("legend", "Calculation " + (j + 1)));
-        field(group, "Label", fact.label, (v) => mutate(() => fact.label = v));
-        field(group, "Fact ID", fact.key, (v) => mutate(() => {
-          for (const row of rule.rows) for (const c of row.conditions) if (c.field === fact.key) c.field = v;
-          const old = fact.key;
-          fact.key = v;
-          panel.querySelectorAll("[data-rule-fact] option").forEach((entry) => {
-            if (entry.value === old) entry.value = v;
-          });
-        }));
+        factIdentity(group, fact);
         const typeSelect = field(group, "Type", fact.type, (v) => refresh(() => {
           fact.type = v;
           for (const row of rule.rows) for (const c of row.conditions) if (c.field === fact.key) {
@@ -368,103 +633,7 @@ function renderRules(message = "") {
       calcs.append(addCalc);
       panel.append(calcs);
 
-      const decisions = el("fieldset", undefined, "rule-section");
-      decisions.append(el("legend", "Decision table"));
-      const viewport = el("div", undefined, "rule-table-scroll");
-      viewport.setAttribute("role", "region");
-      viewport.setAttribute("aria-label", "Decision rows for " + (rule.title || "rule " + (i + 1)));
-      viewport.tabIndex = 0;
-      const table = el("table", undefined, "rule-table");
-      table.append(el("caption", "The first row whose conditions all match supplies the answer."));
-      const head = el("thead");
-      const headings = el("tr");
-      for (const title of ["Order", "Conditions", "Answer", "Row actions"]) {
-        const heading = el("th", title);
-        heading.scope = "col";
-        headings.append(heading);
-      }
-      head.append(headings);
-      const body = el("tbody");
-      if (!rule.rows.length) {
-        const blank = el("tr");
-        const cell = el("td", "No rows yet.");
-        cell.colSpan = 4;
-        blank.append(cell);
-        body.append(blank);
-      }
-      rule.rows.forEach((row, j) => {
-        const tr = el("tr");
-        const rowId = key + "-row-" + j;
-        const index = el("th", String(j + 1));
-        index.scope = "row";
-        const conditions = el("td");
-        const answer = el("td");
-        const actions = el("td", undefined, "rule-row-actions");
-        const answerInput = field(answer, "Answer for row " + (j + 1), row.answer,
-          (v) => mutate(() => row.answer = v), {multiline: true});
-        answerInput.id = rowId;
-        answerInput.parentElement.firstChild.replaceWith(el("span", "Answer for row " + (j + 1), "sr-only"));
-        if (!row.conditions.length) conditions.append(el("p", "Always matches", "muted"));
-        row.conditions.forEach((condition, k) => {
-          const conditionId = rowId + "-condition-" + k;
-          const controls = el("fieldset", undefined, "rule-condition");
-          controls.append(el("legend", "Condition " + (k + 1)));
-          const type = allFacts.find((f) => f.key === condition.field)?.type ?? "text";
-          const factSelect = field(controls, "Fact", condition.field, (v) => refresh(() => {
-            condition.field = v;
-            const nextType = allFacts.find((f) => f.key === v)?.type;
-            condition.value = nextType === "number" ? 0 : nextType === "boolean" ? false : "";
-            condition.op = "equals";
-          }, conditionId), {choices: allFacts.filter(tableFact).map((f) => [f.key, f.label || f.key])});
-          factSelect.id = conditionId;
-          factSelect.dataset.ruleFact = "";
-          field(controls, "Comparison", condition.op, (v) => mutate(() => condition.op = v), {choices: ["number", "date"].includes(type) ? ops : ops.slice(0, 2)});
-          field(controls, "Value", condition.value, (v) => mutate(() => {
-            condition.value = type === "number" ? (v === "" ? null : Number(v)) : type === "boolean" ? v === "true" : v;
-          }), type === "boolean" ? {choices: [["false", "No"], ["true", "Yes"]]} : {type});
-          const removeCondition = action("Remove condition", () => refresh(() => row.conditions.splice(k, 1), rowId + "-add"), "quiet");
-          removeCondition.setAttribute("aria-label", "Remove condition " + (k + 1) + " from row " + (j + 1));
-          controls.append(removeCondition);
-          conditions.append(controls);
-        });
-        const add = action("Add condition", () => {
-          const f = rule.fields[0];
-          if (!f) throw new Error("Add a fact first.");
-          refresh(() => row.conditions.push({field: f.key, op: "equals", value: f.type === "number" ? 0 : f.type === "boolean" ? false : ""}), rowId + "-condition-" + row.conditions.length);
-        });
-        add.id = rowId + "-add";
-        add.setAttribute("aria-label", "Add condition to row " + (j + 1));
-        conditions.append(add);
-        if (j > 0) {
-          const move = action("Move up", () => refresh(() => {
-            [rule.rows[j - 1], rule.rows[j]] = [rule.rows[j], rule.rows[j - 1]];
-          }, key + "-row-" + (j - 1)), "quiet");
-          move.setAttribute("aria-label", "Move up: row " + (j + 1));
-          actions.append(move);
-        }
-        const revise = action("Revise with AI", () => draftRule(rule, i, row, rowId + "-revise"), "quiet");
-        revise.id = rowId + "-revise";
-        revise.disabled = !rule.fields.length;
-        revise.setAttribute("aria-label", "Revise row " + (j + 1) + " with AI");
-        actions.append(revise);
-        const removeRow = action("Remove row", () => refresh(() => rule.rows.splice(j, 1), key + "-add-row"), "quiet");
-        removeRow.setAttribute("aria-label", "Remove row " + (j + 1));
-        actions.append(removeRow);
-        tr.append(index, conditions, answer, actions);
-        body.append(tr);
-      });
-      table.append(head, body);
-      viewport.append(table);
-      decisions.append(viewport);
-      const addRow = action("Add row", () => refresh(() => rule.rows.push({conditions: [], answer: ""}), key + "-row-" + rule.rows.length));
-      addRow.id = key + "-add-row";
-      const describe = action("Describe a row", () => draftRule(rule, i, null, key + "-describe"));
-      describe.id = key + "-describe";
-      describe.disabled = !rule.fields.length || rule.rows.length >= 20;
-      const rowActions = el("div", undefined, "actions");
-      rowActions.append(addRow, describe);
-      decisions.append(rowActions);
-      field(decisions, "Answer when no row matches", rule.fallback, (v) => mutate(() => rule.fallback = v));
+      let decisions = decisionTable(rule, i, key, allFacts);
       panel.append(decisions);
 
       const test = el("details", undefined, "rule-test");
@@ -477,15 +646,29 @@ function renderRules(message = "") {
       }
       const result = el("div");
       result.setAttribute("role", "status");
+      let testVersion = 0;
+      panel.addEventListener("input", () => {
+        testVersion++;
+        decisions.querySelector(".matched-row")?.classList.remove("matched-row");
+        result.replaceChildren();
+      });
       test.append(action("Run test", async () => {
         const values = Object.fromEntries([...inputs].filter(([, input]) => input.value !== "").map(([f, input]) =>
           [f.key, f.type === "number" ? input.valueAsNumber : f.type === "boolean" ? input.value === "true" : input.value]));
         result.textContent = "";
+        decisions.querySelector(".matched-row")?.classList.remove("matched-row");
+        const version = ++testVersion;
         const outcome = await api(path + "/test", "POST", {rule, facts: values});
+        if (version !== testVersion) return;
         result.textContent = outcome.status === "missing"
           ? "Still needed: " + outcome.missing.join(", ")
           : outcome.status === "calculation_unavailable" ? outcome.issue
-          : outcome.status === "no_match" ? "No row matched. " + (outcome.answer ?? "") : outcome.answer;
+          : outcome.answer;
+        if (outcome.row || outcome.status === "no_match") {
+          const match = outcome.row ? "tbody tr:nth-child(" + outcome.row + ")" : "tfoot tr";
+          decisions.querySelector(match)?.classList.add("matched-row");
+          result.prepend(el("strong", outcome.row ? "Row " + outcome.row + " matched. " : "Otherwise. "));
+        }
         if (outcome.calculated?.length) {
           const values = el("ul");
           outcome.calculated.forEach(({label, value}) => values.append(el("li", `${label}: ${value}`)));

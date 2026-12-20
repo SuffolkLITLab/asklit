@@ -49,6 +49,10 @@ models and their US inference profiles. No IAM administration, S3, or billing
 permissions are granted to the running service. Rotate its access key through
 IAM and update Fly secrets and private environment files together.
 
+New AskLITs use the first visible preset marked `"default": true` in
+`ASKLIT_MODELS_JSON`. If none is marked, Studio prefers `gpt-6.1-terra`
+when visible, then the first visible preset. Existing AskLITs keep their saved model.
+
 For [Bedrock Responses](https://docs.aws.amazon.com/bedrock/latest/userguide/inference-responses-api.html),
 the runtime user's inline `AskLitBedrockResponses` policy grants `bedrock:InvokeModel`
 on the account's `project/default` in `us-east-1`. Model access still requires the

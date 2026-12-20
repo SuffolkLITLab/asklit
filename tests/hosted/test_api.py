@@ -528,10 +528,22 @@ def test_conversation_can_be_deleted_after_unpublishing(hosted):
     assert result.status_code == 200
 
 
+def test_new_bot_prefers_visible_terra_and_preserves_existing_choice(hosted):
+    models = hosted[0].models
+    models["gpt-6.1-terra"] = {"model": "terra", "hidden": True}
+    existing = new_bot(hosted)
+    assert existing["config"]["model_preset"] == "default"
+
+    models["gpt-6.1-terra"]["hidden"] = False
+    assert new_bot(hosted)["config"]["model_preset"] == "gpt-6.1-terra"
+    saved = hosted[4]("alice").get(f"/api/bots/{existing['id']}")
+    assert saved.json()["config"]["model_preset"] == "default"
+
+
 def test_new_bot_uses_configured_default_model_preset(hosted):
     hosted[0].models.update(
         {
-            "first": {"model": "first-model"},
+            "gpt-6.1-terra": {"model": "terra"},
             "preferred": {"model": "preferred-model", "default": True},
         }
     )

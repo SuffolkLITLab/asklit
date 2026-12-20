@@ -843,6 +843,7 @@ function syncFeatureTab(name) {
   const enabled = $(name + "-enabled").checked;
   document.querySelector(`[data-tab="${name}"]`).hidden = !enabled;
   $("open-" + name).hidden = !enabled;
+  $("feature-model-note").hidden = !$("tools-enabled").checked && !$("rules-enabled").checked;
 }
 for (const name of ["tools", "rules"]) {
   $(name + "-enabled").onchange = () => syncFeatureTab(name);

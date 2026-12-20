@@ -1,20 +1,20 @@
-"""Run the importable SNAP pilot through the real FEEL evaluator and hosted routes."""
+"""Run the importable SNAP example through the FEEL evaluator and hosted routes."""
 
-from decimal import Decimal
 from pathlib import Path
 
 import pytest
 import yaml
 
 from asklit.hosted.rules import DecisionRule, evaluate
-from snap_reference import snap_estimate
 
 
 WORKSPACE = Path(__file__).resolve().parents[2] / "examples/ma-snap-feel-2026-10.yaml"
-MIXED = dict(
-    standard_case=True, monthly_earned=1516.70, monthly_other=350, child_support=50, dependent_care=80, rent=500,
+ZERO = dict(
+    household_size=2, older_or_disabled=False, homeless=False, utilities="nonheating",
+    earned=0, earned_period="monthly", other=0, other_period="monthly",
+    child_support=0, dependent_care=0, rent=0, medical=0,
 )
-ZERO = {key: (0 if key != "standard_case" else True) for key in MIXED}
+MIXED = {**ZERO, "earned": 1516.70, "other": 350, "child_support": 50, "dependent_care": 80, "rent": 500}
 
 
 @pytest.fixture(scope="module")
@@ -23,55 +23,83 @@ def rule():
     return DecisionRule.model_validate(read["hosted_decision_rules"][0]).model_dump()
 
 
-def python_estimate(facts):
-    def amount(key):
-        return Decimal(str(facts[key]))
-
-    return snap_estimate(dict(
-        ma=True, older_or_disabled=False, ipv=False, homeless_deduction=False,
-        household_size=2, utilities="nonheating",
-        monthly_earned=amount("monthly_earned"), monthly_unearned=amount("monthly_other"),
-        monthly_child_support_paid=facts["child_support"],
-        monthly_dependent_care=facts["dependent_care"], monthly_shelter=facts["rent"],
-    ))
+def calculate(rule, **facts):
+    result = evaluate(rule, {**ZERO, **facts})
+    assert "calculated" in result, result
+    return result, {field["key"]: item["value"] for field, item in
+                    zip(rule["computed_facts"], result["calculated"], strict=True)}
 
 
-@pytest.mark.parametrize("facts, amount, net", [
-    (MIXED, 337, 749.54),  # MLRI workbook raw $337.138; round the contribution upward.
-    (ZERO, 562, 0),
-    ({**MIXED, "rent": 1500}, 427, 447.36),  # capped shelter deduction
-    ({**ZERO, "monthly_other": 3607}, 25, 3390),
-    ({**ZERO, "monthly_other": 1367}, 217, 1150),  # 30% already a whole dollar
-    ({**ZERO, "monthly_other": 1367.01}, 216, 1150.01),
-    ({**ZERO, "monthly_earned": 1545.37, "rent": 500}, None, None),
+@pytest.mark.parametrize("facts, net, amount", [
+    (MIXED, 751, 336),
+    ({**MIXED, "rent": 1500}, 448, 427),
+    ({"other": 3606.49}, 3389, 25),
+    ({"other": 1367.01}, 1150, 217),  # Round income first (106 CMR 364.500).
+    ({"other": 1367.50}, 1151, 216),
+    ({"other": 1368}, 1151, 216),  # Round the contribution up (7 CFR 273.10).
+    # Six households previously outside the example, plus telephone-only costs.
+    ({"other": 1500, "rent": 400, "household_size": 1}, 950, 25),
+    ({"other": 1500, "rent": 400, "household_size": 3}, 950, 523),
+    ({"other": 1500, "rent": 400, "utilities": "Heating"}, 580, 388),
+    ({"other": 1500, "rent": 400, "utilities": "none"}, 1283, 177),
+    ({"other": 1500, "rent": 600, "utilities": "phone"}, 1259, 184),
+    ({"other": 1500, "rent": 400, "older_or_disabled": True, "medical": 100}, 717, 346),
+    ({"other": 1500, "homeless": True, "utilities": "none"}, 1077, 238),
 ])
-def test_feel_matches_decimal_calculator(rule, facts, amount, net):
-    result = evaluate(rule, facts)
-    assert result["row"] == 5, result
-    oracle = python_estimate(facts)
-    assert oracle["status"] == "estimate"
-    figures = [row["value"] for row in result["calculated"]]
-    assert figures[-2] == float(oracle["calculation"]["net_monthly"])
-    assert type(figures[-1]) is int
-    assert figures[-1] == oracle["monthly_benefit"]
-    assert f"${figures[-1]} per month" in result["answer"]
-    if amount is not None:
-        assert figures[-2:] == [net, amount]
+def test_estimates(rule, facts, net, amount):
+    result, values = calculate(rule, **facts)
+    assert values["net_income"] == net
+    assert type(values["estimated_benefit"]) is int
+    assert values["estimated_benefit"] == amount
+    assert f"${amount} per month" in result["answer"]
 
 
-@pytest.mark.parametrize("changes, row", [
-    ({"standard_case": False}, 1),
-    ({"monthly_earned": -1}, 2),
-    ({"rent": 1.001}, 2),
-    ({"child_support": 2000}, 3),
-    ({"monthly_other": 3607.01}, 4),
+@pytest.mark.parametrize("size, limit, maximum, deduction", [
+    (1, 2660, 306, 217), (2, 3607, 562, 217), (3, 4553, 808, 217),
+    (4, 5500, 1023, 229), (5, 6447, 1217, 268), (6, 7393, 1463, 308),
+    (7, 8340, 1616, 308), (8, 9287, 1841, 308), (9, 10234, 2066, 308),
+    (18, 18757, 3887, 308),
 ])
-def test_abstains_without_an_estimated_amount(rule, changes, row):
-    result = evaluate(rule, {**ZERO, **changes})
-    assert result.get("row") == row, result
-    assert result["answer"].startswith("Ineligible" if row == 4 else "Undetermined")
-    assert "per month" not in result["answer"] or row == 4
-    assert result["calculated"][-1]["value"] == 0
+def test_household_schedule(rule, size, limit, maximum, deduction):
+    _, values = calculate(rule, household_size=size)
+    assert values["gross_limit"] == limit
+    assert values["estimated_benefit"] == maximum
+    assert values["standard_deduction"] == deduction
+
+
+def test_income_periods_and_deductions(rule):
+    _, values = calculate(rule, earned=500, earned_period="Weekly", other=100, other_period="biweekly")
+    assert values["monthly_earned"] == 2167
+    assert values["monthly_other"] == 217
+    assert values["gross_income"] == 2384
+    for cost, deduction in [(35, 0), (36, 155), (190, 155), (200, 165)]:
+        _, values = calculate(rule, older_or_disabled=True, medical=cost, rent=2000, other=2000)
+        assert values["medical_deduction"] == deduction
+        assert values["shelter_deduction"] > 769
+    _, values = calculate(rule, homeless=True, other=1500, rent=1500)
+    assert values["shelter_deduction"] == 769
+
+
+@pytest.mark.parametrize("changes, reason", [
+    ({"household_size": 1.5}, "household"),
+    ({"household_size": 0}, "household"),
+    ({"medical": 50}, "household"),
+    ({"earned": -1}, "amounts"),
+    ({"rent": 1.001}, "amounts"),
+    ({"child_support": 0.01}, "support"),
+    ({"other_period": "sometimes"}, "periods"),
+    ({"utilities": "unknown"}, "utilities"),
+    ({"other": 3606.50}, "boundary"),
+    ({"other": 3607}, "boundary"),
+    ({"other": 3608}, "above"),
+    ({"other": 3608, "older_or_disabled": True}, "assets"),
+    ({"household_size": 3, "other": 4500}, "estimate"),  # no positive allotment
+])
+def test_abstains_without_an_estimated_amount(rule, changes, reason):
+    result, values = calculate(rule, **changes)
+    assert values["screening"] == reason
+    assert result["answer"].startswith("Ineligible" if reason == "above" else "Undetermined")
+    assert values["estimated_benefit"] == 0
     assert "$0 per month" not in result["answer"]
 
 
@@ -87,8 +115,8 @@ def test_import_test_publish_and_run_anonymously(hosted):
     bot = imported.json()["bot"]
     test = client.post(url + "/rules/test", json={"rule": bot["config"]["rules"][0], "facts": MIXED})
     test.raise_for_status()
-    assert test.json()["calculated"][-1]["value"] == 337
-    assert "$337 per month" in test.json()["answer"]
+    assert test.json()["calculated"][-1]["value"] == 336
+    assert "$336 per month" in test.json()["answer"]
     client.post(url + "/publish", json={"version": bot["version"]}).raise_for_status()
 
     client.cookies.clear()

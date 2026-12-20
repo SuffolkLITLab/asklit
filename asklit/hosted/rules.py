@@ -14,6 +14,8 @@ from .feel_calculations import FeelError, run_feel
 from .built_in_checks import FIELD_PARSERS, built_in_cards
 
 RULE_LIMIT = 8
+RULE_INPUT_LIMIT = 16
+RULE_CALCULATION_LIMIT = 20
 LIBRARY_LIMIT = 40
 Key = Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]{0,39}$")]
 Answer = Annotated[str, Field(min_length=1, max_length=1000)]
@@ -86,8 +88,8 @@ class DecisionRule(RuleData):
     key: Key
     title: str = Field(min_length=1, max_length=120)
     description: str = Field(min_length=1, max_length=300)
-    fields: list[RuleField] = Field(min_length=1, max_length=8)
-    computed_facts: list[CalculatedFact] = Field(default_factory=list, max_length=8)
+    fields: list[RuleField] = Field(min_length=1, max_length=RULE_INPUT_LIMIT)
+    computed_facts: list[CalculatedFact] = Field(default_factory=list, max_length=RULE_CALCULATION_LIMIT)
     rows: list[RuleRow] = Field(min_length=1, max_length=20)
     fallback: Answer
 
@@ -164,9 +166,9 @@ class RuleDraftRequest(RuleData):
 
 
 class RowDraftRequest(RuleDraftRequest):
-    calculated: list[DraftFact] = Field(default_factory=list, max_length=8)
+    calculated: list[DraftFact] = Field(default_factory=list, max_length=RULE_CALCULATION_LIMIT)
     description: str = Field(min_length=1, max_length=2000)
-    fields: list[RuleField] = Field(min_length=1, max_length=8)
+    fields: list[RuleField] = Field(min_length=1, max_length=RULE_INPUT_LIMIT)
     current_conditions: list[RuleCondition] = Field(default_factory=list, max_length=8)
 
     @model_validator(mode="after")
@@ -275,7 +277,7 @@ def suggest_rule(call, preset, request, reserve_repair):
             "Ask for missing criteria or ambiguous outcomes. Never invent policy, thresholds, "
             "exceptions or legal requirements. Use plain language for questions and answers. "
             "The description in the rule tells chat when to invoke it. Use short lowercase "
-            "snake_case keys starting with a letter. Use at most 8 inputs. Keep IDs under 40 "
+            f"snake_case keys starting with a letter. Use at most {RULE_INPUT_LIMIT} inputs. Keep IDs under 40 "
             "characters, labels under 80 and questions under 200. Aim for 120 characters per "
             "question. Keep the rule description under 300 characters. Conditions in each row are ANDed. "
             "Use separate rows for OR. Use fallback if no row matches. Use typed literals "
@@ -370,7 +372,7 @@ def suggest_conditions(call, preset, request):
 
 class RuleTest(RuleData):
     rule: DecisionRule
-    facts: dict[Key, Scalar | None] = Field(max_length=8)
+    facts: dict[Key, Scalar | None] = Field(max_length=RULE_INPUT_LIMIT)
 
 
 class RulePublish(RuleData):

@@ -566,7 +566,7 @@ function renderRules(message = "") {
           refresh(() => items.push(fact), key + "-" + prefix + "-" + items.length);
         });
         add.id = key + "-add-" + prefix;
-        add.disabled = items.length >= 8;
+        add.disabled = items.length >= (isCalculated ? 20 : 16);
         if (isCalculated) {
           const help = el("details", undefined, "feel-help");
           const guide = el("a", "Open the FEEL guide and examples (new tab)");

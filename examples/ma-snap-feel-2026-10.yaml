@@ -4,7 +4,7 @@ asklit_workspace:
   app_config:
     app:
       title: Massachusetts SNAP estimate (example)
-      welcome_message: Ask for a SNAP estimate for a fictional Massachusetts household of two.
+      welcome_message: Ask for a SNAP estimate for a fictional Massachusetts household.
     prompt_profiles:
       - key: snap-demo
         label: SNAP test
@@ -12,82 +12,208 @@ asklit_workspace:
         files_enabled: false
         prompt: Use the SNAP example rule for fictional estimates. Explain the questions and refer real applications to Massachusetts DTA.
     hosted_presentation:
-      student_instructions: For fictional cases only. This example estimates one ongoing month for a Massachusetts household of two with the non-heating utility allowance. Massachusetts DTA determines actual eligibility and benefits.
+      student_instructions: For fictional cases only. This example estimates one ongoing month for a Massachusetts household in October 2026. Massachusetts DTA determines actual eligibility and benefits.
     hosted_decision_rules:
       - key: ma_snap_feel
         title: Massachusetts SNAP estimate (example)
-        description: Estimate October 2026 SNAP benefits for a fictional Massachusetts household of two. Six answers feed the calculations. The table checks the household, amounts and gross income, then shows the monthly estimate.
+        description: Estimate an ongoing month of Massachusetts SNAP in October 2026. Household size, income, medical costs and shelter expenses determine the estimate. Cases requiring an asset test or special eligibility rules need DTA review.
         fields:
-          - key: standard_case
-            label: Fits the example household
+          - key: household_size
+            label: Household size
+            type: number
+            question: How many people are in this fictional Massachusetts SNAP household in October 2026?
+          - key: older_or_disabled
+            label: Older or disabled member
             type: boolean
-            question: For October 2026, does this Massachusetts household have two people, a non-heating utility allowance, no one aged 60+ or disabled, and no special rules or extra deductions?
-          - key: monthly_earned
-            label: Monthly wages ($)
+            question: Is anyone in the household age 60 or older or receiving a qualifying disability benefit?
+          - key: earned
+            label: Gross wages ($)
             type: number
-            question: How much does the household earn in a month before taxes? Enter 0 for none.
-          - key: monthly_other
-            label: Other monthly income ($)
+            question: How much does the household earn before taxes per pay period? Enter 0 for none. For mixed schedules, use a monthly total.
+          - key: earned_period
+            label: Wage frequency
+            type: text
+            question: Are those wages weekly, biweekly (every two weeks), or monthly? Use monthly for zero wages.
+          - key: other
+            label: Other income ($)
             type: number
-            question: How much countable unearned income does the household receive each month? Enter 0 for none.
+            question: How much countable unearned income does the household receive per payment period? Enter 0 for none. For mixed schedules, use a monthly total.
+          - key: other_period
+            label: Other income frequency
+            type: text
+            question: Is that other income weekly, biweekly (every two weeks), or monthly? Use monthly for zero income.
           - key: child_support
             label: Monthly child support paid ($)
             type: number
-            question: How much legally obligated child support is paid outside the household each month? Enter 0 if none.
+            question: How much legally obligated child support is paid outside the household each month? Enter 0 for none.
           - key: dependent_care
             label: Monthly dependent care ($)
             type: number
-            question: How much deductible dependent care is paid each month? Enter 0 if none.
+            question: How much deductible dependent care is paid each month? Enter 0 for none.
+          - key: medical
+            label: Monthly medical expenses ($)
+            type: number
+            question: How much do members age 60 or older or with a qualifying disability pay in allowable medical expenses each month after reimbursement? Enter 0 if none apply.
+          - key: homeless
+            label: Homeless shelter deduction
+            type: boolean
+            question: Does the household qualify for the homeless shelter deduction because it is homeless and pays some shelter or utility costs?
           - key: rent
             label: Monthly shelter cost ($)
             type: number
-            question: What is the countable monthly shelter cost before the utility allowance? Enter 0 if none.
+            question: What is the countable monthly shelter cost before utilities, including rent or mortgage and eligible homeowner expenses? Enter 0 for none.
+          - key: utilities
+            label: Utility allowance
+            type: text
+            question: Which highest utility allowance applies? Enter heating (heat or AC), nonheating (other utilities such as electricity), phone (telephone only), or none.
         computed_facts:
           - key: valid_amounts
-            label: Valid amounts
+            label: Valid dollar amounts
             type: boolean
             expression: >-
-              min([monthly_earned, monthly_other, child_support, dependent_care, rent]) >= 0
-              and max([monthly_earned, monthly_other, child_support, dependent_care, rent]) <= 1000000
-              and [monthly_earned, monthly_other, child_support, dependent_care, rent]
-              = [decimal(monthly_earned, 2), decimal(monthly_other, 2), decimal(child_support, 2), decimal(dependent_care, 2), decimal(rent, 2)]
+              min([earned, other, child_support, dependent_care, medical, rent]) >= 0
+              and max([earned, other, child_support, dependent_care, medical, rent]) <= 1000000
+              and [earned, other, child_support, dependent_care, medical, rent]
+              = [decimal(earned, 2), decimal(other, 2), decimal(child_support, 2), decimal(dependent_care, 2), decimal(medical, 2), decimal(rent, 2)]
+          - key: valid_household
+            label: Valid household details
+            type: boolean
+            expression: >-
+              household_size between 1 and 100 and floor(household_size) = household_size
+              and (older_or_disabled or medical = 0)
+          - key: valid_periods
+            label: Recognized pay schedules
+            type: boolean
+            expression: >-
+              list contains(["weekly", "biweekly", "monthly"], lower case(earned_period))
+              and list contains(["weekly", "biweekly", "monthly"], lower case(other_period))
+          - key: utility_allowance
+            label: Utility allowance ($)
+            type: number
+            expression: >-
+              if lower case(utilities) = "heating" then 945
+              else if lower case(utilities) = "nonheating" then 575
+              else if lower case(utilities) = "phone" then 66
+              else if lower case(utilities) = "none" then 0 else -1
+          - key: converted_earned
+            label: Monthly wages ($)
+            type: number
+            expression: >-
+              if valid_amounts then decimal(earned *
+              (if lower case(earned_period) = "weekly" then 4.333 else if lower case(earned_period) = "biweekly" then 2.17 else 1), 5) else 0
+          - key: converted_other
+            label: Other monthly income ($)
+            type: number
+            expression: >-
+              if valid_amounts then decimal(other *
+              (if lower case(other_period) = "weekly" then 4.333 else if lower case(other_period) = "biweekly" then 2.17 else 1), 5) else 0
+          - key: monthly_earned
+            label: Rounded wages ($)
+            type: number
+            expression: floor(converted_earned + 0.5)
+          - key: monthly_other
+            label: Rounded other income ($)
+            type: number
+            expression: floor(converted_other + 0.5)
           - key: gross_income
             label: Countable gross income ($)
             type: number
-            expression: decimal(monthly_earned + monthly_other - child_support, 2)
+            expression: floor(monthly_earned + monthly_other - child_support + 0.5)
+          - key: gross_limit
+            label: Monthly income guideline ($)
+            type: number
+            expression: >-
+              if valid_household then floor((15960 + (min([household_size, 8]) - 1) * 5680) / 6 + 0.5)
+              + max([0, household_size - 8]) * 947 else 0
+          - key: screening
+            label: Income and input checks
+            type: text
+            expression: >-
+              if not(valid_amounts) then "amounts"
+              else if not(valid_household) then "household"
+              else if not(valid_periods) then "periods"
+              else if utility_allowance < 0 then "utilities"
+              else if child_support > decimal(converted_earned + converted_other, 5) or gross_income < 0 then "support"
+              else if gross_income = gross_limit then "boundary"
+              else if gross_income < gross_limit then "estimate"
+              else if older_or_disabled then "assets" else "above"
+          - key: standard_deduction
+            label: Standard deduction ($)
+            type: number
+            expression: >-
+              if household_size <= 3 then 217 else if household_size = 4 then 229
+              else if household_size = 5 then 268 else 308
+          - key: medical_deduction
+            label: Medical deduction ($)
+            type: number
+            expression: if older_or_disabled and medical > 35 then max([155, medical - 35]) else 0
+          - key: after_medical
+            label: Income after wages and medical deductions ($)
+            type: number
+            expression: >-
+              if screening = "estimate" then floor(floor(monthly_earned * 0.8 + 0.5) + monthly_other
+              - standard_deduction - medical_deduction + 0.5) else 0
           - key: adjusted_income
-            label: Adjusted income before shelter deduction ($)
+            label: Adjusted income before shelter ($)
             type: number
-            expression: max([0, decimal(gross_income - monthly_earned * 0.2 - 217 - dependent_care, 6)])
+            expression: >-
+              if screening = "estimate" then max([0, floor(floor(after_medical - dependent_care + 0.5)
+              - child_support + 0.5)]) else 0
+          - key: excess_shelter
+            label: Excess shelter cost ($)
+            type: number
+            expression: if screening = "estimate" then max([0, rent + utility_allowance - adjusted_income / 2]) else 0
           - key: shelter_deduction
-            label: Excess shelter deduction ($)
+            label: Shelter deduction ($)
             type: number
-            expression: min([769, max([0, decimal(rent + 575 - adjusted_income / 2, 7)])])
+            expression: >-
+              max([if homeless then 206 else 0,
+              if older_or_disabled then excess_shelter else min([769, excess_shelter])])
           - key: net_income
             label: Net monthly income ($)
             type: number
-            expression: max([0, decimal(adjusted_income - shelter_deduction, 7)])
-          - key: estimated_benefit
-            label: Estimated monthly benefit (0 means no estimate)
+            expression: max([0, floor(adjusted_income - shelter_deduction + 0.5)])
+          - key: maximum_benefit
+            label: Maximum monthly benefit ($)
             type: number
             expression: >-
-              if standard_case and valid_amounts and gross_income between 0 and 3607
-              then max([25, 562 - ceiling(decimal(net_income * 0.3, 8))])
-              else 0
+              if not(valid_household) then 0 else if household_size = 1 then 306 else if household_size = 2 then 562
+              else if household_size = 3 then 808 else if household_size = 4 then 1023
+              else if household_size = 5 then 1217 else if household_size = 6 then 1463
+              else if household_size = 7 then 1616 else if household_size >= 18 then 3887
+              else 1841 + (household_size - 8) * 225
+          - key: estimated_benefit
+            label: Monthly benefit ($)
+            type: number
+            expression: >-
+              if screening = "estimate" then max([if household_size <= 2 then 25 else 0,
+              maximum_benefit - ceiling(net_income * 3 / 10)]) else 0
         rows:
           - conditions:
-              - {field: standard_case, op: equals, value: false}
-            answer: Undetermined. This example covers only the specified two-person household. Ask Massachusetts DTA about other circumstances.
-          - conditions:
-              - {field: valid_amounts, op: equals, value: false}
+              - {field: screening, op: equals, value: amounts}
             answer: Undetermined. Enter amounts from $0 to $1,000,000 using at most two decimal places.
           - conditions:
-              - {field: gross_income, op: less_than, value: 0}
+              - {field: screening, op: equals, value: household}
+            answer: Undetermined. Enter a whole household size from 1 to 100. Include medical costs only for older or disabled members.
+          - conditions:
+              - {field: screening, op: equals, value: periods}
+            answer: Undetermined. Enter weekly, biweekly or monthly for each income frequency.
+          - conditions:
+              - {field: screening, op: equals, value: utilities}
+            answer: Undetermined. Choose heating, nonheating, phone or none for the utility allowance.
+          - conditions:
+              - {field: screening, op: equals, value: support}
             answer: Undetermined. Child support paid exceeds the income entered. Check the monthly amounts.
           - conditions:
-              - {field: gross_income, op: greater_than, value: 3607}
-            answer: Ineligible under this example’s income test. Countable gross income exceeds $3,607 per month. Massachusetts DTA decides actual eligibility.
+              - {field: screening, op: equals, value: boundary}
+            answer: Undetermined. Rounded income is at the ${{gross_limit}} guideline. Ask Massachusetts DTA to check the income limit.
           - conditions:
-              - {field: gross_income, op: less_than_or_equal, value: 3607}
+              - {field: screening, op: equals, value: assets}
+            answer: Undetermined. Ask Massachusetts DTA to check countable assets and net income for this older or disabled household.
+          - conditions:
+              - {field: screening, op: equals, value: above}
+            answer: Ineligible under this example’s income test. Countable gross income exceeds ${{gross_limit}} per month. Massachusetts DTA decides actual eligibility.
+          - conditions:
+              - {field: estimated_benefit, op: greater_than, value: 0}
             answer: 'Estimated SNAP benefit for this household: ${{estimated_benefit}} per month. Massachusetts DTA decides actual eligibility and benefits.'
-        fallback: Undetermined. Ask Massachusetts DTA to review the household’s circumstances.
+        fallback: Undetermined. This calculation gives no positive allotment. Ask Massachusetts DTA to review the household’s circumstances.

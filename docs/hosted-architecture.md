@@ -208,7 +208,7 @@ explicit local time zone when a deadline can turn on a date boundary.
 In **Rules → Start with an example**, choose the Chapter 93A example or a
 [Massachusetts SNAP calculation](../examples/ma-snap-feel-2026-10.md).
 Studio adds an editable copy to the current draft. The SNAP example uses
-fictional inputs for one two-person household in October 2026.
+fictional inputs for Massachusetts households in October 2026.
 
 ### Authoring FEEL calculations
 

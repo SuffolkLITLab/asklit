@@ -166,7 +166,7 @@ try {
     if (raw.length > 24000) throw new Error("The rule input is too large.");
   }
   const { expressions, facts, syntaxOnly, types } = JSON.parse(raw);
-  if (!Array.isArray(expressions) || expressions.length > 8 || !facts || Array.isArray(facts))
+  if (!Array.isArray(expressions) || expressions.length > 20 || !facts || Array.isArray(facts))
     throw new Error("Invalid FEEL request.");
   const context = Object.create(null);
   for (const [key, value] of Object.entries(facts)) {

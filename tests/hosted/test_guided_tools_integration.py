@@ -14,10 +14,9 @@ def test_uploaded_resources_reach_only_the_approved_organizations_check(hosted):
     sheet = (Path(__file__).resolve().parents[2] / "examples/ma-public-resource-directory.csv").read_bytes()
     operator_url = "/api/operator/organizations/school"
     key = resource_directory.KEY
-    client.put(operator_url + f"/tool-grants/{key}", json={"approved": True}).raise_for_status()
     as_user("alice")
     bot = create(client)
-    assert bot["available_tools"] == []
+    assert key not in {tool["key"] for tool in bot["available_tools"]}
     assert bot["resource_directory"]["count"] == 0
     export = operator_url + "/resource-directory.csv"
     assert client.get(export).status_code == 403
@@ -44,8 +43,8 @@ def test_uploaded_resources_reach_only_the_approved_organizations_check(hosted):
 
     as_user("outsider")
     other = create(client, "other")
-    assert other["available_tools"] == []
-    assert other["resource_directory"] is None
+    assert key not in {tool["key"] for tool in other["available_tools"]}
+    assert other["resource_directory"]["count"] == 0
     assert attach(client, other, [key]).status_code == 403
     assert not calls
 

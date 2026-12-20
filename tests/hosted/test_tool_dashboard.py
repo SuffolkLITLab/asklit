@@ -2,7 +2,7 @@ from sqlalchemy import select
 
 from asklit.hosted.contributors import DEFAULT_ID, contributor_workspace
 from asklit.hosted.models import Audit, Membership
-from asklit.hosted.tool_registry import KEY
+from asklit.hosted.tool_registry import KEY, REGISTRY
 from test_approval_requests import operator
 from test_decision_rules import create, library, sample, save
 from test_tool_registry import attach
@@ -59,7 +59,6 @@ def test_rule_sharing_approval_is_scoped_and_revocable(hosted):
     path = base + "/school/members/alice/rule-publishing"
     assert c.put(base + "/school/members/outsider/rule-publishing", json={"approved": True}).status_code == 404
     assert c.put(base + f"/{DEFAULT_ID}/members/alice/rule-publishing", json={"approved": True}).status_code == 404
-    assert c.put(base + f"/{DEFAULT_ID}/tool-grants/{KEY}", json={"approved": True}).status_code == 404
     assert c.put(path, json={"approved": True}).json() == {"approved": True}
     settings.org_feel_publishers = {"school": {"alice"}}
     roster = c.get(base + "/school/members").json()
@@ -76,3 +75,25 @@ def test_rule_sharing_approval_is_scoped_and_revocable(hosted):
     as_user("alice")
     assert c.get(library(bot)).json() == {"can_publish": False, "rules": [rule]}
     assert c.post(library(bot), json=params).status_code == 404
+
+
+def test_operator_can_restrict_default_tools_without_changing_other_workspaces(hosted):
+    _, store, _, client, _, _ = hosted
+    with store.transaction() as db:
+        contributor_workspace(db)
+    operator(hosted)
+    base = "/api/operator/organizations"
+    orgs = {org["id"]: org for org in client.get(base).json()["organizations"]}
+    assert orgs[DEFAULT_ID]["can_manage_tools"]
+    assert not orgs[DEFAULT_ID]["can_manage_rule_sharing"]
+    assert orgs["school"]["can_manage_rule_sharing"]
+
+    def approved(org):
+        response = client.get(f"{base}/{org}/tool-grants")
+        response.raise_for_status()
+        return {tool["key"] for tool in response.json() if tool["approved"]}
+
+    assert approved(DEFAULT_ID) == set(REGISTRY)
+    client.put(f"{base}/{DEFAULT_ID}/tool-grants/{KEY}", json={"approved": False}).raise_for_status()
+    assert approved(DEFAULT_ID) == set(REGISTRY) - {KEY}
+    assert approved("school") == set(REGISTRY)

@@ -76,13 +76,6 @@ REGISTRY = MappingProxyType({
 })
 
 
-# Keep future integrations opt-in until reviewed for local development.
-DEV_TOOL_DEFAULTS = frozenset({
-    KEY, income_period_tool.KEY, address_zip_tool.KEY, resource_directory.KEY,
-    service_finders.COMMUNITY, service_finders.MUNICIPAL,
-})
-
-
 # Ignore old deployment settings without granting a replacement tool. The
 # address lookup sends data externally and must always be selected explicitly.
 RETIRED_TOOLS = frozenset({"place_zip_v1"})
@@ -111,12 +104,12 @@ def read_grants(value, name, allowed=None):
 
 
 def granted_tools(settings, org_id, org=None):
-    if org_id == DEFAULT_ID or (org is not None and org.archived):
+    if org is not None and org.archived:
         return {}
     approved = org.registered_tool_grants if org is not None else None
     if approved is None:
-        defaults = DEV_TOOL_DEFAULTS if settings.dev_mode else ()
-        approved = settings.org_tool_grants.get(org_id, defaults)
+        # An explicit list, including an empty one, replaces the registry default.
+        approved = settings.org_tool_grants.get(org_id, REGISTRY.keys())
     return {key: tool for key, tool in REGISTRY.items() if key in approved}
 
 

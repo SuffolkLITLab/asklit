@@ -120,7 +120,7 @@ def bot_view(db, bot, settings):
             "open311": resource_directory.has_open311(org.resource_directory),
             "categories": resource_directory.categories(org.resource_directory or []),
         } if directory else None,
-        "supports_tool_grants": bot.org_id != DEFAULT_ID and not org.archived,
+        "supports_tool_grants": not org.archived,
         "available_tools": [tool.summary() for tool in available_tools(settings, bot.org_id, org).values()],
         "instructor_notes": bot.instructor_notes,
         "instructor_shared": bool(bot.instructor_password_hash),

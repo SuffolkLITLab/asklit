@@ -1,6 +1,6 @@
 # Finding community and municipal services
 
-Studio offers three tools. A platform operator can approve each separately in **Admin → Organizations → Manage organization → Tool approvals**. Authors select the approved tools in **Tools → Calculations and lookups**, save and try a question in Preview.
+Studio approves all three resource tools by default. A platform operator can restrict each separately in **Admin → Organizations → Manage organization → Tool approvals**. Authors select the approved tools in **Tools → Calculations and lookups**, save and try a question in Preview.
 
 | Tool | Example question | What it does |
 | --- | --- | --- |
@@ -67,7 +67,7 @@ To combine towns or edit listings in a spreadsheet, choose **Download CSV for re
 
 ## 2. Upload it and turn on the lookup
 
-1. **Platform operator** — Go to **Admin → Organizations → Manage organization → Tool approvals** and approve **Find local resources**. In **Tools → Calculations and lookups**, expand the directory instructions on the tool and upload the file. You can also use **Public resource directory** under **Manage organization**.
+1. **Platform operator** — Upload the file under **Admin → Organizations → Manage organization → Public resource directory** or beside **Find local resources** in **Tools → Calculations and lookups**.
 2. **AskLIT author:** In the builder, open **Tools → Calculations and lookups**, select **Find local resources**, and save. If it is missing, ask the operator to check both the upload and the approval.
 3. **Try it before publishing:** In Preview, ask “Where can I find legal aid in Cambridge?” using a town in your directory. Check the linked results. You can also select **Tools and rules → Find local resources** to test manually. Try a town you included with the right kind of help, then try a town you left out. Click a result to verify the link. Publish when ready.
 

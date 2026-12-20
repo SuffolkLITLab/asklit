@@ -44,6 +44,17 @@ function renderRules(message = "") {
     return input;
   }
 
+  function expandableEditor(input) {
+    // Explicit line breaks already give the editor height. Only long lines need width.
+    function measure() {
+      const longest = Math.max(...input.value.split("\n").map(line => line.length));
+      input.style.setProperty("--line-length", longest);
+    }
+    input.classList.add("expandable-editor");
+    input.addEventListener("focus", measure);
+    input.addEventListener("input", measure);
+  }
+
   function mutate(change) {
     change();
     markDirty();
@@ -361,7 +372,6 @@ function renderRules(message = "") {
     const table = el("table", undefined, "rule-table");
     table.setAttribute("aria-label", "Decision table for " + (rule.title || "rule " + (i + 1)));
     const width = Math.max(1, columns.length);
-    if (columns.length >= 3) table.classList.add("wide-conditions");
     table.style.setProperty("--conditions-width", (width * 7.25 + 3.6) + "rem");
     const head = el("thead");
     const band = el("tr");
@@ -393,6 +403,7 @@ function renderRules(message = "") {
       input.maxLength = 1000;
       input.setAttribute("aria-label", label);
       input.value = value;
+      expandableEditor(input);
       wrapper.dataset.answer = value;
       input.oninput = () => mutate(() => {
         wrapper.dataset.answer = input.value;
@@ -631,6 +642,7 @@ function renderRules(message = "") {
             decisions = next;
           };
           const detail = textCell(2, isCalculated ? "expression" : "question", isCalculated ? 500 : 200);
+          expandableEditor(detail);
           if (isCalculated) {
             detail.spellcheck = false;
             detail.parentElement.classList.add("definition-formula");

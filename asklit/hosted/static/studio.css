@@ -1002,28 +1002,47 @@ footer nav { margin-top: 1rem; font-size: .875rem; }
 }
 .definition-line > button { justify-self: center; }
 
-/* Keep the compact text mirror in the grid while the active editor floats over it. */
+/* The compact mirror sets row height. Expand only the active field, in
+   proportion to how far its longest line extends past the resting width. */
+#tab-rules textarea.expandable-editor {
+  --char-width: .82ch;
+  --extra-width: clamp(0px, (var(--line-length, 0) * var(--char-width) + 2rem - 100%) * .45, var(--room, 0px));
+  outline: 0;
+  transition: width 150ms ease-out, right 150ms ease-out, box-shadow 130ms ease-out,
+    background-color 130ms ease-out, border-color 130ms ease-out;
+}
+#tab-rules .definition-formula textarea { --char-width: 1ch; }
+#tab-rules textarea.expandable-editor:focus {
+  width: calc(100% + var(--extra-width));
+  background: white;
+  border-color: transparent;
+  border-radius: .35rem;
+  box-shadow: inset 0 0 0 2px #4b7598, 0 .2rem .65rem #172a4724;
+  z-index: 2;
+}
+@media (prefers-reduced-motion: reduce) {
+  #tab-rules textarea.expandable-editor { transition: none; }
+}
+@media (forced-colors: active) {
+  #tab-rules textarea.expandable-editor:focus { outline: 2px solid Highlight; outline-offset: -2px; }
+}
 @container (width > 36rem) {
-  .definition-formula { position: relative; }
-  .definition-formula textarea:focus {
+  .definition-cell:has(.expandable-editor) { position: relative; }
+  .definition-cell .expandable-editor {
     position: absolute;
-    z-index: 2;
-    right: -8rem;
-    top: 50%;
-    transform: translateY(-50%);
-    width: calc(150% + 8rem);
-    height: calc(100% + 1rem);
-    min-height: 6rem;
-    padding: .85rem 1rem;
-    font-size: 1rem;
-    line-height: 1.55;
-    box-shadow: 0 .4rem 1.2rem #172a4733;
+    top: 0;
+    right: 0;
+    --type-width: 8rem;
+    --room: calc(50% + var(--type-width));
+  }
+  .definition-cell .expandable-editor:focus {
+    right: max(-1 * var(--type-width), var(--extra-width) * -.45);
   }
 }
 @container (36rem < width <= 56rem) {
-  .definition-formula textarea:focus {
-    right: -7rem;
-    width: calc(166.667% + 7rem);
+  .definition-cell .expandable-editor {
+    --type-width: 7rem;
+    --room: calc(66.667% + var(--type-width));
   }
 }
 @container (max-width: 56rem) {
@@ -1138,13 +1157,7 @@ main:has(#tab-rules:not([hidden])) { max-width: 1240px; }
 .rule-comparison + .rule-comparison::before { content: "and"; }
 #rule-editor > .actions { margin-bottom: 1rem; }
 @container (width > 39rem) {
-  .rule-table.wide-conditions .rule-answer-box textarea:focus {
-    left: auto;
-    width: 68cqw;
-    font-size: 1rem;
-    border-radius: .4rem 0 0 .4rem;
-    box-shadow: -.45rem 0 1rem #172a4726;
-  }
+  .rule-answer-box .expandable-editor { left: auto; --room: 28cqw; }
   .rule-table-scroll:has(.rule-input :focus) { scroll-padding-inline: 3.6rem 40cqw; }
   .rule-table :is(.rule-then, .rule-answer) { position: sticky; right: 0; z-index: 1; }
   .rule-table .rule-order { position: sticky; left: 0; z-index: 1; }

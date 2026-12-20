@@ -13,7 +13,7 @@ from asklit.rate_limits import (
     increment_usage,
 )
 from asklit.db import get_connection
-from asklit.ui import escape_html, safe_url
+from asklit.ui import chat_input, escape_html, safe_url
 
 # st.set_page_config(
 #     page_title=get_setting("app.title", "AskLit"),
@@ -309,7 +309,7 @@ def main():
         starter_prompt = render_conversation_starters(active_prompt_key)
 
     # Chat input
-    chat_prompt = st.chat_input("What is your question?", disabled=not turn_allowed)
+    chat_prompt = chat_input(disabled=not turn_allowed)
     if prompt := starter_prompt or chat_prompt:
         # Check rate limits
         allowed, msg = check_rate_limits(st.session_state.conversation_id)

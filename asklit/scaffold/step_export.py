@@ -236,7 +236,7 @@ def _render_endpoint_controls(provider, current_base_url):
         entered = st.text_input(
             "OpenAI-compatible base URL",
             value=current_base_url,
-            placeholder="https://example.com/v1",
+            help="For example, https://example.com/v1",
             key="export_custom_endpoint_url",
         )
         base_url, endpoint_error = normalize_openai_base_url(entered)
@@ -261,7 +261,6 @@ def _render_endpoint_controls(provider, current_base_url):
     entered = st.text_input(
         "Azure APIM gateway base URL",
         value=current_base_url or trusted_gateway_url,
-        placeholder="https://your-gateway.azure-api.net/asklit",
         key="export_apim_gateway_url",
         help=(
             "The current workshop gateway is prefilled. Change it only when the "

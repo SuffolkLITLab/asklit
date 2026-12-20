@@ -16,3 +16,11 @@ def is_safe_url(url):
 
 def safe_url(url):
     return str(url) if is_safe_url(url) else ""
+
+
+def chat_input(*, disabled=False):
+    import streamlit as st
+
+    # Streamlit uses the same string for the accessible name and the hint.
+    st.html("<style>[data-testid='stChatInput'] textarea::placeholder { opacity: 0; }</style>")
+    return st.chat_input(disabled=disabled)

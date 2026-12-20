@@ -528,10 +528,22 @@ def test_conversation_can_be_deleted_after_unpublishing(hosted):
     assert result.status_code == 200
 
 
+def test_new_bot_prefers_visible_terra_and_preserves_existing_choice(hosted):
+    models = hosted[0].models
+    models["gpt-6.1-terra"] = {"model": "terra", "hidden": True}
+    existing = new_bot(hosted)
+    assert existing["config"]["model_preset"] == "default"
+
+    models["gpt-6.1-terra"]["hidden"] = False
+    assert new_bot(hosted)["config"]["model_preset"] == "gpt-6.1-terra"
+    saved = hosted[4]("alice").get(f"/api/bots/{existing['id']}")
+    assert saved.json()["config"]["model_preset"] == "default"
+
+
 def test_new_bot_uses_configured_default_model_preset(hosted):
     hosted[0].models.update(
         {
-            "first": {"model": "first-model"},
+            "gpt-6.1-terra": {"model": "terra"},
             "preferred": {"model": "preferred-model", "default": True},
         }
     )
@@ -567,6 +579,7 @@ def test_studio_editor_tab_order_and_section_layout(hosted):
             if tag == "nav" and "tabs" in attr.get("class", "").split():
                 self.in_tab_nav = True
             elif self.in_tab_nav and tag == "button" and "data-tab" in attr:
+                assert ("hidden" in attr) == (attr["data-tab"] in {"tools", "rules"})
                 self.current_tab_button = []
             if elem_id:
                 for parent_tag, parent_attr in self.stack:
@@ -602,14 +615,29 @@ def test_studio_editor_tab_order_and_section_layout(hosted):
     assert parser.nav_tabs == [
         "Knowledge bases",
         "Instructions (prompts)",
+        "Tools",
+        "Rules",
         "Appearance",
         "Preview",
         "Evaluate",
         "Settings",
     ]
+    assert {"rules-heading", "rule-editor", "rule-library"} <= set(parser.tab_ids["tab-rules"])
     prompt_ids = parser.tab_ids["tab-prompt"]
     for required in ("prompt", "prompt-examples", "starters", "uploads-enabled", "upload-prompt"):
         assert required in prompt_ids
+    assert {"open-tools", "open-rules", "insert-today-token"} <= set(prompt_ids)
+    assert prompt_ids.index("upload-prompt") < prompt_ids.index("open-tools") < prompt_ids.index("open-rules")
+    for feature in ("tools", "rules"):
+        assert f'{feature}-enabled' in prompt_ids
+        assert f'role="switch" id="{feature}-enabled"' in response.text
+    assert 'href="https://www.omg.org/dmn/"' in response.text
+    assert "builtin-deadline" not in parser.all_ids
+    assert {"builtin-snap", "snap-paystub"}.isdisjoint(parser.all_ids)
+    tools = {"builtin-poverty", "approved-tool-choices"}
+    assert tools <= set(parser.tab_ids["tab-tools"])
+    assert tools.isdisjoint(prompt_ids + parser.tab_ids["tab-rules"])
+    assert "preview-rule-check" in parser.tab_ids["tab-chat"]
     assert "prompt-examples-dialog" in parser.all_ids
     assert "student-instructions" not in prompt_ids
     assert "welcome" not in prompt_ids

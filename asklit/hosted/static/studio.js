@@ -10,6 +10,7 @@ let me,
   previewGeneration = 0,
   draftDocuments = [],
   dirty = false,
+  editGeneration = 0,
   polling,
   resourcesKey = "",
   jobBusy = false;
@@ -92,13 +93,14 @@ async function api(path, method = "GET", data, asBlob = false, playback = null) 
     : null;
 }
 function show(section) {
-  if (section !== "editor") previewVoice.stop();
+  if (section !== "editor") { previewVoice.stop(); AskLitChecks.stop($("preview-rule-check")); }
   notice("");
   document.querySelectorAll(".menu").forEach((menu) => (menu.open = false));
   for (const id of ["login", "invitation", "approval", "service-admin", "dashboard", "organization", "editor"])
     $(id).hidden = id !== section;
 }
 function markDirty() {
+  editGeneration++;
   dirty = true;
   $("save-status").textContent = "Unsaved changes";
 }
@@ -311,6 +313,115 @@ $("multiple-prompts").addEventListener("change", () => {
 $("uploads-enabled").addEventListener("change", () => {
   $("upload-prompt-group").hidden = !$("uploads-enabled").checked;
 });
+function updateToolSummary() {
+  const count = $("tab-tools").querySelectorAll('.tool-option > label > input:checked').length;
+  $("tools-count").textContent = count === 1 ? "1 tool selected" : count + " tools selected";
+  const rules = bot.config.rules?.length || 0;
+  $("open-tools").textContent = count ? `Manage tools (${count})` : "Set up tools";
+  $("open-rules").textContent = rules ? `Manage rules (${rules})` : "Set up rules";
+}
+$("tab-tools").addEventListener("change", (event) => {
+  if (event.target.type !== "checkbox") return;
+  updateToolSummary();
+  markDirty();
+});
+$("insert-today-token").onclick = () => {
+  const prompt = $("prompt");
+  prompt.setRangeText("{{today}}", prompt.selectionStart, prompt.selectionEnd, "end");
+  markDirty();
+  prompt.focus();
+};
+function renderDirectory(item, checkbox, directory) {
+  const orgId = bot.org_id;
+  item.append($("directory-template").content.cloneNode(true));
+  const download = item.querySelector(".directory-download");
+  const source = item.querySelector(".directory-json");
+  const base = "/api/operator/organizations/" + encodeURIComponent(orgId) + "/resource-directory";
+  download.href = base + ".csv";
+  source.href = base + ".json";
+  item.querySelector(".directory-template-link").href =
+    "data:text/csv;charset=utf-8," + encodeURIComponent(directory.headers.join(",") + "\n");
+  function update(count, categories = directory.categories, open311 = directory.open311) {
+    directory.open311 = open311;
+    source.hidden = !open311;
+    directory.count = count;
+    directory.categories = categories;
+    const labels = categories.slice(0, 10).map(([, label]) => label);
+    const extra = categories.length - labels.length;
+    item.querySelector(".directory-categories").textContent = count
+      ? "Current categories include " + labels.join(", ") + (extra ? " and " + extra + " more." : ".") : "";
+    checkbox.disabled = !count;
+    download.hidden = !count;
+    item.querySelector(".directory-count").textContent = directory.organization + " · " +
+      (count ? count + (count === 1 ? " public listing" : " public listings") : "Upload a CSV or Open311 JSON to enable this tool.");
+  }
+  update(directory.count);
+  if (!me.platform_admin) return;
+  item.querySelector(".directory-contact").hidden = true;
+  const controls = item.querySelector(".directory-operator");
+  controls.hidden = false;
+  const converter = controls.querySelector(".open311-import");
+  const upload = converter.querySelector(".upload-json");
+  upload.onclick = () => uploadDirectory(orgId, directory.organization,
+    converter.querySelector('input[type="file"]'), upload, converter.querySelector('[role="status"]'),
+    () => item.isConnected, update, {
+      town: converter.querySelector(".open311-town").value.trim(),
+      website: converter.querySelector(".open311-url").value.trim(),
+    });
+  converter.querySelector(".secondary").onclick = async () => {
+    const status = converter.querySelector('[role="status"]');
+    const file = converter.querySelector('input[type="file"]').files[0];
+    try {
+      if (!file || file.size > 2 * 1024 * 1024) throw new Error("Choose a JSON file up to 2 MB.");
+      const csv = window.AskLitOpen311(await file.text(), converter.querySelector(".open311-town").value,
+        converter.querySelector(".open311-url").value, directory.headers);
+      if (!item.isConnected) return;
+      const link = el("a");
+      link.href = URL.createObjectURL(new Blob([csv], {type: "text/csv;charset=utf-8"}));
+      link.download = "open311-resources.csv";
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+      status.textContent = "Review the CSV before uploading. The live directory is unchanged.";
+    } catch (error) {
+      status.textContent = error.message;
+    }
+  };
+  controls.querySelector("button").onclick = () =>
+    uploadDirectory(orgId, directory.organization, controls.querySelector("input"),
+      controls.querySelector("button"), controls.querySelector('[role="status"]'),
+      () => item.isConnected, update);
+}
+
+function renderApprovedTools() {
+  const available = [...(bot.available_tools || [])];
+  const directory = bot.resource_directory;
+  const selected = new Set(bot.config.registered_tools || []);
+  const revoked = [...selected].some((key) => !available.some((tool) => tool.key === key));
+  if (directory && !directory.count) available.push(directory.tool);
+  const list = $("approved-tool-choices");
+  list.replaceChildren();
+  $("approved-tools").hidden = !bot.supports_tool_grants;
+  $("tool-availability").textContent = available.length
+    ? "Choose which tools this AskLit can use in chat."
+    : "Ask your platform administrator to enable calculators or lookups for your organization.";
+  $("approved-tools-revoked").hidden = !revoked;
+  available.forEach((tool, i) => {
+    const input = el("input");
+    input.type = "checkbox";
+    input.value = tool.key;
+    input.checked = selected.has(tool.key) && (tool.key !== directory?.tool.key || !!directory.count);
+    const description = el("p", tool.description, "muted");
+    description.id = "approved-tool-description-" + i;
+    input.setAttribute("aria-describedby", description.id);
+    const choice = el("label", undefined, "choice");
+    choice.append(input, el("span", tool.title));
+    const item = el("div", undefined, "tool-option");
+    item.append(choice, description);
+    if (tool.key === directory?.tool.key) renderDirectory(item, input, directory);
+    list.append(item);
+  });
+  updateToolSummary();
+}
 function readConfig() {
   readProfile();
   Object.assign(bot.config, {
@@ -326,7 +437,14 @@ function readConfig() {
     footer: $("footer").value,
     model_preset: $("model").value,
     top_k: Number($("top-k").value),
+    tools_enabled: $("tools-enabled").checked,
+    rules_enabled: $("rules-enabled").checked,
     uploads_enabled: $("uploads-enabled").checked,
+    built_in_checks: [
+      $("builtin-poverty").checked && "federal_poverty_guideline",
+    ].filter(Boolean),
+    registered_tools: [...$("approved-tool-choices").querySelectorAll("input:checked")]
+      .map((input) => input.value),
     upload_prompt: $("upload-prompt").value,
     rubrics: lines($("rubrics").value),
     evaluation: readEvaluation(),
@@ -334,7 +452,7 @@ function readConfig() {
 }
 function revealInvalid(input) {
   const tab = input.closest(".tab");
-  if (tab) selectTab(tab.id.replace("tab-", ""));
+  if (tab?.hidden) selectTab(tab.id.replace("tab-", ""), true);
   for (
     let parent = input.parentElement;
     parent;
@@ -364,6 +482,7 @@ async function save() {
       ].includes(input.id) &&
       !input.id.startsWith("sharing-") &&
       !input.id.startsWith("password-") &&
+      !input.closest("#preview-rule-check, .tool-form") &&
       !input.validity.valid,
   );
   if (invalid) {
@@ -372,18 +491,28 @@ async function save() {
     throw new Error("Check the highlighted field.");
   }
   readConfig();
-  bot = await api(`/bots/${bot.id}`, "PUT", {
+  const draft = bot, generation = editGeneration;
+  const saved = await api(`/bots/${bot.id}`, "PUT", {
     version: bot.version,
     config: bot.config,
     instructor_notes: $("instructor-notes").value,
     instructor_shared: $("instructor-shared").checked,
     instructor_password: $("instructor-password").value || null,
   });
+  if (bot !== draft) throw new Error("The workspace changed while saving.");
+  if (generation !== editGeneration) {
+    bot.version = saved.version;
+    throw new Error("Earlier edits saved. Save again to include your latest changes.");
+  }
+  bot = saved;
+  renderApprovedTools();
   $("instructor-password").value = "";
   dirty = false;
   $("bot-heading").textContent = bot.title;
   $("integration-bot-id").textContent = bot.id;
   $("save-status").textContent = "Saved";
+  if (!$("tab-rules").hidden) renderRules();
+  mountPreviewRuleChecks();
   renderEvaluationOptions();
   renderAppearancePrompts();
   $("preview-attach").hidden = !bot.config.uploads_enabled;
@@ -646,6 +775,17 @@ async function openBot(id) {
     return;
   clearInterval(polling);
   bot = await api(`/bots/${id}`);
+  $("tools-enabled").checked = bot.config.tools_enabled ??
+    Boolean(bot.config.built_in_checks?.length || bot.config.registered_tools?.length);
+  $("rules-enabled").checked = bot.config.rules_enabled ?? Boolean(bot.config.rules?.length);
+  for (const name of ["tools", "rules"]) syncFeatureTab(name);
+  $("shared-rules").open = false;
+  // Clear validation state from the previous workspace before the first save.
+  $("rule-editor").replaceChildren();
+  $("rule-library").replaceChildren();
+  $("builtin-poverty").checked = bot.config.built_in_checks?.includes("federal_poverty_guideline") ?? false;
+  renderApprovedTools();
+  mountPreviewRuleChecks();
   updateGalleryNav(bot.org_id);
   profileIndex = Math.max(
     0,
@@ -660,6 +800,7 @@ async function openBot(id) {
   previewAttachments = [];
   renderPreviewFiles();
   dirty = false;
+  AskLitChecks.clearTurns($("preview-rule-check"));
   $("transcript").replaceChildren();
   renderPreviewIntro();
   $("evaluation-results").replaceChildren();
@@ -710,8 +851,22 @@ async function openBot(id) {
     4000,
   );
 }
-function selectTab(tab) {
-  if (tab !== "chat") previewVoice.stop();
+function syncFeatureTab(name) {
+  const enabled = $(name + "-enabled").checked;
+  document.querySelector(`[data-tab="${name}"]`).hidden = !enabled;
+  $("open-" + name).hidden = !enabled;
+  $("feature-model-note").hidden = !$("tools-enabled").checked && !$("rules-enabled").checked;
+}
+for (const name of ["tools", "rules"]) {
+  $(name + "-enabled").onchange = () => syncFeatureTab(name);
+  $("open-" + name).onclick = () => {
+    selectTab(name);
+    document.querySelector(`[data-tab="${name}"]`).focus();
+  };
+}
+
+function selectTab(tab, keepEditor = false) {
+  if (tab !== "chat") { previewVoice.stop(); AskLitChecks.stop($("preview-rule-check")); }
   else {
     renderPreviewIntro();
     syncPreviewVoicePolicy?.();
@@ -729,6 +884,8 @@ function selectTab(tab) {
     .forEach((e) =>
       e.setAttribute("aria-current", String(e.dataset.tab === tab)),
     );
+  if (tab === "rules" && !keepEditor) renderRules();
+  if (tab === "prompt") updateToolSummary();
 }
 document
   .querySelectorAll("[data-tab]")
@@ -773,6 +930,7 @@ $("profile").onchange = () => {
   previewVoice.setAnswer("");
   previewAttachments = [];
   renderPreviewFiles();
+  AskLitChecks.clearTurns($("preview-rule-check"));
   $("transcript").replaceChildren();
   renderPreviewIntro();
 };
@@ -880,6 +1038,7 @@ bind("add-profile", async () => {
   previewVoice.setAnswer("");
   previewAttachments = [];
   renderPreviewFiles();
+  AskLitChecks.clearTurns($("preview-rule-check"));
   $("transcript").replaceChildren();
   renderPreviewIntro();
   renderScenarios();
@@ -897,6 +1056,7 @@ bind("remove-profile", async () => {
   previewVoice.setAnswer("");
   previewAttachments = [];
   renderPreviewFiles();
+  AskLitChecks.clearTurns($("preview-rule-check"));
   $("transcript").replaceChildren();
   renderPreviewIntro();
   const [removed] = bot.config.profiles.splice(profileIndex, 1);
@@ -1119,8 +1279,19 @@ $("upload").onsubmit = (e) => {
     await refreshResources();
   });
 };
+function mountPreviewRuleChecks(force = false) {
+  const {id, version, config} = bot;
+  const identity = JSON.stringify([id, bot.rule_checks, config.rules, config.model_preset,
+    config.voice_enabled, config.voice_mode, config.voice_listen, config.voice_speak]);
+  AskLitChecks.mount($("preview-rule-check"), bot.rule_checks || [], String(version),
+    (body) => api(`/bots/${id}/rule-check`, "POST", body), identity,
+    config.voice_enabled !== false && config.voice_mode !== "stt-llm-tts" &&
+      config.voice_listen !== "service" && config.voice_speak !== "service"
+      ? {lang: () => $("preview-voice-lang").value, beforeStart: () => previewVoice.stop()}
+      : null, force);
+}
 function renderPreviewIntro() {
-  $("transcript").querySelectorAll(".message > details").forEach((reference) => {
+  $("transcript").querySelectorAll(".message:not(.tool-result) > details").forEach((reference) => {
     reference.hidden = !$("show-citations").checked;
   });
   $("preview-opening").textContent = $("welcome").value;
@@ -1150,8 +1321,22 @@ function appendMessage(role, text, sources = []) {
   return box;
 }
 async function submitPreview(e, audio, live, spokenText) {
+  AskLitChecks.stop($("preview-rule-check"));
   e.preventDefault();
   if (previewUploadBusy) { previewVoice.stop(); return; }
+  const generation = previewGeneration;
+  const question = audio || live ? "" : (spokenText ?? $("question").value).trim();
+  if (!audio && !live) {
+    const toolReply = AskLitChecks.reply($("preview-rule-check"), $("question"), spokenText);
+    if (toolReply) {
+      const answer = await toolReply;
+      if (answer !== AskLitChecks.continueChat) {
+        if (answer) await previewVoice.guidedReply(answer, spokenText !== undefined);
+        return;
+      }
+    }
+  }
+  if (generation !== previewGeneration) return;
   if (!live) previewVoice.wait();
   previewVoice.setBusy(true);
   let answered = false, usingBrowser = false;
@@ -1159,14 +1344,15 @@ async function submitPreview(e, audio, live, spokenText) {
   await perform(e.submitter, async () => {
     if (history.length >= 24)
       throw new Error("Start a new preview after 12 questions.");
-    if (!live || dirty) await save();
-    const question = audio || live ? "" : (spokenText ?? $("question").value).trim();
+    if (dirty) await save();
+    if (generation !== previewGeneration) return;
     const userMessage = appendMessage("user", audio || live ? "Voice message" : question);
     const pending = previewVoice.isActive() ? null : appendMessage("assistant", "Thinking…");
     let result;
     try {
       const body = {
         message: question,
+        paused_rule: AskLitChecks.pausedRule($("preview-rule-check")),
         profile: bot.config.profiles[profileIndex].key,
         history,
         attachments: previewAttachments,
@@ -1185,7 +1371,9 @@ async function submitPreview(e, audio, live, spokenText) {
     } finally {
       pending?.remove();
     }
-    appendMessage("assistant", result.answer, result.sources);
+    if (generation !== previewGeneration) return;
+    const reply = appendMessage("assistant", result.answer, result.sources);
+    AskLitChecks.showTool(reply, result, $("preview-rule-check"));
     if (audio || live) userMessage.textContent = result.voice_question;
     history.push(
       { role: "user", content: result.voice_question || question },
@@ -1199,7 +1387,9 @@ async function submitPreview(e, audio, live, spokenText) {
   } finally { if (!answered && !usingBrowser && previewVoice.isActive()) previewVoice.stop(); previewVoice.setBusy(false); }
 };
 $("preview").onsubmit = e => submitPreview(e);
+$("preview-voice-toggle").addEventListener("click", () => AskLitChecks.stop($("preview-rule-check")), true);
 bind("clear-preview", async () => {
+  AskLitChecks.reset($("preview-rule-check"));
   history = [];
   previewGeneration++;
   previewVoice.stop();
@@ -2425,10 +2615,101 @@ async function adminOrganizations() {
   table.append(body);const wrap=el("div",undefined,"usage-table");wrap.append(table);target.append(wrap);
   $("admin-org-prev").disabled=adminOrgPage===1;$("admin-org-next").disabled=!data.has_more;
 }
+function approvalButton(label, initiallyApproved, path) {
+  let approved = initiallyApproved;
+  const button = action("", async () => {
+    button.disabled = true;
+    const status = $("admin-tool-grants-status");
+    status.textContent = "";
+    try {
+      await api(path, "PUT", {approved: !approved});
+      approved = !approved;
+      update();
+      status.textContent = approved ? `Approved: ${label}.` : `Revoked: ${label}.`;
+    } catch (error) {
+      status.textContent = error.message;
+    } finally {
+      button.disabled = false;
+    }
+  });
+  function update() {
+    button.textContent = (approved ? "Revoke " : "Approve ") + label;
+  }
+  update();
+  return button;
+}
+$("admin-resource-upload").onsubmit = (event) => {
+  event.preventDefault();
+  const id = adminSchool?.id;
+  return uploadDirectory(id, adminSchool?.name, $("admin-resource-file"),
+    $("admin-resource-upload").querySelector("button"), $("admin-resource-status"),
+    () => adminSchool?.id === id);
+};
+async function uploadDirectory(id, name, input, button, status, isCurrent, onSave, open311) {
+  const file = input.files[0];
+  if (!id) return;
+  if (!file || !file.name.toLowerCase().endsWith(open311 ? ".json" : ".csv") || file.size > 2 * 1024 * 1024) {
+    status.textContent = open311 ? "Choose a JSON file up to 2 MB." : "Choose a CSV file up to 2 MB.";
+    return;
+  }
+  if (open311 && (!open311.town || !open311.website.startsWith("https://"))) {
+    status.textContent = "Enter the town and its public HTTPS service website.";
+    return;
+  }
+  if (!confirm(`Replace the entire public directory for ${name}? This immediately affects all AskLits using it, including published ones. Use only public information.`)) return;
+  button.disabled = true;
+  status.textContent = "Saving directory…";
+  try {
+    const query = open311 ? "?" + new URLSearchParams(open311) : "";
+    const response = await fetch(`/api/operator/organizations/${encodeURIComponent(id)}/resource-directory` + query, {
+      method: "PUT",
+      headers: {"Content-Type": open311 ? "application/json" : "text/csv", "X-CSRF-Token": me.csrf},
+      body: file,
+    });
+    const body = await response.json();
+    if (!isCurrent()) return;
+    status.textContent = response.ok ? `${body.count} resources saved.` :
+      typeof body.detail === "string" ? body.detail : "Could not save the directory.";
+    if (response.ok) {
+      input.value = "";
+      onSave?.(body.count, body.categories, !!open311);
+      if (bot?.org_id === id && bot.resource_directory) {
+        const card = bot.rule_checks.find(check => check.key === bot.resource_directory.tool.key);
+        if (card) {
+          card.fields.find(field => field.key === "intent").choices = body.categories;
+          mountPreviewRuleChecks(true);
+        }
+      }
+    }
+  } catch {
+    if (isCurrent()) status.textContent = "Could not save the directory.";
+  } finally {
+    button.disabled = false;
+  }
+}
 async function refreshAdminSchool() {
   const org = adminSchool;
-  const [members, invites, usage, speech] = await Promise.all([api(`/operator/organizations/${org.id}/members`),api(`/operator/organizations/${org.id}/invitations`),api(`/operator/organizations/${org.id}/usage?days=${$("admin-org-days").value}`),api(`/operator/organizations/${org.id}/speech`), org.archived ? null : loadPilotControls("admin-voice-pilots", org.id)]);
+  const base = `/operator/organizations/${org.id}`;
+  const [members, invites, usage, speech, tools, directory] = await Promise.all([
+    api(base + "/members"), api(base + "/invitations"), api(base + `/usage?days=${$("admin-org-days").value}`),
+    api(base + "/speech"), org.can_manage_tools ? api(base + "/tool-grants") : null,
+    org.can_manage_tools ? api(base + "/resource-directory") : null,
+    org.archived ? null : loadPilotControls("admin-voice-pilots", org.id),
+  ]);
   if (adminSchool?.id !== org.id) return;
+  $("admin-resource-directory").hidden = !directory;
+  $("admin-resource-status").textContent = directory ? `${directory.count} resources saved.` : "";
+  $("admin-resource-file").value = "";
+  $("admin-tool-grants").hidden = !tools;
+  $("admin-tool-grants-status").textContent = "";
+  const toolList = $("admin-tool-grants-list");
+  toolList.replaceChildren();
+  for (const tool of tools || []) {
+    const item = el("div", undefined, "actions");
+    item.append(el("span", tool.title),
+      approvalButton(tool.title, tool.approved, base + "/tool-grants/" + encodeURIComponent(tool.key)));
+    toolList.append(item, el("p", tool.description, "muted"));
+  }
   $("admin-school-members").replaceChildren();
   if (!members.length) $("admin-school-members").append(el("p", "No members yet. Invite the school’s first author or administrator.", "muted"));
   $("admin-gallery").hidden = org.archived;
@@ -2443,6 +2724,10 @@ async function refreshAdminSchool() {
     const row = el("div", undefined, "actions");
     row.append(el("span", `${member.name} · ${member.email} · ${member.role}${me.approval_required ? " · " + (member.approved ? "Approved" : "Pending approval") : ""}`));
     row.append(action("Manage AskLits", () => manageAccountBots(member)));
+    if (org.can_manage_tools && member.role === "member") {
+      row.append(approvalButton(`rule sharing for ${member.name}`, member.rule_publishing_approved,
+        base + "/members/" + encodeURIComponent(member.id) + "/rule-publishing"));
+    }
     row.append(action("Move to organization", async () => {
       const label = el("label", "Destination organization");
       const select = el("select");
@@ -2711,6 +2996,24 @@ const PROMPT_EXAMPLES = [
       "Am I using the right form for my situation?",
       "What documents or details do I need before I start?",
       "What does this section of the form mean?",
+    ],
+  },
+  {
+    id: "appointment-prep",
+    title: "Legal aid appointment prep",
+    summary: "Use the clinic’s local date to put appointment times in context and help people get ready.",
+    badge: "Uses the local date",
+    prompt: [
+      "You help people get ready for a legal aid appointment. Today at the clinic is {{today:America/New_York}}.",
+      "Use that date to understand words like today and tomorrow. Repeat the exact calendar date from a confirmed appointment notice or an unambiguous answer from the user. If the date is unclear, ask rather than guessing.",
+      "Use the clinic’s reference materials for what to bring and how to contact the office. Don’t invent hours, claim a slot is available, or calculate a court or filing deadline.",
+      "Give a short checklist. Don’t ask for names, case numbers, or copies of documents.",
+    ].join("\n"),
+    welcome: "I can help you get ready for your legal aid appointment. What does your notice say about the date and time?",
+    starters: [
+      "My appointment is tomorrow. What should I confirm before I go?",
+      "My notice says Friday at 9. How can I make sure which Friday it means?",
+      "What should I bring to my appointment?",
     ],
   },
 ];

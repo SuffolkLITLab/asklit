@@ -7,7 +7,25 @@ import './voice-status.css';
 import AskLitVoiceControls, { type VoiceHandle, type MicrophoneTurn } from './AskLitVoiceControls';
 
 type Source = { filename: string; page: number; content: string };
-type Answer = { answer: string; voice_audio?: string; voice_question?: string; sources: Source[] };
+type ToolLink = { title: string; url: string; description?: string; phone?: string };
+type Answer = {
+  answer: string;
+  voice_audio?: string;
+  voice_question?: string;
+  sources: Source[];
+  guided_check?: { key: string };
+  tool_picker?: string;
+  tool_links?: ToolLink[];
+};
+
+function safeToolLink({ url }: ToolLink) {
+  try {
+    const link = new URL(url);
+    return link.protocol === 'https:' && !link.username && !link.password;
+  } catch {
+    return false;
+  }
+}
 type Metadata = {
   id?: string;
   organization?: { name: string; slug: string | null };
@@ -41,6 +59,8 @@ type ChatMessage = {
   role: 'user' | 'assistant';
   content: string;
   sources?: Source[];
+  toolsPage?: boolean;
+  links?: ToolLink[];
 };
 
 /** A client-only component compatible with Next.js output: 'export'. */
@@ -315,7 +335,7 @@ export default function AskLitChat({
           : { message, request_id: crypto.randomUUID(), voice: !!recording, voice_input: recording };
       retry.current = live ? null : request;
       const path = `/api/public/conversations/${session.current.id}/messages`;
-      const result = live ? await live.request(base + path, {request_id: request.request_id}, {token: session.current.token}) : await post<Answer>(
+      const result: Answer = live ? await live.request(base + path, {request_id: request.request_id}, {token: session.current.token}) : await post<Answer>(
         path,
         request,
         session.current.token,
@@ -323,16 +343,23 @@ export default function AskLitChat({
         recording ? voice.current?.streamPlayback() : null
       );
       if (version !== generation.current) return;
+      // The hosted page owns guided answers and permission prompts. A reply
+      // in this component would otherwise go straight to the chat model.
+      const toolsPage = !!(result.guided_check || result.tool_picker);
+      const answer = toolsPage
+        ? 'Open this AskLit in a new tab and choose Tools and rules to start the check.'
+        : result.answer;
       setMessages((old) => [
         ...old,
         { role: 'user', content: result.voice_question || message },
-        { role: 'assistant', content: result.answer, sources: result.sources },
+        { role: 'assistant', content: answer, sources: result.sources, toolsPage,
+          links: result.tool_links?.filter(safeToolLink) },
       ]);
-      lastVoiceAnswer.current = { text: result.answer, id: request.request_id, audio: result.voice_audio };
-      setVoiceAnswer(result.answer);
+      lastVoiceAnswer.current = { text: answer, id: request.request_id, audio: result.voice_audio };
+      setVoiceAnswer(answer);
       retry.current = null;
       if (dictated === undefined && !recording && !live) setQuestion('');
-      await voice.current?.reply(result.answer, result.voice_audio);
+      await voice.current?.reply(answer, result.voice_audio);
     } catch (e) {
       if (live && e instanceof Error && e.name === 'AbortError') return;
       if (version === generation.current && (live || recording) && voice.current?.fallback(e)) {
@@ -680,6 +707,22 @@ export default function AskLitChat({
                 <p style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
                   {message.content}
                 </p>
+                {message.toolsPage && (
+                  <a href={`${base}/a/${botId}`} target="_blank" rel="noopener noreferrer">
+                    Open AskLit with tools and rules
+                  </a>
+                )}
+                {!!message.links?.length && (
+                  <ul>
+                    {message.links.map((link, i) => (
+                      <li key={i}>
+                        <a href={link.url} target="_blank" rel="noopener noreferrer">{link.title}</a>
+                        {link.description && <p>{link.description}</p>}
+                        {link.phone && <p>{link.phone}</p>}
+                      </li>
+                    ))}
+                  </ul>
+                )}
                 {metadata.show_citations !== false &&
                   !!message.sources?.length && (
                     <details>
@@ -740,12 +783,11 @@ export default function AskLitChat({
           <form onSubmit={send} hidden={voiceActive}>
             <div className="position-relative">
               <label className="form-label d-block">
-                <span className="visually-hidden">Your question</span>
+                Your question
                 <textarea
                   ref={questionInput}
                   className="form-control"
                   rows={2}
-                  placeholder="Ask a question…"
                   style={{
                     paddingRight: 16,
                     paddingBottom: 56,

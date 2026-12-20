@@ -22,7 +22,12 @@ function persist() {
 }
 function remember(question, result) {
   transcript.push({ role: "user", text: question });
-  transcript.push({ role: "assistant", text: result.answer, sources: result.sources || [] });
+  // A restored question has no active form to receive the next answer.
+  const text = result.guided_check || result.tool_picker
+    ? "Guided check started. Open Tools and rules to start a new check."
+    : result.answer;
+  transcript.push({ role: "assistant", text, sources: result.sources || [],
+    tool_title: result.tool_title, tool_links: result.tool_links });
   saved = false;
   $("chat-download").disabled = false;
   persist();
@@ -46,12 +51,15 @@ async function restore() {
   const log = $("chat-messages");
   log.setAttribute("aria-busy", "true"); // do not read the whole history aloud
   log.replaceChildren();
-  for (const m of transcript) append(m.role, m.text, m.sources || []);
+  for (const m of transcript) AskLitChecks.showTool(append(m.role, m.text, m.sources || []), m);
   log.removeAttribute("aria-busy");
   $("chat-download").disabled = false;
   saved = value.saved === true;
   setBusy(false);
   if (session) {
+    if (session.revision_id !== metadata.rule_snapshot && metadata.rule_checks?.length) {
+      $("chat-status").textContent = "This conversation uses an earlier version. Choose Clear conversation to chat with the updated tools and rules.";
+    }
     try {
       // Drop a stored session the server no longer honours.
       await request(`/api/public/conversations/${session.id}/voice`, "GET", undefined, session.token);
@@ -87,6 +95,7 @@ function buildPrintable() {
     const body = document.createElement("p");
     body.textContent = m.text;
     block.append(who, body);
+    AskLitChecks.showTool(block, m);
     const sources = metadata.show_citations === false ? [] : m.sources || [];
     if (sources.length) {
       const list = document.createElement("p");
@@ -184,6 +193,14 @@ function showMetadata(data) {
     data.locked && data.access_mode === "organization"
   );
   $("chat-content").hidden = data.locked;
+  $("guided-privacy").hidden = !data.rule_checks?.length;
+  AskLitChecks.mount($("public-rule-check"), data.rule_checks || [], data.rule_snapshot,
+    (body) => request(`/api/public/bots/${botId}/rule-check`, "POST", body, accessToken),
+    String(data.rule_snapshot) + ":" + accessToken,
+    data.voice?.enabled !== false && data.voice?.browser !== false &&
+      data.voice?.listen_mode !== "service" && data.voice?.speak_mode !== "service"
+      ? {lang: () => $("chat-voice-lang").value, beforeStart: () => chatVoice.stop()}
+      : null);
   if (data.locked) return;
   $("student-instructions").hidden = !data.student_instructions;
   $("student-instructions-text").textContent = data.student_instructions || "";
@@ -289,10 +306,21 @@ function setBusy(value) {
   renderFiles();
 }
 async function sendMessage(event, audio, live, spokenText) {
+  AskLitChecks.stop($("public-rule-check"));
   event.preventDefault();
   if (busy) return;
   const question = audio || live ? "" : (spokenText ?? $("chat-question").value).trim();
   if (!question && !audio && !live) return;
+  if (!audio && !live) {
+    const toolReply = AskLitChecks.reply($("public-rule-check"), $("chat-question"), spokenText);
+    if (toolReply) {
+      const answer = await toolReply;
+      if (answer !== AskLitChecks.continueChat) {
+        if (answer) await chatVoice.guidedReply(answer, spokenText !== undefined);
+        return;
+      }
+    }
+  }
   if (!live) chatVoice.wait();
   setBusy(true);
   $("chat-error").textContent = "";
@@ -308,10 +336,11 @@ async function sendMessage(event, audio, live, spokenText) {
       attachments = await request(`/api/public/conversations/${session.id}/attachments`, "GET", undefined, session.token);
       renderFiles();
     }
+    const paused_rule = AskLitChecks.pausedRule($("public-rule-check"));
     retry = live ? { request_id: crypto.randomUUID() } :
-      retry?.message === question && retry.voice_input === audio
+      retry?.message === question && retry.voice_input === audio && retry.paused_rule === paused_rule
         ? retry
-        : { message: question, request_id: crypto.randomUUID(), voice: !!audio, voice_input: audio };
+        : { message: question, paused_rule, request_id: crypto.randomUUID(), voice: !!audio, voice_input: audio };
     if (!chatVoice.isActive()) pending = append("assistant", "Thinking…");
     const path = `/api/public/conversations/${session.id}/messages`;
     const result = live ? await live.request(path, retry, {token: session.token}) : await request(
@@ -323,7 +352,8 @@ async function sendMessage(event, audio, live, spokenText) {
     pending?.remove();
     pending = null;
     append("user", result.voice_question || question);
-    append("assistant", result.answer, result.sources);
+    const reply = append("assistant", result.answer, result.sources);
+    AskLitChecks.showTool(reply, result, $("public-rule-check"));
     remember(result.voice_question || question, result);
     chatVoice.setAnswer(result.answer, retry.request_id, result.sources, result.voice_audio);
     retry = null;
@@ -355,11 +385,14 @@ async function sendMessage(event, audio, live, spokenText) {
   }
 };
 $("chat-send").onsubmit = e => sendMessage(e);
+$("chat-voice-toggle").addEventListener("click", () => AskLitChecks.stop($("public-rule-check")), true);
 $("chat-clear").onclick = async () => {
   if (busy) return;
   if (transcript.length && !saved &&
       !confirm("You may not have saved this conversation as a PDF. Clear it anyway?")) return;
   chatVoice.stop();
+  AskLitChecks.reset($("public-rule-check"));
+  $("chat-status").textContent = "";
   try {
     if (session)
       await request(

@@ -5,8 +5,10 @@ from .voice_diagnostics import BrowserFailure, record
 import copy
 import hashlib
 import time
+from functools import lru_cache, partial
 from pathlib import Path
 
+import yaml
 from fastapi import APIRouter, WebSocket, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import Response
 from .usage import meter
@@ -39,6 +41,15 @@ from .models import (
     uid,
 )
 from .runtime import MAX_CHUNKS, profile_for, selected_documents, validate_config
+from .rules import (
+    LIBRARY_LIMIT, DecisionRule, InvalidDraft, RowDraftRequest, RuleDraftRequest, RulePublish, RuleTest, ScreenInput,
+    draft_schema, evaluate as evaluate_decision_rule, has_active_checks, rule_cards, suggest_conditions, suggest_rule,
+)
+from .screening import screen
+from .chat_tools import ChatTools
+from . import resource_directory
+from .built_in_checks import DEADLINE
+from .tool_registry import RETIRED_TOOLS, available_tools, granted_tools, may_share_rules, selected_tools
 from .schemas import (
     GenerateScenarios,
     ScenarioCSV,
@@ -66,7 +77,32 @@ from .security import (
 )
 
 
-def bot_view(bot):
+@lru_cache(maxsize=1)
+def rule_examples():
+    """Share the same decision tables as the downloadable example workspaces."""
+    directory = Path(__file__).resolve().parents[2] / "examples"
+    examples = []
+    for name in (
+        "library-loans.yaml", "ma-93a-multiple-damages.yaml",
+        "ma-snap-simple-2026-10.yaml", "ma-snap-feel-2026-10.yaml",
+    ):
+        workspace = yaml.safe_load((directory / name).read_text(encoding="utf-8"))
+        rules = workspace["asklit_workspace"]["app_config"]["hosted_decision_rules"]
+        examples.extend(DecisionRule.model_validate(rule).model_dump() for rule in rules)
+    return examples
+
+
+def draft_config(config):
+    """Retire the demo in Studio while keeping published revisions intact."""
+    if DEADLINE not in config.get("built_in_checks", []):
+        return config
+    return {**config, "built_in_checks": [key for key in config["built_in_checks"] if key != DEADLINE]}
+
+
+def bot_view(db, bot, settings):
+    config = draft_config(bot.draft)
+    org = db.get(Organization, bot.org_id)
+    directory = granted_tools(settings, bot.org_id, org).get(resource_directory.KEY)
     return {
         "id": bot.id,
         "org_id": bot.org_id,
@@ -74,10 +110,34 @@ def bot_view(bot):
         "title": bot.title,
         "version": bot.version,
         "published_id": bot.published_id,
-        "config": bot.draft,
+        "config": config,
+        "rule_checks": rule_cards(config, selected_tools(config, settings, bot.org_id, org).values()),
+        "resource_directory": {
+            "tool": directory.summary(),
+            "organization": org.name,
+            "count": len(org.resource_directory or []),
+            "headers": resource_directory.HEADERS,
+            "open311": resource_directory.has_open311(org.resource_directory),
+            "categories": resource_directory.categories(org.resource_directory or []),
+        } if directory else None,
+        "supports_tool_grants": bot.org_id != DEFAULT_ID and not org.archived,
+        "available_tools": [tool.summary() for tool in available_tools(settings, bot.org_id, org).values()],
         "instructor_notes": bot.instructor_notes,
         "instructor_shared": bool(bot.instructor_password_hash),
     }
+
+
+def require_tool_grants(db, config, settings, org_id):
+    if set(config.get("registered_tools", [])) - RETIRED_TOOLS - available_tools(settings, org_id, db.get(Organization, org_id)).keys():
+        raise HTTPException(403, "Remove tools that are not approved for this organization before saving or publishing.")
+
+
+def library_admin(member):
+    return member.role in {"owner", "admin"}
+
+
+def granted_library_author(settings, bot, org, member):
+    return bot.owner_id == member.user_id and may_share_rules(settings, org, member)
 
 
 def check_version(bot, version):
@@ -354,7 +414,7 @@ def management_router(settings, store, runtime):
             )
             if org_id is not None:
                 stmt = stmt.where(Bot.org_id == org_id)
-            return [{**bot_view(bot), "organization": name} for bot, name in db.execute(stmt)]
+            return [{**bot_view(db, bot, settings), "organization": name} for bot, name in db.execute(stmt)]
 
     @router.get("/bots")
     def bots(request: Request):
@@ -374,7 +434,7 @@ def management_router(settings, store, runtime):
                 )
                 .order_by(Bot.title)
             )
-            return [bot_view(b) for b in rows]
+            return [bot_view(db, b, settings) for b in rows]
 
     @router.post("/bots")
     def new_bot(body: NewBot, request: Request):
@@ -394,28 +454,33 @@ def management_router(settings, store, runtime):
             db.flush()
             ensure_links(db, bot)
             audit(db, session.user_id, bot.org_id, "bot.create", bot.id)
-            return bot_view(bot)
+            return bot_view(db, bot, settings)
 
     @router.get("/bots/{bot_id}")
     def get_bot(bot_id: str, request: Request):
         with store.transaction() as db:
             session = login_session(db, request)
-            return bot_view(accessible_bot(db, bot_id, session.user_id))
+            return bot_view(db, accessible_bot(db, bot_id, session.user_id), settings)
 
     @router.put("/bots/{bot_id}")
     def save_bot(bot_id: str, body: SaveBot, request: Request):
-        config = validate_config(body.config.model_dump(), settings)
+        # Authorize expensive work before starting Node or hashing passwords.
+        # Recheck under the write lock below in case access or the draft changed.
+        if body.instructor_password or any(rule.computed_facts for rule in body.config.rules):
+            with store.transaction() as db:
+                session = login_session(db, request, True)
+                bot = accessible_bot(db, bot_id, session.user_id, allow_operator=True)
+                check_version(bot, body.version)
+        config = validate_config(body.config, settings)
         hashed = None
         if body.instructor_password:
             from .local_accounts import password_hash
-            with store.transaction() as db:
-                session = login_session(db, request, True)
-                accessible_bot(db, bot_id, session.user_id, allow_operator=True)
             hashed = password_hash(body.instructor_password)
         with store.transaction() as db:
             session = login_session(db, request, True)
             bot = accessible_bot(db, bot_id, session.user_id, True, allow_operator=True)
             check_version(bot, body.version)
+            require_tool_grants(db, config, settings, bot.org_id)
             if config.get("voice_funding") == "creator" and config.get("voice_model"):
                 model = config["voice_model"]
                 if model not in bot.creator_voice_grants:
@@ -430,7 +495,117 @@ def management_router(settings, store, runtime):
             bot.draft, bot.title, bot.version = config, config["title"], bot.version + 1
             trim_creator_voice_grants(db, bot)
             audit(db, session.user_id, bot.org_id, "bot.save", bot.id)
-            return bot_view(bot)
+            return bot_view(db, bot, settings)
+
+    @router.get("/rules/examples")
+    def list_rule_examples(request: Request):
+        with store.transaction() as db:
+            login_session(db, request)
+        return rule_examples()
+
+    @router.get("/bots/{bot_id}/rules/library")
+    def rule_library(bot_id: str, request: Request):
+        with store.transaction() as db:
+            session = login_session(db, request)
+            bot = accessible_bot(db, bot_id, session.user_id)
+            if bot.org_id == DEFAULT_ID:
+                return {"can_publish": False, "rules": []}
+            member = membership(db, bot.org_id, session.user_id)
+            org = db.get(Organization, bot.org_id)
+            return {
+                "can_publish": library_admin(member) or granted_library_author(settings, bot, org, member),
+                "rules": org.decision_rules,
+            }
+
+    @router.post("/bots/{bot_id}/rules/library")
+    def publish_rule(bot_id: str, body: RulePublish, request: Request):
+        with store.transaction() as db:
+            session = login_session(db, request, True)
+            bot = accessible_bot(db, bot_id, session.user_id)
+            if bot.org_id == DEFAULT_ID:
+                raise HTTPException(403, "The default organization cannot share rules.")
+            # The organization lock serializes library edits and membership changes.
+            org = db.get(Organization, bot.org_id, with_for_update=True, populate_existing=True)
+            member = membership(db, bot.org_id, session.user_id)
+            admin = library_admin(member)
+            if not admin and not granted_library_author(settings, bot, org, member):
+                raise HTTPException(404, "Organization not found.")
+            check_version(bot, body.version)
+            rule = next((r for r in bot.draft.get("rules", []) if r["key"] == body.key), None)
+            if rule is None:
+                raise HTTPException(404, "Save this rule to the AskLit first.")
+            library = {r["key"]: r for r in org.decision_rules}
+            if not admin and body.key in library:
+                raise HTTPException(409, "This rule ID is already shared. Pick a new ID or ask an administrator to replace it.")
+            if body.key not in library and len(library) >= LIBRARY_LIMIT:
+                raise HTTPException(422, "This organization's rule library is full.")
+            library[body.key] = copy.deepcopy(rule)
+            org.decision_rules = list(library.values())
+            audit(db, session.user_id, bot.org_id, "rule.publish", body.key)
+            return {"can_publish": True, "rules": org.decision_rules}
+
+    @router.post("/bots/{bot_id}/rules/draft")
+    def draft_rule(bot_id: str, body: RuleDraftRequest, request: Request):
+        return author_rule(bot_id, body, request, whole=True)
+
+    @router.post("/bots/{bot_id}/rules/draft-row")
+    def draft_rule_row(bot_id: str, body: RowDraftRequest, request: Request):
+        return author_rule(bot_id, body, request, whole=False)
+
+    def author_rule(bot_id, body, request, *, whole):
+        with store.transaction() as db:
+            session = login_session(db, request, True)
+            bot = accessible_bot(db, bot_id, session.user_id)
+            preset = body.model_preset or settings.rule_model_preset
+            if preset not in settings.models or settings.models[preset].get("hidden"):
+                raise HTTPException(422, "Choose an available drafting model.")
+            reserve_calls(db, bot.org_id, settings)
+            audit(db, session.user_id, bot.org_id, "rule.draft" if whole else "rule.draft_row", bot.id)
+
+        def reserve_repair():
+            with store.transaction() as db:
+                current = login_session(db, request, True)
+                target = accessible_bot(db, bot_id, current.user_id)
+                if target.org_id != bot.org_id or current.user_id != session.user_id:
+                    raise HTTPException(409, "Workspace changed. Reopen the rule editor.")
+                reserve_calls(db, target.org_id, settings)
+                audit(db, current.user_id, target.org_id, "rule.repair", bot_id)
+
+        try:
+            with meter(store, bot, "rule_authoring"):
+                call = partial(runtime.call, rule_draft=whole, response_schema=draft_schema(whole=whole))
+                if whole:
+                    return suggest_rule(call, preset, body, reserve_repair)
+                return suggest_conditions(call, preset, body)
+        except HTTPException:
+            raise
+        except InvalidDraft as error:
+            raise HTTPException(502, str(error)) from None
+        except Exception:
+            if whole:
+                raise HTTPException(502, "The drafting model did not return a usable response. "
+                                         "Try again or choose another drafting model.") from None
+            raise HTTPException(502, "Could not draft conditions. Try rephrasing or edit the table directly.") from None
+
+    @router.post("/bots/{bot_id}/rule-check")
+    def preview_rule_check(bot_id: str, body: ScreenInput, request: Request):
+        def authorize(db):
+            session = login_session(db, request, True)
+            bot = accessible_bot(db, bot_id, session.user_id)
+            return bot, draft_config(bot.draft), bot.version
+
+        return screen(store, settings, runtime, body, authorize, audience="authoring")
+
+    @router.post("/bots/{bot_id}/rules/test")
+    def test_rule(bot_id: str, body: RuleTest, request: Request):
+        with store.transaction() as db:
+            session = login_session(db, request, True)
+            accessible_bot(db, bot_id, session.user_id)
+        try:
+            body.rule.validate_calculations()
+        except ValueError as error:
+            raise HTTPException(422, str(error)) from None
+        return evaluate_decision_rule(body.rule.model_dump(), body.facts)
 
     @router.delete("/bots/{bot_id}")
     def archive_bot(bot_id: str, request: Request):
@@ -453,7 +628,7 @@ def management_router(settings, store, runtime):
                 bot.creator_voice_grants = []
             bot.owner_id = body.owner_id
             audit(db, session.user_id, bot.org_id, "bot.transfer", bot.id)
-            return bot_view(bot)
+            return bot_view(db, bot, settings)
 
     @router.get("/bots/{bot_id}/documents")
     def documents(bot_id: str, request: Request):
@@ -565,7 +740,7 @@ def management_router(settings, store, runtime):
             check_version(bot, body.version)
             docs = ready_documents(db, bot)
             if body.old_name == body.new_name:
-                return bot_view(bot)
+                return bot_view(db, bot, settings)
             if any(d.knowledgebase == body.new_name for d in docs):
                 raise HTTPException(
                     409, "The destination knowledge base already has documents."
@@ -598,7 +773,7 @@ def management_router(settings, store, runtime):
                     details["knowledgebase"] = body.new_name
             bot.draft, bot.version = config, bot.version + 1
             audit(db, session.user_id, bot.org_id, "knowledgebase.rename", bot.id)
-            return bot_view(bot)
+            return bot_view(db, bot, settings)
 
     @router.post("/bots/{bot_id}/publish")
     def publish(bot_id: str, body: Version, request: Request):
@@ -607,10 +782,11 @@ def management_router(settings, store, runtime):
             bot = publication_bot(db, settings, bot_id, session.user_id, allow_operator=True)
             check_version(bot, body.version)
             validate_config(bot.draft, settings)
+            require_tool_grants(db, bot.draft, settings, bot.org_id)
             docs = ready_documents(db, bot)
             revision = Revision(
                 bot_id=bot.id,
-                config=copy.deepcopy(bot.draft),
+                config=copy.deepcopy(draft_config(bot.draft)),
                 document_ids=[d.id for d in docs],
             )
             db.add(revision)
@@ -658,6 +834,7 @@ def management_router(settings, store, runtime):
             if not revision or revision.bot_id != bot.id:
                 raise HTTPException(404)
             validate_config(revision.config, settings)
+            require_tool_grants(db, revision.config, settings, bot.org_id)
             bot.published_id = revision.id
             trim_creator_voice_grants(db, bot)
             audit(db, session.user_id, bot.org_id, "bot.rollback", revision.id)
@@ -705,9 +882,20 @@ def management_router(settings, store, runtime):
             profile_for(bot.draft, body.profile)
             from .uploads import attachment_context
             attachment_context(bot.draft, [a.model_dump() for a in body.attachments])
-            reserve_calls(db, bot.org_id, settings)
-            config = bot.draft
+            config = draft_config(bot.draft)
             extra = {}
+            if not body.voice and has_active_checks(config):
+                def authorize_tool(db):
+                    current = login_session(db, request, True)
+                    draft = accessible_bot(db, bot_id, current.user_id)
+                    return draft, draft.draft, draft.version
+
+                extra["chat_tools"] = ChatTools(
+                    store, settings, bot, db.get(Organization, bot.org_id), config, bot.version, authorize_tool,
+                    question=body.message, attachments=body.attachments, paused_rule=body.paused_rule,
+                )
+            if "chat_tools" not in extra or not extra["chat_tools"].direct:
+                reserve_calls(db, bot.org_id, settings)
             if body.voice:
                 org = db.get(Organization, bot.org_id)
                 extra["voice_model"] = voice_pilots.selected(config, org, settings, db.get(User, bot.owner_id), bot)
@@ -861,6 +1049,11 @@ def management_router(settings, store, runtime):
         with store.transaction() as db:
             session = login_session(db, request, True)
             bot = accessible_bot(db, bot_id, session.user_id, True)
+            config = draft_config(bot.draft)
+            if config.get("tools_enabled") is not False and set(config.get("registered_tools", [])) - RETIRED_TOOLS:
+                raise HTTPException(422, "Deployment-approved tools cannot be exported to Streamlit.")
+            if has_active_checks({**config, "registered_tools": []}):
+                raise HTTPException(422, "Rule checks run in Studio only. Download workspace YAML to keep them.")
             docs = ready_documents(db, bot)
             return enqueue(
                 db,
@@ -897,7 +1090,7 @@ def management_router(settings, store, runtime):
         with store.transaction() as db:
             session = login_session(db, request)
             bot = accessible_bot(db, bot_id, session.user_id)
-            value = workspace_yaml(bot.draft, settings, selected_documents(db, bot_id))
+            value = workspace_yaml(draft_config(bot.draft), settings, selected_documents(db, bot_id))
             return Response(
                 value,
                 media_type="application/yaml",
@@ -912,14 +1105,18 @@ def management_router(settings, store, runtime):
 
         with store.transaction() as db:
             session = login_session(db, request, True)
+            bot = accessible_bot(db, bot_id, session.user_id)
+            check_version(bot, body.version)
+        try:
+            config, missing = read_workspace(body.yaml, settings)
+        except (ValueError, TypeError, KeyError):
+            raise HTTPException(
+                422, "Invalid or unsupported workspace YAML."
+            ) from None
+        with store.transaction() as db:
+            session = login_session(db, request, True)
             bot = accessible_bot(db, bot_id, session.user_id, True)
             check_version(bot, body.version)
-            try:
-                config, missing = read_workspace(body.yaml, settings)
-            except (ValueError, TypeError, KeyError):
-                raise HTTPException(
-                    422, "Invalid or unsupported workspace YAML."
-                ) from None
             if selected_documents(db, bot_id):
                 raise HTTPException(
                     409,
@@ -929,7 +1126,7 @@ def management_router(settings, store, runtime):
             trim_creator_voice_grants(db, bot)
             audit(db, session.user_id, bot.org_id, "workspace.import", bot.id)
             return {
-                "bot": bot_view(bot),
+                "bot": bot_view(db, bot, settings),
                 "files_to_reupload": missing,
                 "notice": "The hosted model preset is operator-controlled. Reupload source files; custom endpoints and image branding were not imported.",
             }

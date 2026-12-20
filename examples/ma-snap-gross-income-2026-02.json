@@ -1,0 +1,374 @@
+{
+  "key": "ma_snap_gross_income_2026_02",
+  "title": "Massachusetts SNAP gross-income screen (sample)",
+  "description": "Preliminary Massachusetts SNAP income check using the DTA chart effective February 1, 2026.",
+  "fields": [
+    {
+      "key": "ma",
+      "label": "Lives in Massachusetts",
+      "question": "Do you live in Massachusetts?",
+      "type": "boolean"
+    },
+    {
+      "key": "older_or_disabled",
+      "label": "Household member age 60+ or receiving disability benefits",
+      "question": "Is anyone in your SNAP household age 60 or older or receiving a disability-based benefit?",
+      "type": "boolean"
+    },
+    {
+      "key": "household_size",
+      "label": "SNAP household size",
+      "question": "How many people are in your SNAP household? Include the people you usually buy and prepare food with and any spouse or children under 22 who live with you.",
+      "type": "number"
+    },
+    {
+      "key": "monthly_gross",
+      "label": "Monthly gross countable household income in dollars",
+      "question": "What is your household’s total monthly income before taxes and deductions? If you only know each paycheck, use the MLRI calculator for help.",
+      "type": "number"
+    }
+  ],
+  "rows": [
+    {
+      "conditions": [
+        {
+          "field": "ma",
+          "op": "equals",
+          "value": false
+        }
+      ],
+      "answer": "This sample uses Massachusetts guidelines. Check the SNAP program where you live."
+    },
+    {
+      "conditions": [
+        {
+          "field": "older_or_disabled",
+          "op": "equals",
+          "value": true
+        }
+      ],
+      "answer": "Different rules can apply when a household member is older or receives disability benefits. You can still apply or ask DTA for help."
+    },
+    {
+      "conditions": [
+        {
+          "field": "household_size",
+          "op": "equals",
+          "value": 1
+        },
+        {
+          "field": "monthly_gross",
+          "op": "greater_than_or_equal",
+          "value": 0
+        },
+        {
+          "field": "monthly_gross",
+          "op": "less_than_or_equal",
+          "value": 2660
+        }
+      ],
+      "answer": "You meet the gross-income guideline used in this example. You can apply at DTA Connect (dtaconnect.eohhs.mass.gov) or call 877-382-2363."
+    },
+    {
+      "conditions": [
+        {
+          "field": "household_size",
+          "op": "equals",
+          "value": 1
+        },
+        {
+          "field": "monthly_gross",
+          "op": "greater_than_or_equal",
+          "value": 0
+        },
+        {
+          "field": "monthly_gross",
+          "op": "greater_than",
+          "value": 2660
+        }
+      ],
+      "answer": "Your reported income is above the standard gross-income guideline used in this example. You can still apply or ask DTA to review which rules and income apply."
+    },
+    {
+      "conditions": [
+        {
+          "field": "household_size",
+          "op": "equals",
+          "value": 2
+        },
+        {
+          "field": "monthly_gross",
+          "op": "greater_than_or_equal",
+          "value": 0
+        },
+        {
+          "field": "monthly_gross",
+          "op": "less_than_or_equal",
+          "value": 3607
+        }
+      ],
+      "answer": "You meet the gross-income guideline used in this example. You can apply at DTA Connect (dtaconnect.eohhs.mass.gov) or call 877-382-2363."
+    },
+    {
+      "conditions": [
+        {
+          "field": "household_size",
+          "op": "equals",
+          "value": 2
+        },
+        {
+          "field": "monthly_gross",
+          "op": "greater_than_or_equal",
+          "value": 0
+        },
+        {
+          "field": "monthly_gross",
+          "op": "greater_than",
+          "value": 3607
+        }
+      ],
+      "answer": "Your reported income is above the standard gross-income guideline used in this example. You can still apply or ask DTA to review which rules and income apply."
+    },
+    {
+      "conditions": [
+        {
+          "field": "household_size",
+          "op": "equals",
+          "value": 3
+        },
+        {
+          "field": "monthly_gross",
+          "op": "greater_than_or_equal",
+          "value": 0
+        },
+        {
+          "field": "monthly_gross",
+          "op": "less_than_or_equal",
+          "value": 4553
+        }
+      ],
+      "answer": "You meet the gross-income guideline used in this example. You can apply at DTA Connect (dtaconnect.eohhs.mass.gov) or call 877-382-2363."
+    },
+    {
+      "conditions": [
+        {
+          "field": "household_size",
+          "op": "equals",
+          "value": 3
+        },
+        {
+          "field": "monthly_gross",
+          "op": "greater_than_or_equal",
+          "value": 0
+        },
+        {
+          "field": "monthly_gross",
+          "op": "greater_than",
+          "value": 4553
+        }
+      ],
+      "answer": "Your reported income is above the standard gross-income guideline used in this example. You can still apply or ask DTA to review which rules and income apply."
+    },
+    {
+      "conditions": [
+        {
+          "field": "household_size",
+          "op": "equals",
+          "value": 4
+        },
+        {
+          "field": "monthly_gross",
+          "op": "greater_than_or_equal",
+          "value": 0
+        },
+        {
+          "field": "monthly_gross",
+          "op": "less_than_or_equal",
+          "value": 5500
+        }
+      ],
+      "answer": "You meet the gross-income guideline used in this example. You can apply at DTA Connect (dtaconnect.eohhs.mass.gov) or call 877-382-2363."
+    },
+    {
+      "conditions": [
+        {
+          "field": "household_size",
+          "op": "equals",
+          "value": 4
+        },
+        {
+          "field": "monthly_gross",
+          "op": "greater_than_or_equal",
+          "value": 0
+        },
+        {
+          "field": "monthly_gross",
+          "op": "greater_than",
+          "value": 5500
+        }
+      ],
+      "answer": "Your reported income is above the standard gross-income guideline used in this example. You can still apply or ask DTA to review which rules and income apply."
+    },
+    {
+      "conditions": [
+        {
+          "field": "household_size",
+          "op": "equals",
+          "value": 5
+        },
+        {
+          "field": "monthly_gross",
+          "op": "greater_than_or_equal",
+          "value": 0
+        },
+        {
+          "field": "monthly_gross",
+          "op": "less_than_or_equal",
+          "value": 6447
+        }
+      ],
+      "answer": "You meet the gross-income guideline used in this example. You can apply at DTA Connect (dtaconnect.eohhs.mass.gov) or call 877-382-2363."
+    },
+    {
+      "conditions": [
+        {
+          "field": "household_size",
+          "op": "equals",
+          "value": 5
+        },
+        {
+          "field": "monthly_gross",
+          "op": "greater_than_or_equal",
+          "value": 0
+        },
+        {
+          "field": "monthly_gross",
+          "op": "greater_than",
+          "value": 6447
+        }
+      ],
+      "answer": "Your reported income is above the standard gross-income guideline used in this example. You can still apply or ask DTA to review which rules and income apply."
+    },
+    {
+      "conditions": [
+        {
+          "field": "household_size",
+          "op": "equals",
+          "value": 6
+        },
+        {
+          "field": "monthly_gross",
+          "op": "greater_than_or_equal",
+          "value": 0
+        },
+        {
+          "field": "monthly_gross",
+          "op": "less_than_or_equal",
+          "value": 7393
+        }
+      ],
+      "answer": "You meet the gross-income guideline used in this example. You can apply at DTA Connect (dtaconnect.eohhs.mass.gov) or call 877-382-2363."
+    },
+    {
+      "conditions": [
+        {
+          "field": "household_size",
+          "op": "equals",
+          "value": 6
+        },
+        {
+          "field": "monthly_gross",
+          "op": "greater_than_or_equal",
+          "value": 0
+        },
+        {
+          "field": "monthly_gross",
+          "op": "greater_than",
+          "value": 7393
+        }
+      ],
+      "answer": "Your reported income is above the standard gross-income guideline used in this example. You can still apply or ask DTA to review which rules and income apply."
+    },
+    {
+      "conditions": [
+        {
+          "field": "household_size",
+          "op": "equals",
+          "value": 7
+        },
+        {
+          "field": "monthly_gross",
+          "op": "greater_than_or_equal",
+          "value": 0
+        },
+        {
+          "field": "monthly_gross",
+          "op": "less_than_or_equal",
+          "value": 8340
+        }
+      ],
+      "answer": "You meet the gross-income guideline used in this example. You can apply at DTA Connect (dtaconnect.eohhs.mass.gov) or call 877-382-2363."
+    },
+    {
+      "conditions": [
+        {
+          "field": "household_size",
+          "op": "equals",
+          "value": 7
+        },
+        {
+          "field": "monthly_gross",
+          "op": "greater_than_or_equal",
+          "value": 0
+        },
+        {
+          "field": "monthly_gross",
+          "op": "greater_than",
+          "value": 8340
+        }
+      ],
+      "answer": "Your reported income is above the standard gross-income guideline used in this example. You can still apply or ask DTA to review which rules and income apply."
+    },
+    {
+      "conditions": [
+        {
+          "field": "household_size",
+          "op": "equals",
+          "value": 8
+        },
+        {
+          "field": "monthly_gross",
+          "op": "greater_than_or_equal",
+          "value": 0
+        },
+        {
+          "field": "monthly_gross",
+          "op": "less_than_or_equal",
+          "value": 9287
+        }
+      ],
+      "answer": "You meet the gross-income guideline used in this example. You can apply at DTA Connect (dtaconnect.eohhs.mass.gov) or call 877-382-2363."
+    },
+    {
+      "conditions": [
+        {
+          "field": "household_size",
+          "op": "equals",
+          "value": 8
+        },
+        {
+          "field": "monthly_gross",
+          "op": "greater_than_or_equal",
+          "value": 0
+        },
+        {
+          "field": "monthly_gross",
+          "op": "greater_than",
+          "value": 9287
+        }
+      ],
+      "answer": "Your reported income is above the standard gross-income guideline used in this example. You can still apply or ask DTA to review which rules and income apply."
+    }
+  ],
+  "fallback": "This sample covers households of one to eight people with known, nonnegative monthly gross income. You can still apply or ask DTA for help."
+}

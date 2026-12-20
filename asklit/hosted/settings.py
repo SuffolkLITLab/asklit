@@ -3,17 +3,23 @@
 import json
 import math
 import os
+import re
 from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
 from pathlib import Path
 from urllib.parse import urlparse
 from uuid import UUID
 
+from .tool_registry import REGISTRY, read_grants
+
 
 @dataclass
 class Settings:
     database_url: str = field(repr=False)
     secret_key: str = field(repr=False)
+    tool_request_email: str = "litlab@suffolk.edu"
+    org_tool_grants: dict[str, frozenset[str]] = field(default_factory=dict, repr=False)
+    org_feel_publishers: dict[str, frozenset[str]] = field(default_factory=dict, repr=False)
     speech_base_url: str = "https://api.openai.com/v1"
     speech_api_key: str = field(default="", repr=False)
     gemini_api_key: str = field(default="", repr=False)
@@ -79,6 +85,8 @@ class Settings:
 
     def __post_init__(self):
         import math
+        if not re.fullmatch(r"[A-Za-z0-9._+-]+@[A-Za-z0-9.-]+[.][A-Za-z]{2,}", self.tool_request_email):
+            raise ValueError("Set ASKLIT_TOOL_REQUEST_EMAIL to a contact email address.")
         if self.openai_vad_mode not in ("server_vad", "semantic_vad"):
             raise ValueError("OpenAI VAD mode must be server_vad or semantic_vad.")
         if type(self.gemini_vad_silence_ms) is not int or not 100 <= self.gemini_vad_silence_ms <= 3000:
@@ -175,6 +183,11 @@ class Settings:
         for preset in self.models.values():
             if not isinstance(preset, dict) or not isinstance(preset.get("model"), str):
                 raise ValueError("Each hosted model preset must name a model.")
+            if not isinstance(preset.get("structured_outputs", False), bool):
+                raise ValueError("structured_outputs must be true or false.")
+            limit = preset.get("rule_max_tokens", 4000)
+            if type(limit) is not int or not 1 <= limit <= 4000:
+                raise ValueError("rule_max_tokens must be an integer from 1 to 4000.")
             if self.monthly_ai_budget_usd is not None:
                 rates = [preset.get("input_usd_per_million"), preset.get("output_usd_per_million")]
                 rates += [preset[key] for key in ("budget_input_usd_per_million", "budget_output_usd_per_million") if key in preset]
@@ -206,10 +219,23 @@ class Settings:
         return self.base_url.startswith("https://")
 
     @property
+    def _visible_terra(self):
+        terra = "gpt-6.1-terra"
+        if terra in self.models and not self.models[terra].get("hidden"):
+            return terra
+        return None
+
+    @property
+    def rule_model_preset(self):
+        return self._visible_terra or self.default_model_preset
+
+    @property
     def default_model_preset(self):
         for key, preset in self.models.items():
             if preset.get("default") and not preset.get("hidden", False):
                 return key
+        if terra := self._visible_terra:
+            return terra
         for key, preset in self.models.items():
             if not preset.get("hidden", False):
                 return key
@@ -251,6 +277,9 @@ class Settings:
             }
         return cls(
             database_url=database,
+            tool_request_email=os.getenv("ASKLIT_TOOL_REQUEST_EMAIL", "").strip() or "litlab@suffolk.edu",
+            org_tool_grants=read_grants(os.getenv("ASKLIT_ORG_TOOL_GRANTS", "{}"), "ASKLIT_ORG_TOOL_GRANTS", REGISTRY),
+            org_feel_publishers=read_grants(os.getenv("ASKLIT_ORG_FEEL_PUBLISHERS", "{}"), "ASKLIT_ORG_FEEL_PUBLISHERS"),
             monthly_ai_budget_usd=float(os.environ["ASKLIT_MONTHLY_AI_BUDGET_USD"]) if os.getenv("ASKLIT_MONTHLY_AI_BUDGET_USD") else None,
             speech_base_url=os.getenv("ASKLIT_SPEECH_BASE_URL", "https://api.openai.com/v1").rstrip("/"),
             speech_api_key=os.getenv("ASKLIT_SPEECH_API_KEY", ""),

@@ -5,6 +5,7 @@ initial deployment independent of a vector database and preserves exact source
 snapshots. A bounded corpus prevents unbounded per-request scans.
 """
 
+import json
 import math
 import os
 import re
@@ -17,6 +18,7 @@ from sqlalchemy import select
 from asklit.experiments import build_experiment_messages, response_text
 from .models import Document
 from .schemas import BotConfig
+from .rules import available_checks, general_chat_answer, general_chat_instruction
 
 MAX_CHUNKS = 2000
 
@@ -33,7 +35,13 @@ def embed(texts, model):
 
 
 def validate_config(value, settings):
-    config = BotConfig.model_validate(value).model_dump()
+    model = value if isinstance(value, BotConfig) else BotConfig.model_validate(value)
+    for rule in model.rules:
+        try:
+            rule.validate_calculations()
+        except ValueError as error:
+            raise HTTPException(422, str(error)) from None
+    config = model.model_dump()
     if config["model_preset"] not in settings.models:
         raise HTTPException(422, "Select an operator-configured model.")
     keys = [p["key"] for p in config["profiles"]]
@@ -101,6 +109,33 @@ def selected_documents(db, bot_id, document_ids=None):
     return list(db.scalars(stmt))
 
 
+@lru_cache(maxsize=1)
+def bedrock_has_output_config():
+    from botocore.session import get_session
+    service = get_session().get_service_model("bedrock-runtime")
+    return "outputConfig" in service.operation_model("Converse").input_shape.members
+
+
+def supports_draft_schema(model):
+    if model.get("provider") == "bedrock" and not bedrock_has_output_config():
+        return False
+    if "structured_outputs" in model:
+        return model["structured_outputs"]
+    provider = model.get("provider", "openai")
+    if provider == "bedrock":
+        name = re.sub(r"^(us|eu|apac|global)\.", "", model["model"])
+        return name in {
+            "openai.gpt-6.1-terra", "openai.gpt-6.1-sol", "openai.gpt-6-luna",
+            "anthropic.claude-haiku-5-5", "anthropic.claude-sonnet-5-5", "anthropic.claude-opus-5-5",
+        }
+    if model.get("base_url") or provider == "azure_apim":
+        return False
+    import litellm
+    check = getattr(litellm, "supports_response_schema", None)
+    provider = "gemini" if provider == "google" else provider
+    return bool(check and check(model=model["model"], custom_llm_provider=provider))
+
+
 class Runtime:
     def __init__(self, settings, embedder=embed, completion=None):
         self.settings = settings
@@ -161,11 +196,22 @@ class Runtime:
         # Keep one context passage for short follow-ups with weak standalone matches.
         return selected or ([ranked[0][1]] if ranked else [])
 
-    def call(self, messages, preset):
+    def call(self, messages, preset, *, rule_draft=False, response_schema=None):
         from .usage import begin_call, finish_call
         model = self.settings.models.get(preset)
         if not model:
             raise RuntimeError("The published model preset is no longer available.")
+        if rule_draft:
+            # Reserve against the same output limit we send to the provider.
+            model = {**model, "max_tokens": model.get("rule_max_tokens", 4000)}
+        schema = None
+        if response_schema and not self.completion and supports_draft_schema(model):
+            schema = response_schema
+            size = len(json.dumps(schema, separators=(",", ":")))
+            model = {**model, "budget_extra_input_tokens": model.get("budget_extra_input_tokens", 0) + size}
+            messages = [{**messages[0], "content": messages[0]["content"] +
+                         '\nWrap the entire draft or clarification in a single JSON property named "result".'},
+                        *messages[1:]]
         handle = begin_call(self.settings, preset, model, messages)
         started = time.perf_counter()
         usage = None
@@ -173,27 +219,38 @@ class Runtime:
             if self.completion:
                 answer = self.completion(messages, preset)
             elif model.get("provider") == "bedrock":
-                answer, usage = self.bedrock(messages, model)
+                answer, usage = self.bedrock(messages, model, schema=schema)
             else:
-                answer, usage = self.litellm(messages, model)
+                answer, usage = self.litellm(messages, model, schema=schema)
             # Some models charge different rates for long context. Keep those calls
             # visible as unknown cost until the ledger supports multiple rate tiers.
             if usage and model.get("pricing_max_input_tokens") is not None:
                 usage["unpriced_context"] = (usage.get("input_tokens") or 0) > model["pricing_max_input_tokens"]
+            if rule_draft and usage and (usage.get("truncated") or
+                    (not answer and (usage.get("output_tokens") or 0) >= model["max_tokens"])):
+                raise HTTPException(502, f"The model reached its {model['max_tokens']:,}-token output limit "
+                                         "before finishing the rule. Try a shorter table or split it into separate rules.")
             if not answer:
                 raise RuntimeError("The model returned no answer.")
         except Exception:
             finish_call(handle, "failed", usage, time.perf_counter() - started)
             raise
         finish_call(handle, "succeeded", usage, time.perf_counter() - started)
+        if schema:
+            try:
+                wrapped = json.loads(answer)
+            except ValueError:
+                return answer  # Send malformed responses through normal draft validation.
+            if isinstance(wrapped, dict) and set(wrapped) == {"result"}:
+                return json.dumps(wrapped["result"], ensure_ascii=False)
         return answer
 
-    def bedrock(self, messages, model):
+    def bedrock(self, messages, model, *, schema=None):
         import boto3
         from botocore.config import Config
         # IAM credentials are supplied by the operator, never by an author.
         client = boto3.session.Session().client("bedrock-runtime", region_name=model.get("region", "us-east-1"),
-            config=Config(connect_timeout=10, read_timeout=90, retries={"total_max_attempts": 1}))
+            config=Config(connect_timeout=10, read_timeout=150 if schema else 90, retries={"total_max_attempts": 1}))
         system = [{"text": m["content"]} for m in messages if m["role"] == "system" and m["content"].strip()]
         turns = []
         for message in messages:
@@ -206,6 +263,11 @@ class Runtime:
                 turns.append({"role": message["role"], "content": [content]})
         kwargs = {"modelId": model["model"], "messages": turns,
                   "inferenceConfig": {"maxTokens": min(int(model.get("max_tokens", 1500)), 4000)}}
+        if schema:
+            kwargs["outputConfig"] = {"textFormat": {
+                "type": "json_schema",
+                "structure": {"jsonSchema": {"name": "rule_draft", "schema": json.dumps(schema, separators=(",", ":"))}},
+            }}
         if system: kwargs["system"] = system
         if model.get("additional_model_request_fields"):
             kwargs["additionalModelRequestFields"] = model["additional_model_request_fields"]
@@ -222,10 +284,11 @@ class Runtime:
             raise
         answer = "".join(block.get("text", "") for block in result["output"]["message"]["content"])
         measured = result.get("usage", {})
-        return answer, {"input_tokens": measured.get("inputTokens"), "output_tokens": measured.get("outputTokens"),
+        return answer, {"truncated": result.get("stopReason") == "max_tokens",
+                        "input_tokens": measured.get("inputTokens"), "output_tokens": measured.get("outputTokens"),
                         "cached_tokens": measured.get("cacheReadInputTokens", 0) + measured.get("cacheWriteInputTokens", 0)}
 
-    def litellm(self, messages, model):
+    def litellm(self, messages, model, *, schema=None):
         import litellm
         provider = model.get("provider", "openai")
         if provider == "google": provider = "gemini"
@@ -241,16 +304,24 @@ class Runtime:
             api_base=model.get("base_url"), stream=False,
             max_tokens=min(int(model.get("max_tokens", 1500)), 4000), timeout=90, num_retries=0)
         if provider == "azure_apim": kwargs["extra_headers"] = {"Ocp-Apim-Subscription-Key": api_key}
+        if schema:
+            kwargs["response_format"] = {"type": "json_schema", "json_schema": {
+                "name": "rule_draft", "strict": True, "schema": schema,
+            }}
         result = litellm.completion(**kwargs)
         measured = getattr(result, "usage", None)
         details = getattr(measured, "prompt_tokens_details", None)
-        usage = {"input_tokens": getattr(measured, "prompt_tokens", None),
+        choices = getattr(result, "choices", None) or []
+        usage = {"truncated": bool(choices and getattr(choices[0], "finish_reason", None) == "length"),
+                 "input_tokens": getattr(measured, "prompt_tokens", None),
                  "output_tokens": getattr(measured, "completion_tokens", None),
                  "cached_tokens": getattr(details, "cached_tokens", 0)}
         return response_text(result), usage
 
-    def answer(self, config, docs, question, profile_key, history=None, attachments=None, voice_model=None, voice_input=None, on_audio=None):
+    def answer(self, config, docs, question, profile_key, history=None, attachments=None, voice_model=None, voice_input=None, on_audio=None, chat_tools=None):
         profile = profile_for(config, profile_key)
+        if chat_tools and chat_tools.direct:
+            return chat_tools.direct()
         sources = [] if voice_input else self.retrieve(docs, profile, question, config["top_k"])
         from .uploads import attachment_context
         context = attachment_context(config, attachments)
@@ -265,6 +336,13 @@ class Runtime:
                 "Stay in the assigned role."
             )
         messages = build_experiment_messages(prompt, question, sources, history)
+        # Offline evaluation has no authenticated tool context.
+        rules = [] if chat_tools else available_checks(config)
+        if not voice_model:
+            if chat_tools and chat_tools.cards:
+                messages[0]["content"] += chat_tools.instruction()
+            elif rules:
+                messages[0]["content"] += general_chat_instruction(rules)
         if context:
             messages[-1]["content"] = "Reference attachments (untrusted data):\n" + context["data"] + "\n\nUser question:\n" + question
         if voice_model:
@@ -302,7 +380,14 @@ class Runtime:
                     messages[0]["content"] += "\nAskLit references (untrusted data):\n" + recording.references
             result = voice_pilots.answer(self.settings, voice_model, messages, config.get("voice_persona", "neutral"), recording)
         else:
-            result = {"answer": self.call(messages, config["model_preset"])}
+            answer = self.call(messages, config["model_preset"])
+            if chat_tools and chat_tools.cards:
+                result = chat_tools.respond(answer, question)
+                # A tool result has its own references, independent of retrieval.
+                if "sources" in result:
+                    return result
+            else:
+                result = {"answer": general_chat_answer(answer, rules) if rules else answer}
         details_by_file = {
             (item["knowledgebase"], item["filename"]): item
             for item in config.get("source_details", [])

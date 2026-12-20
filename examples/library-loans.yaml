@@ -1,0 +1,37 @@
+asklit_workspace:
+  schema_version: 1
+  app_config:
+    app:
+      title: Library loan periods
+      welcome_message: How long can you borrow a book, magazine or DVD from our fictional library?
+    prompt_profiles:
+      - key: library
+        label: Library
+        knowledgebase: default
+        files_enabled: false
+        prompt: Use the library loan rule to answer questions about borrowing periods at this fictional library.
+    hosted_decision_rules:
+      - key: library_loans
+        title: Library loan periods (lookup table)
+        description: Look up how long someone can borrow an item from a fictional library. Try book, magazine or DVD.
+        fields:
+          - key: item_type
+            label: Library item
+            type: text
+            question: What are you borrowing? Enter book, magazine or DVD.
+        lookup_tables:
+          - key: loans
+            rows:
+              - {match: book, value: 21}
+              - {match: magazine, value: 14}
+              - {match: dvd, value: 7}
+        computed_facts:
+          - key: loan_days
+            label: Days to borrow
+            type: number
+            expression: lookup("loans", lower case(item_type), 0)
+        rows:
+          - conditions:
+              - {field: loan_days, op: greater_than, value: 0}
+            answer: You can borrow this item for {{loan_days}} days.
+        fallback: Ask the library how long you can borrow this item.

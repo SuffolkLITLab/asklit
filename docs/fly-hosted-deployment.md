@@ -49,6 +49,19 @@ models and their US inference profiles. No IAM administration, S3, or billing
 permissions are granted to the running service. Rotate its access key through
 IAM and update Fly secrets and private environment files together.
 
+New AskLITs use the first visible preset marked `"default": true` in
+`ASKLIT_MODELS_JSON`. If none is marked, Studio prefers `gpt-6.1-terra`
+when visible, then the first visible preset. Existing AskLITs keep their saved model.
+
+For [Bedrock Responses](https://docs.aws.amazon.com/bedrock/latest/userguide/inference-responses-api.html),
+the runtime user's inline `AskLitBedrockResponses` policy grants `bedrock:InvokeModel`
+on the account's `project/default` in `us-east-1`. Model access still requires the
+existing inference permissions. The attached `AskLitBedrockIndexSearch` policy
+allows `bedrock-websearch:InvokeSearch` and `bedrock-websearch:InvokeFetch`
+in `us-east-1`. Use `external_web_access: false` to search the AWS index and
+cached pages. Direct external fetches remain disabled. These grants support
+explicit Responses requests. Studio chat continues to use Converse.
+
 [Bedrock presets](bedrock-models.json) include Nova Lite, Nova Micro, Claude Haiku
 5.5, Claude Sonnet 5.5, Claude Opus 5.5, Meta Llama 3.1 8B, and OpenAI GPT-6 Luna (small), GPT-6.1 Terra
 (medium), and GPT-6.1 Sol (large). Astra is excluded. The OpenAI presets use

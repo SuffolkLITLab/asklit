@@ -3,6 +3,11 @@
 set -Eeuo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
 
+if ! command -v npm >/dev/null || ! node --permission -e '' >/dev/null 2>&1; then
+  echo 'Install Node.js 24 with npm to run Studio and its FEEL calculations.' >&2
+  exit 1
+fi
+
 if [[ ! -f .env.hosted ]]; then
   cp .env.hosted.dev.example .env.hosted
   echo 'Created .env.hosted. Add your model API key there to enable chat.'
@@ -31,11 +36,22 @@ fi
 .venv/bin/python - <<'PY'
 import socket
 with socket.socket() as listener:
+    # Match Uvicorn so recently closed connections do not prevent a restart.
+    listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     try:
         listener.bind(('127.0.0.1', 8000))
     except OSError:
         raise SystemExit('Port 8000 is unavailable. Stop the existing server and try again.')
 PY
+feel_dir=asklit/hosted/feel_runtime
+feel_stamp="$feel_dir/node_modules/.asklit-requirements"
+feel_hash=$(cat "$feel_dir/package.json" "$feel_dir/package-lock.json" | sha256sum | cut -d ' ' -f 1)
+if [[ ! -f "$feel_stamp" || $(cat "$feel_stamp") != "$feel_hash" ]] ||
+   ! (cd "$feel_dir" && node --input-type=module -e 'import "@bpmn-io/feelin"' 2>/dev/null); then
+  npm ci --prefix "$feel_dir" --omit=dev --ignore-scripts --no-audit --no-fund
+  printf '%s\n' "$feel_hash" > "$feel_stamp"
+fi
+
 .venv/bin/python -m asklit.hosted init-db
 
 children=()

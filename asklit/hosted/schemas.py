@@ -4,6 +4,10 @@ from typing import Literal
 from pydantic import HttpUrl, TypeAdapter, field_validator, ValidationInfo, BaseModel, ConfigDict, Field, model_validator
 
 from .voice_pilots import Pilot
+from asklit.prompt_dates import validate_date_tokens
+from .rules import DecisionRule, Key, RULE_LIMIT
+from .built_in_checks import BUILT_IN_CHECKS, DEADLINE
+from .tool_registry import REGISTRY, RETIRED_TOOLS
 
 
 class Strict(BaseModel):
@@ -20,6 +24,11 @@ class Profile(Strict):
     conversation_starters: list[str] = Field(default_factory=list, max_length=10)
     files_enabled: bool = True
     connected_files: list[str] = Field(default_factory=list, max_length=100)
+
+    @field_validator("prompt")
+    @classmethod
+    def valid_prompt_dates(cls, prompt):
+        return validate_date_tokens(prompt)
 
 
 class Scenario(Strict):
@@ -63,6 +72,13 @@ class SourceDetails(Strict):
 
 
 class BotConfig(Strict):
+    # Unset on older drafts, where adding a tool or rule enabled it.
+    tools_enabled: bool | None = None
+    rules_enabled: bool | None = None
+    rules: list[DecisionRule] = Field(default_factory=list, max_length=RULE_LIMIT)
+    registered_tools: list[str] = Field(default_factory=list, max_length=8)
+    built_in_checks: list[Literal["federal_poverty_guideline", "fictional_two_year_deadline"]] = Field(default_factory=list, max_length=2)
+
     source_details: list[SourceDetails] = Field(default_factory=list, max_length=100)
     show_citations: bool = True
     # Instructor-controlled voice. Participants cannot change these.
@@ -96,9 +112,39 @@ class BotConfig(Strict):
     footer: str = Field(default="Made with AskLit", max_length=1000)
     top_k: int = Field(default=3, ge=1, le=10)
 
+    @model_validator(mode="before")
+    @classmethod
+    def discard_obsolete_upload_setting(cls, value):
+        # Earlier Studio drafts included this flag even with no tools selected.
+        if isinstance(value, dict) and "snap_paystub_suggestions" in value:
+            value = value.copy()
+            del value["snap_paystub_suggestions"]
+        return value
+
+    @field_validator("built_in_checks")
+    @classmethod
+    def drop_retired_example(cls, keys):
+        return [key for key in keys if key != DEADLINE]
+
+    @field_validator("registered_tools")
+    @classmethod
+    def drop_retired_tools(cls, keys):
+        return [key for key in keys if key not in RETIRED_TOOLS]
 
     @model_validator(mode="after")
     def apply_voice_mode(self):
+        if len({rule.key for rule in self.rules}) != len(self.rules):
+            raise ValueError("Rule keys must be unique.")
+        if len(set(self.built_in_checks)) != len(self.built_in_checks):
+            raise ValueError("Built-in checks must be unique.")
+        if len(set(self.registered_tools)) != len(self.registered_tools) or any(key not in REGISTRY for key in self.registered_tools):
+            raise ValueError("Choose unique IDs from the deployment tool registry.")
+        if any(rule.key in BUILT_IN_CHECKS or rule.key in REGISTRY for rule in self.rules):
+            raise ValueError("This rule ID is reserved for a built-in check.")
+        active_rules = self.rules_enabled is not False and self.rules
+        active_tools = self.tools_enabled is not False and (self.built_in_checks or self.registered_tools)
+        if (active_rules or active_tools) and self.voice_enabled and self.voice_model and self.voice_mode in (None, "voice-to-voice"):
+            raise ValueError("Choose text chat or transcribed voice to use decision rules.")
         if self.voice_mode is None:
             return self  # Older drafts may have independent listen and speak settings.
         live = self.voice_mode == "voice-to-voice"
@@ -189,6 +235,7 @@ class VoicePilotPolicy(Strict):
 
 
 class TurnInput(Strict):
+    paused_rule: Key | None = None
     voice: bool = False
     message: str = Field(default="", max_length=8000)
     voice_input: str | None = Field(default=None, min_length=1, max_length=1_400_000, repr=False)

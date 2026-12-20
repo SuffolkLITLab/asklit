@@ -52,3 +52,21 @@ test('preview shows current user-facing copy and editable starter buttons', () =
   assert.equal($('preview-starters').children.length, 1);
   assert.equal($('preview-starters').children[0].textContent, 'A different topic');
 });
+
+test('a slow save preserves newer rule edits and advances the version for the next save', async () => {
+  const source = fs.readFileSync('asklit/hosted/static/studio.js', 'utf8');
+  const context = {
+    bot: {id: 'demo', version: 3, config: {rules: []}}, editGeneration: 0,
+    $: () => ({}), document: {querySelectorAll: () => []}, readConfig() {},
+    api: async () => ({id: 'demo', version: 4, config: {rules: []}}),
+  };
+  vm.createContext(context);
+  vm.runInContext(source.slice(source.indexOf('async function save()'),
+    source.indexOf('async function dashboard()')), context);
+  const saving = context.save();
+  context.bot.config.rules.push({key: 'new_rule'});
+  context.editGeneration++;
+  await assert.rejects(saving, /Save again/);
+  assert.equal(context.bot.version, 4);
+  assert.equal(context.bot.config.rules[0].key, 'new_rule');
+});

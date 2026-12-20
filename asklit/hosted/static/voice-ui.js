@@ -114,6 +114,19 @@ function mountVoicePanel(prefix, options) {
     wait: () => voice.wait(),
     isActive: voice.isActive,
     reply: voice.reply,
+    guidedReply(text, spoken) {
+      // Guided replies have no server Turn for paid playback. Never replay
+      // an earlier turn or forward private form values to a speech provider.
+      const service = policy.speak_mode === "service" && !browserFallback;
+      this.setAnswer(service ? "" : text);
+      if (!spoken) return;
+      if (service) {
+        voice.stop();
+        options.onError("Read the check in chat and type your next answer.");
+        return;
+      }
+      return voice.reply(text, []);
+    },
     streamPlayback: voice.streamPlayback,
     setBusy(value) {
       busy = value;

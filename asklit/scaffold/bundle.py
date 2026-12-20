@@ -29,6 +29,7 @@ RUNTIME_ASKLIT_MODULES = (
     "ingestion.py",
     "llm.py",
     "observability.py",
+    "prompt_dates.py",
     "prompts.py",
     "rag.py",
     "rate_limits.py",

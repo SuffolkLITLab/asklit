@@ -73,6 +73,9 @@ class DeletedOrganizationSpend(Base):
 
 
 class Organization(Base):
+    resource_directory: Mapped[list | None] = mapped_column(JSON(none_as_null=True), nullable=True, deferred=True)
+    registered_tool_grants: Mapped[list | None] = mapped_column(JSON(none_as_null=True), nullable=True, deferred=True)
+    decision_rules: Mapped[list] = mapped_column(JSON, default=list, server_default="[]", deferred=True)
     __tablename__ = "hosted_organizations"
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=uid)
     name: Mapped[str] = mapped_column(String(200))
@@ -101,6 +104,7 @@ class Membership(Base):
     user_id: Mapped[str] = mapped_column(
         ForeignKey("hosted_users.id"), primary_key=True
     )
+    rule_publishing_grant: Mapped[bool | None] = mapped_column(Boolean, nullable=True, deferred=True)
     role: Mapped[str] = mapped_column(String(20), default="member")
 
 

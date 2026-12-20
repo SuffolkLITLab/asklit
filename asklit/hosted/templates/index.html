@@ -33,7 +33,7 @@
 <script src="/static/voice.js" defer></script><script src="/static/voice-ui.js" defer></script>
 
 
-<script src="/static/sources.js" defer></script><script src="/static/studio.js" defer></script>
+<script src="/static/sources.js" defer></script><script src="/static/rules.js" defer></script><script src="/static/rule-check-voice.js" defer></script><script src="/static/rule-check.js" defer></script><script src="/static/open311.js" defer></script><script src="/static/studio.js" defer></script>
 </head>
 <body data-approval-required="{{ 'true' if require_author_approval else 'false' }}">
 <header><a href="/" class="brand"><img src="/static/brand/lit-lab.svg" alt="Suffolk LIT Lab"><span class="product">AskLit <span>Studio</span></span></a><a id="nav-gallery" href="/gallery" class="quiet button" target="_blank" rel="noopener">Gallery</a><button id="operator" class="quiet" hidden>Admin</button><a href="https://assemblyline.suffolklitlab.org/docs/asklits/studio" target="_blank" rel="noopener">Builder guide</a><span id="identity"></span><button id="change-password" class="quiet" hidden>Change password</button><button id="logout" class="quiet" hidden>Sign out</button></header>
@@ -112,7 +112,7 @@
     <div class="heading"><div><h1 id="bot-heading"></h1><p id="save-status" role="status"></p></div>
       <div class="actions"><button id="save">Save</button><button id="publish" class="secondary">Publish</button><a id="open-asklit" target="_blank" rel="noopener" hidden>Open AskLit</a></div></div>
     <nav class="tabs" aria-label="Editor sections">
-      <button data-tab="knowledge">Knowledge bases</button><button data-tab="prompt">Instructions (prompts)</button><button data-tab="appearance">Appearance</button>
+      <button data-tab="knowledge">Knowledge bases</button><button data-tab="prompt">Instructions (prompts)</button><button data-tab="tools" hidden>Tools</button><button data-tab="rules" hidden>Rules</button><button data-tab="appearance">Appearance</button>
       <button data-tab="chat">Preview</button><button data-tab="evaluate">Evaluate</button><button data-tab="export">Settings</button>
     </nav>
     <div id="tab-knowledge" class="panel tab">
@@ -130,6 +130,10 @@
       <div class="toolbar prompt-toolbar"><select id="profile"></select><button id="add-profile" type="button" class="quiet">Add prompt</button><button id="prompt-examples" type="button" class="secondary">Start with an example</button></div>
       <label>Instructions the AskLit AI should follow (prompt)<textarea id="prompt" rows="12" maxlength="30000" aria-describedby="prompt-help"></textarea></label>
       <p id="prompt-help" class="muted">This is the prompt to the AI. Describe its role, tasks, tone, and rules to guide how it responds.</p>
+      <div class="actions">
+        <button id="insert-today-token" type="button" class="quiet" aria-describedby="today-help">Insert today’s date</button>
+        <span id="today-help" class="muted">Uses UTC. For a local date, use <code>{{ "{{today:America/New_York}}" }}</code>.</span>
+      </div>
       <details><summary>Conversation starters for users</summary><p id="starters-help" class="muted">Pre-written messages users can click to start common interactions. Clicking a starter fills their message box so they can edit it and send. Write one message per line, in the user’s voice, such as “Help me understand my options.”</p><label>Suggested user messages<textarea id="starters" rows="3" aria-describedby="starters-help"></textarea></label></details>
       <details><summary>Prompt settings</summary>
         <div class="grid"><label>Prompt name <input id="profile-label" maxlength="200"></label><label>Key <input id="profile-key" pattern="[a-z0-9-]+"></label><label>Knowledge base <input id="profile-kb" pattern="[a-z0-9-]+"></label></div>
@@ -147,6 +151,24 @@
           <label>Prompt that the AI should apply to uploaded files<textarea id="upload-prompt" maxlength="4000" rows="3"></textarea></label>
           <p class="muted">Up to 3 files, 5 MB each, 40 PDF pages, and 30,000 extracted characters per conversation. Changes apply after publishing.</p>
         </div>
+      </section>
+      <section class="settings-section"><h2>Tools and rules</h2>
+        <p class="muted">These settings apply to every prompt. Turning a feature off keeps your setup for later.</p>
+        <div class="feature-setting">
+          <div>
+            <label class="choice"><input type="checkbox" role="switch" id="tools-enabled" aria-controls="tab-tools" aria-describedby="tools-purpose">Use tools</label>
+            <span class="muted" id="tools-purpose">Run calculations or look up information from a service.</span>
+          </div>
+          <button type="button" class="secondary" id="open-tools" aria-controls="tab-tools" hidden>Set up tools</button>
+        </div>
+        <div class="feature-setting">
+          <div>
+            <label class="choice"><input type="checkbox" role="switch" id="rules-enabled" aria-controls="tab-rules" aria-describedby="rules-purpose">Use rules</label>
+            <span class="muted" id="rules-purpose">Check eligibility or apply a legal rule using a decision table.</span>
+          </div>
+          <button type="button" class="secondary" id="open-rules" aria-controls="tab-rules" hidden>Set up rules</button>
+        </div>
+        <p class="muted" id="feature-model-note" hidden>Some smaller models can miss when to use a tool or rule. <strong>GPT-6.1 Terra</strong> reliably recognized when to start a rule in our tests. Try a general question and a specific request in <strong>Preview</strong> to see how your model responds.</p>
       </section>
     </div>
     <div id="tab-appearance" class="panel tab" hidden>
@@ -178,15 +200,78 @@
         <p class="muted">Notes are saved immediately with Save, separately from the published exercise. They are never sent to the model or included in workspace or Streamlit exports. Use at least 12 characters, or leave blank to keep an existing password. Anyone with this password can read the notes.</p>
       </section>
     </div>
+    <section id="tab-tools" class="panel tab" aria-labelledby="tools-heading" hidden>
+      <div class="heading"><h2 id="tools-heading">Tools</h2><span id="tools-count" role="status"></span></div>
+      <p>Tools let AskLit run Python code to calculate an answer or look up data. They can also call an external service, such as the U.S. Census Bureau’s address lookup.</p>
+      <p>Choose tools and save. When someone asks a matching question in chat, AskLit uses the tool automatically or opens it to ask for details or permission.</p>
+      <p>Try a question in <strong>Preview</strong> to test automatic selection. Open <strong>Tools and rules</strong> there to test a tool manually. Participants can also open tools directly.</p>
+      <details>
+        <summary>How do I add a new tool?</summary>
+        <p>For a new calculator, lookup or integration, contact {% if tool_request_email == "litlab@suffolk.edu" %}the Suffolk LIT Lab{% else %}your Studio host{% endif %} at <a href="mailto:{{ tool_request_email }}?subject=AskLit%20tool%20request">{{ tool_request_email }}</a>. Include your organization, an example question, the information the tool needs and the result you expect. Use fictional data.</p>
+        <p>Your host reviews and installs new tools and can enable existing ones for your organization. To build a decision table yourself, go to <strong>Instructions (prompts)</strong> and select <strong>Use rules</strong>.</p>
+      </details>
+      <p id="approved-tools-revoked" role="status" hidden>Unavailable tools will be removed when you save.</p>
+      <section id="approved-tools" aria-labelledby="approved-heading">
+        <h3 id="approved-heading">Calculations and lookups</h3>
+        <p id="tool-availability" class="muted"></p>
+        <div id="approved-tool-choices" class="tool-grid"></div>
+        <template id="directory-template">
+          <p class="directory-count"></p>
+          <details class="directory-settings">
+            <summary>How to use this tool and manage the directory</summary>
+            <p>AskLit stores the public listings separately from the knowledge base. Your Studio host can upload a CSV spreadsheet or an Open311 JSON service list.</p>
+            <p>Select this tool and save. In Preview, ask a question like “Where can I find food assistance in Cambridge?” Use a town and category in your directory.</p>
+            <p class="directory-categories"></p>
+            <p><a class="directory-template-link" download="resource-template.csv">Download blank CSV</a></p>
+            <p>Enter one listing per row. In <code>intent</code>, write any service category, such as Food assistance, Housing, Pothole repair or Legal aid. Each distinct category becomes a choice. Use the same wording across towns.</p>
+            <p>Include the town served, title and public HTTPS link. Keep the phone, description and updated (YYYY-MM-DD) columns even if blank. You can add <code>service_code</code> as a final column for local IDs.</p>
+            <p>Use public information only. Export as UTF-8 CSV, up to 2 MB and 5,000 rows. Each upload immediately replaces all listings for this organization, including in published AskLits.</p>
+            <p class="directory-contact">Contact <a href="mailto:{{ tool_request_email }}?subject=AskLit%20resource%20directory">{{ tool_request_email }}</a> to request a copy or have your Studio host upload a new directory.</p>
+            <div class="directory-operator" hidden>
+              <p><a class="directory-download">Download current CSV</a> <a class="directory-json" hidden>Download Open311 JSON</a></p>
+              <label>Choose a public directory CSV<input type="file" accept=".csv,text/csv"></label>
+              <button type="button">Upload CSV</button>
+              <p role="status"></p>
+              <h4>Import an Open311 service list</h4>
+              <p>Choose a city’s GeoReport v2 <code>services.json</code> file. Import JSON to keep the full service records. Each service name becomes a category and links to the city website you enter. You can also download a simplified CSV for editing.</p>
+              <div class="open311-import">
+                <label>City or town<input type="text" maxlength="80" class="open311-town"></label>
+                <label>Public 311 website for this city<input type="text" class="open311-url" inputmode="url" maxlength="1000"></label>
+                <label>Service list (JSON)<input type="file" accept=".json,application/json"></label>
+                <button type="button" class="upload-json">Import JSON</button>
+                <button type="button" class="secondary">Download CSV for review</button>
+                <p role="status"></p>
+              </div>
+            </div>
+          </details>
+        </template>
+      </section>
+      <section aria-labelledby="benefits-heading">
+        <h3 id="benefits-heading">Benefits</h3>
+        <div class="tool-grid">
+          <div class="tool-option">
+            <label class="choice"><input id="builtin-poverty" type="checkbox" aria-describedby="poverty-help"><span>Federal poverty guideline lookup</span></label>
+            <p id="poverty-help">Look up the federal poverty level (FPL) for a state and household size. The lookup starts with the current year and the lower 48 states and DC. You can change the year or choose Alaska or Hawaii. You can compare annual household income with the guideline.</p>
+          </div>
+        </div>
+      </section>
+    </section>
+    <section id="tab-rules" class="panel tab" aria-labelledby="rules-heading" hidden>
+      <h2 id="rules-heading">Rules</h2>
+      <p>Use a decision table to check eligibility or determine whether a legal rule applies. AskLit’s tables are inspired by <a href="https://www.omg.org/dmn/" target="_blank" rel="noopener">Decision Model and Notation (DMN)</a>. AskLit checks the rows in order and uses the first match. This makes the rule deterministic, meaning the same facts always produce the same result.</p>
+      <details id="shared-rules"><summary>Organization rule library</summary><div id="rule-library"></div></details>
+      <p id="rule-status" role="status"></p>
+      <div id="rule-editor"></div>
+    </section>
     <div id="tab-chat" class="panel tab" hidden>
       <p class="muted"><a href="https://assemblyline.suffolklitlab.org/docs/asklits/studio-evaluation#preview-a-conversation" target="_blank" rel="noopener">Help with previewing conversations</a></p>
       <div class="heading"><h2>Preview</h2><span id="preview-profile" class="muted"></span></div>
       <details id="preview-instructions" open hidden><summary>Instructions</summary><p id="preview-instructions-text" class="long-instructions"></p></details>
-      <p id="preview-opening"></p>
+      <p id="preview-opening"></p><div id="preview-rule-check" data-thread="transcript" data-composer="question" data-label="Tools and rules · Test manually" hidden></div>
       <div id="preview-starters" class="actions"></div>
       <div id="transcript" class="transcript" aria-live="polite"></div>
 
-      <div id="preview-files" class="attachment-list"></div><form id="preview"><label class="sr-only" for="question">Your message</label><div class="chat-composer"><textarea id="question" rows="2" maxlength="8000" placeholder="Ask a question…" required></textarea><button id="preview-attach" type="button" class="attach-button quiet" aria-label="Attach file" title="Attach file" hidden><svg viewBox="0 0 448 512" width="20" height="20" fill="currentColor" aria-hidden="true" focusable="false"><!--! Font Awesome Free 6.7.2 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2024 Fonticons, Inc. --><path d="M364.2 83.8c-24.4-24.4-64-24.4-88.4 0l-184 184c-42.1 42.1-42.1 110.3 0 152.4s110.3 42.1 152.4 0l152-152c10.9-10.9 28.7-10.9 39.6 0s10.9 28.7 0 39.6l-152 152c-64 64-167.6 64-231.6 0s-64-167.6 0-231.6l184-184c46.3-46.3 121.3-46.3 167.6 0s46.3 121.3 0 167.6l-176 176c-28.6 28.6-75 28.6-103.6 0s-28.6-75 0-103.6l144-144c10.9-10.9 28.7-10.9 39.6 0s10.9 28.7 0 39.6l-144 144c-6.7 6.7-6.7 17.7 0 24.4s17.7 6.7 24.4 0l176-176c24.4-24.4 24.4-64 0-88.4z"/></svg></button><input id="preview-file" type="file" hidden><div class="composer-actions"><button id="preview-voice-toggle" type="button" class="secondary voice-launch"><svg width="16" height="16" fill="currentColor" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 384 512"><!--! Font Awesome Free 6.7.2 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2024 Fonticons, Inc. --><path d="M192 0C139 0 96 43 96 96l0 160c0 53 43 96 96 96s96-43 96-96l0-160c0-53-43-96-96-96zM64 216c0-13.3-10.7-24-24-24s-24 10.7-24 24l0 40c0 89.1 66.2 162.7 152 174.4l0 33.6-48 0c-13.3 0-24 10.7-24 24s10.7 24 24 24l72 0 72 0c13.3 0 24-10.7 24-24s-10.7-24-24-24l-48 0 0-33.6c85.8-11.7 152-85.3 152-174.4l0-40c0-13.3-10.7-24-24-24s-24 10.7-24 24l0 40c0 70.7-57.3 128-128 128s-128-57.3-128-128l0-40z"/></svg><span id="preview-voice-label">Start voice</span></button><button class="send-arrow" aria-label="Send" title="Send"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5m-6 6 6-6 6 6"/></svg></button></div></div><div class="actions"><button type="button" id="clear-preview" class="quiet">New conversation</button></div></form><section id="preview-voice-panel" class="voice-panel" aria-label="Voice controls">
+      <div id="preview-files" class="attachment-list"></div><form id="preview"><label for="question">Your message</label><div class="chat-composer"><textarea id="question" rows="2" maxlength="8000" required></textarea><button id="preview-attach" type="button" class="attach-button quiet" aria-label="Attach file" title="Attach file" hidden><svg viewBox="0 0 448 512" width="20" height="20" fill="currentColor" aria-hidden="true" focusable="false"><!--! Font Awesome Free 6.7.2 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2024 Fonticons, Inc. --><path d="M364.2 83.8c-24.4-24.4-64-24.4-88.4 0l-184 184c-42.1 42.1-42.1 110.3 0 152.4s110.3 42.1 152.4 0l152-152c10.9-10.9 28.7-10.9 39.6 0s10.9 28.7 0 39.6l-152 152c-64 64-167.6 64-231.6 0s-64-167.6 0-231.6l184-184c46.3-46.3 121.3-46.3 167.6 0s46.3 121.3 0 167.6l-176 176c-28.6 28.6-75 28.6-103.6 0s-28.6-75 0-103.6l144-144c10.9-10.9 28.7-10.9 39.6 0s10.9 28.7 0 39.6l-144 144c-6.7 6.7-6.7 17.7 0 24.4s17.7 6.7 24.4 0l176-176c24.4-24.4 24.4-64 0-88.4z"/></svg></button><input id="preview-file" type="file" hidden><div class="composer-actions"><button id="preview-voice-toggle" type="button" class="secondary voice-launch"><svg width="16" height="16" fill="currentColor" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 384 512"><!--! Font Awesome Free 6.7.2 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2024 Fonticons, Inc. --><path d="M192 0C139 0 96 43 96 96l0 160c0 53 43 96 96 96s96-43 96-96l0-160c0-53-43-96-96-96zM64 216c0-13.3-10.7-24-24-24s-24 10.7-24 24l0 40c0 89.1 66.2 162.7 152 174.4l0 33.6-48 0c-13.3 0-24 10.7-24 24s10.7 24 24 24l72 0 72 0c13.3 0 24-10.7 24-24s-10.7-24-24-24l-48 0 0-33.6c85.8-11.7 152-85.3 152-174.4l0-40c0-13.3-10.7-24-24-24s-24 10.7-24 24l0 40c0 70.7-57.3 128-128 128s-128-57.3-128-128l0-40z"/></svg><span id="preview-voice-label">Start voice</span></button><button class="send-arrow" aria-label="Send" title="Send"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5m-6 6 6-6 6 6"/></svg></button></div></div><div class="actions"><button type="button" id="clear-preview" class="quiet">New conversation</button></div></form><section id="preview-voice-panel" class="voice-panel" aria-label="Voice controls">
 <div class="voice-activity" id="preview-voice-activity" role="status" aria-atomic="true"><svg class="voice-mic-off" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M9 5v-1a3 3 0 0 1 6 0v8M9 9v3a3 3 0 0 0 5 2M5 10v2a7 7 0 0 0 12 5M19 10v2M12 19v3m-4 0h8M3 3l18 18"/></svg><span class="voice-signal" aria-hidden="true"><i></i><i></i><i></i></span><span id="preview-voice-status"></span></div>
   <div class="actions">
     <button id="preview-voice-type" type="button" class="quiet" hidden>Switch to typing</button>
@@ -347,6 +432,14 @@
 <p class="muted">A spoken exchange usually uses two speech requests, plus a normal model answer.</p>
 <p id="admin-speech-status" class="muted" role="status"></p><button>Save paid speech settings</button></form>
 {{ pilot_controls("admin-voice-pilots") }}{{ voice_keys("admin-voice-keys", "Organization voice provider keys") }}
+<section id="admin-tool-grants" hidden aria-labelledby="admin-tool-grants-heading"><h3 id="admin-tool-grants-heading">Tool approvals</h3>
+<p class="muted">Approved tools appear under Tools → Calculations and lookups. Authors choose which to include in each AskLit. Revoking approval turns a tool off immediately, including in published AskLits.</p><div id="admin-tool-grants-list"></div></section>
+<p id="admin-tool-grants-status" role="status"></p>
+<details id="admin-resource-directory" hidden><summary>Public resource directory</summary>
+<p>To enable Find local resources, approve the tool above. Upload a public CSV here or import Open311 JSON under Tools → Find local resources. Replacing it updates the lookup on published AskLITs.</p>
+<p>Headers in order: <code>town,intent,title,url,phone,description,updated</code>. Enter any category under <code>intent</code>. You can append <code>service_code</code> for Open311 IDs. Phone, description, and update date can be blank.</p>
+<form id="admin-resource-upload"><label>Directory CSV<input id="admin-resource-file" type="file" accept=".csv,text/csv" required></label>
+<button type="submit">Replace directory</button></form><p id="admin-resource-status" role="status"></p></details>
 <h3>Members</h3><div id="admin-school-members"></div><h3>Invite a professor</h3><form id="admin-school-invite"><label>Email<input id="admin-school-email" type="email" required maxlength="320"></label><label>Role<select id="admin-school-role"><option value="member">Author — own AskLits</option><option value="admin">Administrator — all organization AskLits</option><option value="owner">Owner — manages administrators too</option></select></label><p class="muted">{% if require_author_approval %}This invitation includes hosting approval. {% endif %}It can be used once within seven days, with Google, Microsoft, or a new local account.</p><button>Create invitation link</button></form><label id="admin-school-link-label" hidden>Invitation link<input id="admin-school-link" readonly></label><button id="admin-school-copy" class="secondary" hidden>Copy link</button><p id="admin-school-error" role="alert"></p><h3>Pending invitations</h3><div id="admin-school-invitations"></div><h3>Usage</h3><div id="admin-school-usage"></div></dialog>
   <dialog id="org-lifecycle-dialog" aria-labelledby="org-lifecycle-title"><form id="org-lifecycle-form"><h2 id="org-lifecycle-title"></h2><p id="org-lifecycle-description"></p><label id="org-lifecycle-confirm-label" hidden>Type the organization’s name to confirm<input id="org-lifecycle-confirm" autocomplete="off" maxlength="200"></label><p id="org-lifecycle-error" role="alert"></p><div class="actions"><button type="button" id="org-lifecycle-cancel" class="secondary">Cancel</button><button id="org-lifecycle-submit">Confirm</button></div></form></dialog>
 {% if not require_author_approval %}
@@ -360,6 +453,12 @@
 <p id="registration-error" role="alert"></p><button id="registration-submit">Create account</button>
 </form></dialog>
 {% endif %}
+<dialog id="rule-examples-dialog" aria-labelledby="rule-examples-title">
+  <div class="dialog-header"><h2 id="rule-examples-title">Start with an example</h2><button id="rule-examples-close" type="button" class="quiet" aria-label="Close"><span aria-hidden="true">×</span> Close</button></div>
+  <p>Choose a decision table to add an editable copy to this AskLit.</p>
+  <div id="rule-examples-list" class="example-cards"></div>
+  <p>Compare both SNAP examples with <a data-example-keys="ma_snap_simple ma_snap_feel" href="https://github.com/MassLegalHelp/docassemble-SNAP/blob/main/docassemble/SNAP/data/questions/SnapCalculator-logic.yml" target="_blank" rel="noopener noreferrer">MLRI’s SNAP interview on GitHub</a>.</p>
+</dialog>
 <dialog id="prompt-examples-dialog" aria-labelledby="prompt-examples-title">
   <div class="dialog-header"><h2 id="prompt-examples-title">Start with an example</h2><button id="prompt-examples-close" type="button" class="quiet" aria-label="Close"><span aria-hidden="true">×</span> Close</button></div>
   <p class="muted">Choose a starter template to fill in this prompt’s instructions, suggested user messages, and the AskLit’s opening greeting. You can edit everything afterward.</p>

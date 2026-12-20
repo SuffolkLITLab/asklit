@@ -193,6 +193,7 @@ def create_app(settings=None, store=None, runtime=None):
             name="index.html",
             context={
                 "dev_mode": settings.dev_mode,
+                "tool_request_email": settings.tool_request_email,
                 "require_author_approval": settings.approval_required,
                 "open_registration_until": settings.open_registration_until if settings.require_author_approval else "",
                 "local_login_csrf": request.session.get("local_login_csrf", ""),

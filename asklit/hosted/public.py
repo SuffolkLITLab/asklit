@@ -13,6 +13,10 @@ from sqlalchemy import select
 from .models import User, Attachment, Bot, Organization, Conversation, RateBucket, Revision, Turn
 from .runtime import public_profiles, selected_documents
 from .schemas import AccessRequest, Message, StartChat
+from .rules import ScreenInput, has_active_checks, rule_cards
+from .screening import screen
+from .chat_tools import ChatTools
+from .tool_registry import selected_tools
 from .access import (
     access_attempt,
     conversation_allowed,
@@ -95,6 +99,8 @@ def public_router(settings, store, runtime):
         return {
             **common,
             "uploads": upload_metadata(config),
+            "rule_checks": rule_cards(config, selected_tools(config, settings, bot.org_id, organization).values()),
+            "rule_snapshot": bot.published_id,
             "voice": voice_policy(db.get(Organization, bot.org_id), settings, instructor_voice(config), db.get(User, bot.owner_id), bot),
             "title": config["title"],
             "welcome": config["welcome"],
@@ -140,6 +146,19 @@ def public_router(settings, store, runtime):
                 bot,
                 request.headers.get("authorization", "").removeprefix("Bearer "),
             )
+
+    @router.post("/bots/{bot_id}/rule-check")
+    def check_rule(bot_id: str, body: ScreenInput, request: Request):
+        def authorize(db):
+            bot = public_bot(db, bot_id)
+            raw = request.headers.get("authorization", "").removeprefix("Bearer ")
+            require_access(db, bot, raw, settings)
+            return bot, db.get(Revision, bot.published_id).config, bot.published_id
+
+        return screen(
+            store, settings, runtime, body, authorize, audience="public",
+            throttle=lambda db: limit_session_creation(db, request, settings, namespace="rule-suggestions"),
+        )
 
     @router.post("/bots/{bot_id}/access")
     def access(bot_id: str, body: AccessRequest, request: Request):
@@ -319,6 +338,8 @@ def public_router(settings, store, runtime):
             input_hash = digest(turn_input + (json.dumps([a.id for a in attachments]) if attachments else ""))
             if body.voice:
                 input_hash = digest("voice:" + input_hash)
+            if body.paused_rule:
+                input_hash = digest("paused:" + body.paused_rule + ":" + input_hash)
             previous = db.get(Turn, (conversation.id, body.request_id))
             if previous:
                 if previous.input_hash != input_hash:
@@ -367,7 +388,22 @@ def public_router(settings, store, runtime):
                     return turn_error(exc.status_code, "voice_unavailable", exc.detail)
                 require_live_model(microphone, voice_model)
                 config["voice_persona"] = current_config.get("voice_persona", "neutral")
-            reserve_calls(db, bot.org_id, settings, audience="public")
+            chat_tools = None
+            if not body.voice and has_active_checks(config):
+                def authorize_tool(db):
+                    conv = authorized_conversation(db, conversation_id, request)
+                    if conv.active_request != body.request_id or conv.busy_until <= time.time():
+                        raise HTTPException(410, "This turn has expired.")
+                    current = public_bot(db, conv.bot_id)
+                    return current, db.get(Revision, current.published_id).config, current.published_id
+
+                chat_tools = ChatTools(
+                    store, settings, bot, db.get(Organization, bot.org_id), config, revision.id, authorize_tool,
+                    question=body.message, attachments=attachments, paused_rule=body.paused_rule,
+                    throttle=lambda db: limit_session_creation(db, request, settings, namespace="rule-suggestions"),
+                )
+            if not chat_tools or not chat_tools.direct:
+                reserve_calls(db, bot.org_id, settings, audience="public")
             if body.voice:
                 reserve_speech(db, org, "chat:" + conversation.id, request, settings)
             conversation.turns += 1
@@ -402,6 +438,8 @@ def public_router(settings, store, runtime):
                     extra["voice_input"] = microphone or body.voice_input
                     if on_audio:
                         extra["on_audio"] = on_audio
+                if chat_tools:
+                    extra["chat_tools"] = chat_tools
                 with meter(store, bot, "public_chat"):
                     result = runtime.answer(config, docs, body.message, profile, history, **extra)
             except Exception as exc:
@@ -419,7 +457,7 @@ def public_router(settings, store, runtime):
                         if getattr(exc, "code", None) == "speech_allowance_reached":
                             conv.turns -= 1  # The denied voice request can continue as browser text.
                 from .budget import BillingError
-                if isinstance(exc, BillingError) or (body.voice and isinstance(exc, HTTPException)):
+                if isinstance(exc, BillingError) or ((body.voice or chat_tools) and isinstance(exc, HTTPException)):
                     raise exc
                 raise HTTPException(
                     502,

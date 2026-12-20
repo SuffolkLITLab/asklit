@@ -1,0 +1,39 @@
+# Source: https://malegislature.gov/Laws/GeneralLaws/PartI/TitleXV/Chapter93A/Section9
+asklit_workspace:
+  schema_version: 1
+  app_config:
+    app:
+      title: Massachusetts consumer protection example
+      welcome_message: A consumer won a Chapter 93A claim against a repair shop that made no settlement offer. Try different court findings to see when multiple damages apply.
+    prompt_profiles:
+      - key: consumer
+        label: Consumer protection
+        knowledgebase: default
+        files_enabled: false
+        prompt: Use the fictional repair shop case to explain the two grounds for multiple damages under M.G.L. c. 93A, § 9(3). Ask the user to supply the court’s findings.
+    hosted_decision_rules:
+      - key: ma_93a_multiple_damages
+        title: Does the Chapter 93A multiple damages rule apply?
+        description: A consumer won a Massachusetts Chapter 93A claim against a repair shop that made no settlement offer. Use three yes/no answers about the court’s findings to check whether § 9(3) calls for double or triple damages.
+        fields:
+          - key: willful_or_knowing
+            label: Willful or knowing violation
+            type: boolean
+            question: A consumer won a Chapter 93A claim against a repair shop that made no settlement offer. Did the court find that the shop violated § 2 willfully or knowingly?
+          - key: bad_faith_refusal
+            label: Bad-faith refusal of the consumer’s demand
+            type: boolean
+            question: Did the court find that the shop acted in bad faith when it refused the consumer’s demand for relief?
+          - key: knew_or_had_reason
+            label: Knowledge or reason to know of the violation
+            type: boolean
+            question: Did the court find that, when refusing relief, the shop knew or had reason to know its conduct violated Chapter 93A, § 2?
+        rows:
+          - conditions:
+              - {field: willful_or_knowing, op: equals, value: true}
+            answer: Yes. In this example, the willful or knowing violation alone triggers double or triple damages under M.G.L. c. 93A, § 9(3). The court chooses the multiplier.
+          - conditions:
+              - {field: bad_faith_refusal, op: equals, value: true}
+              - {field: knew_or_had_reason, op: equals, value: true}
+            answer: Yes. The shop refused relief in bad faith and knew or had reason to know it violated § 2. Together those findings trigger double or triple damages under M.G.L. c. 93A, § 9(3). The court chooses the multiplier.
+        fallback: No. In this example, the consumer receives ordinary damages under M.G.L. c. 93A, § 9(3). Multiple damages require a willful or knowing violation, or a bad-faith refusal of relief with knowledge or reason to know of the violation.

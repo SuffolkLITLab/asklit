@@ -616,7 +616,9 @@ def test_studio_editor_tab_order_and_section_layout(hosted):
         assert required in prompt_ids
     assert {"open-tools", "open-rules", "insert-today-token"} <= set(prompt_ids)
     assert prompt_ids.index("upload-prompt") < prompt_ids.index("open-tools") < prompt_ids.index("open-rules")
-    assert "Use tools</button>" in response.text and "Use rules</button>" in response.text
+    for feature in ("tools", "rules"):
+        assert f'{feature}-enabled' in prompt_ids
+        assert f'role="switch" id="{feature}-enabled"' in response.text
     assert 'href="https://www.omg.org/dmn/"' in response.text
     assert "builtin-deadline" not in parser.all_ids
     tools = {"builtin-poverty", "builtin-snap", "snap-paystub", "approved-tool-choices"}

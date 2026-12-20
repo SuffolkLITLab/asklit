@@ -13,7 +13,7 @@ from sqlalchemy import select
 from .models import User, Attachment, Bot, Organization, Conversation, RateBucket, Revision, Turn
 from .runtime import public_profiles, selected_documents
 from .schemas import AccessRequest, Message, StartChat
-from .rules import ScreenInput, rule_cards
+from .rules import ScreenInput, has_active_checks, rule_cards
 from .screening import screen
 from .chat_tools import ChatTools
 from .paystub_evidence import suggest_paystub
@@ -413,7 +413,7 @@ def public_router(settings, store, runtime):
             history = conversation.messages
             profile = conversation.profile
             chat_tools = None
-            if not body.voice and (config.get("rules") or config.get("built_in_checks") or config.get("registered_tools")):
+            if not body.voice and has_active_checks(config):
                 def authorize_tool(db):
                     conv = authorized_conversation(db, conversation_id, request)
                     if conv.active_request != body.request_id or conv.busy_until <= time.time():

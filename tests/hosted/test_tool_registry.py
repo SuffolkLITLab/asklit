@@ -135,3 +135,42 @@ def test_retired_place_lookup_cannot_enable_address_sharing(hosted):
     assert [item["key"] for item in client.get(path).json()["rule_checks"]] == [KEY]
     client.post(path + "/publish", json={"version": bot["version"]}).raise_for_status()
     assert attach(client, bot, [old, KEY]).json()["config"]["registered_tools"] == [KEY]
+
+
+def test_feature_switches_pause_checks_independently_and_preserve_configuration(hosted):
+    settings, _, _, c, as_user, _ = hosted
+    settings.org_tool_grants = {"school": {KEY}}
+    as_user("alice")
+    bot = create(c)
+    route = f"/api/bots/{bot['id']}"
+    rule = sample()
+    poverty = "federal_poverty_guideline"
+    config = {**bot["config"], "rules": [rule], "registered_tools": [KEY], "built_in_checks": [poverty]}
+    for tools, rules, expected in [
+        (False, True, {rule["key"]}),
+        (True, False, {KEY, poverty}),
+        (False, False, set()),
+        (True, True, {KEY, poverty, rule["key"]}),
+    ]:
+        config.update(tools_enabled=tools, rules_enabled=rules)
+        response = c.put(route, json={"version": bot["version"], "config": config})
+        assert response.status_code == 200, response.text
+        bot = c.get(route).json()
+        config = bot["config"]
+        assert {card["key"] for card in bot["rule_checks"]} == expected
+        if not expected:
+            for key in (KEY, poverty, rule["key"]):
+                assert c.post(route + "/rule-check", json={
+                    "action": "run", "confirmed": True, "snapshot": str(bot["version"]), "key": key, "facts": {},
+                }).status_code == 404
+            assert c.post(route + "/publish", json={"version": bot["version"]}).status_code == 200
+            assert c.get(f"/api/public/bots/{bot['id']}").json()["rule_checks"] == []
+            other = create(c)
+            response = c.post(f"/api/bots/{other['id']}/workspace", json={
+                "version": other["version"], "yaml": c.get(route + "/workspace").text,
+            })
+            assert response.status_code == 200, response.text
+            imported = response.json()["bot"]
+            assert imported["config"]["rules"][0]["key"] == rule["key"]
+            assert imported["config"]["built_in_checks"] == [poverty]
+            assert imported["rule_checks"] == []

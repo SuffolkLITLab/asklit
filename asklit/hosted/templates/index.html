@@ -153,12 +153,20 @@
         </div>
       </section>
       <section class="settings-section"><h2>Tools and rules</h2>
-        <p class="muted">Any tools or rules you add are available to every prompt in this AskLit.</p>
-        <div class="assistant-features">
-          <button type="button" class="secondary" id="open-tools" aria-controls="tab-tools" aria-describedby="tools-purpose">Use tools</button>
-          <span class="muted" id="tools-purpose">Run calculations or look up information from a service.</span>
-          <button type="button" class="secondary" id="open-rules" aria-controls="tab-rules" aria-describedby="rules-purpose">Use rules</button>
-          <span class="muted" id="rules-purpose">Check eligibility or apply a legal rule using a decision table.</span>
+        <p class="muted">These settings apply to every prompt. Turning a feature off keeps your setup for later.</p>
+        <div class="feature-setting">
+          <div>
+            <label class="choice"><input type="checkbox" role="switch" id="tools-enabled" aria-controls="tab-tools" aria-describedby="tools-purpose">Use tools</label>
+            <span class="muted" id="tools-purpose">Run calculations or look up information from a service.</span>
+          </div>
+          <button type="button" class="secondary" id="open-tools" aria-controls="tab-tools" hidden>Set up tools</button>
+        </div>
+        <div class="feature-setting">
+          <div>
+            <label class="choice"><input type="checkbox" role="switch" id="rules-enabled" aria-controls="tab-rules" aria-describedby="rules-purpose">Use rules</label>
+            <span class="muted" id="rules-purpose">Check eligibility or apply a legal rule using a decision table.</span>
+          </div>
+          <button type="button" class="secondary" id="open-rules" aria-controls="tab-rules" hidden>Set up rules</button>
         </div>
       </section>
     </div>

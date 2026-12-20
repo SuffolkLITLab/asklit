@@ -315,8 +315,8 @@ function updateToolSummary() {
   const count = $("tab-tools").querySelectorAll('.tool-option > label > input:checked').length;
   $("tools-count").textContent = count === 1 ? "1 tool selected" : count + " tools selected";
   const rules = bot.config.rules?.length || 0;
-  $("open-tools").textContent = count ? `Manage tools (${count})` : "Use tools";
-  $("open-rules").textContent = rules ? `Manage rules (${rules})` : "Use rules";
+  $("open-tools").textContent = count ? `Manage tools (${count})` : "Set up tools";
+  $("open-rules").textContent = rules ? `Manage rules (${rules})` : "Set up rules";
 }
 $("tab-tools").addEventListener("change", (event) => {
   if (event.target.type !== "checkbox") return;
@@ -436,6 +436,8 @@ function readConfig() {
     footer: $("footer").value,
     model_preset: $("model").value,
     top_k: Number($("top-k").value),
+    tools_enabled: $("tools-enabled").checked,
+    rules_enabled: $("rules-enabled").checked,
     uploads_enabled: $("uploads-enabled").checked,
     snap_paystub_suggestions: $("builtin-snap").checked && $("snap-paystub").checked,
     built_in_checks: [
@@ -768,9 +770,10 @@ async function openBot(id) {
     return;
   clearInterval(polling);
   bot = await api(`/bots/${id}`);
-  document.querySelector('[data-tab="tools"]').hidden =
-    !bot.config.built_in_checks?.length && !bot.config.registered_tools?.length;
-  document.querySelector('[data-tab="rules"]').hidden = !bot.config.rules?.length;
+  $("tools-enabled").checked = bot.config.tools_enabled ??
+    Boolean(bot.config.built_in_checks?.length || bot.config.registered_tools?.length);
+  $("rules-enabled").checked = bot.config.rules_enabled ?? Boolean(bot.config.rules?.length);
+  for (const name of ["tools", "rules"]) syncFeatureTab(name);
   $("shared-rules").open = false;
   $("builtin-poverty").checked = bot.config.built_in_checks?.includes("federal_poverty_guideline") ?? false;
   $("builtin-snap").checked = bot.config.built_in_checks?.includes("massachusetts_snap_estimate") ?? false;
@@ -843,12 +846,16 @@ async function openBot(id) {
     4000,
   );
 }
+function syncFeatureTab(name) {
+  const enabled = $(name + "-enabled").checked;
+  document.querySelector(`[data-tab="${name}"]`).hidden = !enabled;
+  $("open-" + name).hidden = !enabled;
+}
 for (const name of ["tools", "rules"]) {
+  $(name + "-enabled").onchange = () => syncFeatureTab(name);
   $("open-" + name).onclick = () => {
-    const tab = document.querySelector(`[data-tab="${name}"]`);
-    tab.hidden = false;
     selectTab(name);
-    tab.focus();
+    document.querySelector(`[data-tab="${name}"]`).focus();
   };
 }
 

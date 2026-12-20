@@ -84,9 +84,10 @@ deployment prerequisites, not embedded development authentication bypasses.
 
 In **Instructions (prompts)**, select **Use tools** for ready-made calculations
 and lookups or **Use rules** to write a decision table or copy one from the
-organization library. Each button opens its own tab. Tabs with saved tools or
-rules stay visible when you reopen the AskLit. Both features apply across
-all prompts. Save and ask a question in **Preview** to test
+organization library. Each switch reveals a setup button and a tab. Switching
+a feature off hides its tab and keeps your selections and tables. Save to
+update Preview and publish to update the participant experience. Both switches
+apply across all prompts. Save and ask a question in **Preview** to test
 automatic selection. For example, with the income converter enabled, ask
 “What is $500 weekly per month?” To run a particular tool directly, open
 **Preview → Tools and rules · Test manually**. Participants can also open

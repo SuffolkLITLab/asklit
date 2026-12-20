@@ -42,7 +42,7 @@ from .models import (
 from .runtime import MAX_CHUNKS, profile_for, selected_documents, validate_config
 from .rules import (
     LIBRARY_LIMIT, InvalidDraft, RowDraftRequest, RuleDraftRequest, RulePublish, RuleTest, ScreenInput,
-    draft_schema, evaluate as evaluate_decision_rule, rule_cards, suggest_conditions, suggest_rule,
+    draft_schema, evaluate as evaluate_decision_rule, has_active_checks, rule_cards, suggest_conditions, suggest_rule,
 )
 from .screening import screen
 from .chat_tools import ChatTools
@@ -879,7 +879,7 @@ def management_router(settings, store, runtime):
                 require_live_model(microphone, extra["voice_model"])
                 extra["voice_input"] = microphone or body.voice_input
                 reserve_speech(db, org, "author:" + session.user_id, request, settings)
-            elif config.get("rules") or config.get("built_in_checks") or config.get("registered_tools"):
+            elif has_active_checks(config):
                 def authorize_tool(db):
                     current = login_session(db, request, True)
                     draft = accessible_bot(db, bot_id, current.user_id)

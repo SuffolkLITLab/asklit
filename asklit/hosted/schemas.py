@@ -72,6 +72,9 @@ class SourceDetails(Strict):
 
 
 class BotConfig(Strict):
+    # Unset on older drafts, where adding a tool or rule enabled it.
+    tools_enabled: bool | None = None
+    rules_enabled: bool | None = None
     rules: list[DecisionRule] = Field(default_factory=list, max_length=RULE_LIMIT)
     snap_paystub_suggestions: bool = False
     registered_tools: list[str] = Field(default_factory=list, max_length=8)
@@ -130,7 +133,9 @@ class BotConfig(Strict):
             raise ValueError("Choose unique IDs from the deployment tool registry.")
         if any(rule.key in BUILT_IN_CHECKS or rule.key in REGISTRY for rule in self.rules):
             raise ValueError("This rule ID is reserved for a built-in check.")
-        if (self.rules or self.built_in_checks or self.registered_tools) and self.voice_enabled and self.voice_model and self.voice_mode in (None, "voice-to-voice"):
+        active_rules = self.rules_enabled is not False and self.rules
+        active_tools = self.tools_enabled is not False and (self.built_in_checks or self.registered_tools)
+        if (active_rules or active_tools) and self.voice_enabled and self.voice_model and self.voice_mode in (None, "voice-to-voice"):
             raise ValueError("Choose text chat or transcribed voice to use decision rules.")
         if self.voice_mode is None:
             return self  # Older drafts may have independent listen and speak settings.

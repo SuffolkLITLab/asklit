@@ -24,6 +24,8 @@ BUILT_IN_CHECKS = {
 
 
 def built_in_cards(config):
+    if config.get("tools_enabled") is False:
+        return
     for key in config.get("built_in_checks", []):
         if key in BUILT_IN_CHECKS:
             card, _, description = BUILT_IN_CHECKS[key]

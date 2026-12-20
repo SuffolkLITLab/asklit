@@ -63,6 +63,9 @@ def workspace_yaml(config, settings, docs):
         source["hosted_built_in_checks"] = config["built_in_checks"]
     if config.get("snap_paystub_suggestions"):
         source["hosted_snap_paystub_suggestions"] = True
+    for key in ("tools_enabled", "rules_enabled"):
+        if config.get(key) is not None:
+            source["hosted_" + key] = config[key]
     source["hosted_presentation"] = {
         "show_citations": config.get("show_citations", True),
         "student_instructions": config.get("student_instructions", ""),
@@ -89,6 +92,8 @@ def read_workspace(value, settings):
         raise ValueError("Presentation settings must be a mapping.")
     default_multiple = len(source["prompt_profiles"]) > 1
     config = BotConfig(
+        tools_enabled=source.get("hosted_tools_enabled"),
+        rules_enabled=source.get("hosted_rules_enabled"),
         rules=source.get("hosted_decision_rules", []),
         built_in_checks=source.get("hosted_built_in_checks", []),
         snap_paystub_suggestions=source.get("hosted_snap_paystub_suggestions", False),

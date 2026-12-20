@@ -120,6 +120,8 @@ def available_tools(settings, org_id, org=None):
 
 
 def selected_tools(config, settings, org_id, org=None):
+    if config.get("tools_enabled") is False:
+        return {}
     allowed = available_tools(settings, org_id, org)
     tools = {key: allowed[key] for key in config.get("registered_tools", []) if key in allowed}
     # Public metadata, guided checks and chat must use this organization's live categories.

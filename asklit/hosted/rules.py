@@ -388,13 +388,22 @@ def evaluate(rule, facts):
     return {"status": "no_match", "answer": rule["fallback"], "missing": [], **extra}
 
 
+def active_rules(config):
+    return [] if config.get("rules_enabled") is False else config.get("rules", [])
+
+
+def has_active_checks(config):
+    tools = config.get("built_in_checks") or config.get("registered_tools")
+    return bool(active_rules(config) or (config.get("tools_enabled") is not False and tools))
+
+
 def available_checks(config):
-    return [*config.get("rules", []), *built_in_cards(config)]
+    return [*active_rules(config), *built_in_cards(config)]
 
 
 def rule_cards(config, tools=()):
     # Never expose authored conditions, calculations or answers to participants.
-    rules = [{k: rule[k] for k in ("key", "title", "fields")} for rule in config.get("rules", [])]
+    rules = [{k: rule[k] for k in ("key", "title", "fields")} for rule in active_rules(config)]
     for card in [*(tool.card() for tool in tools), *built_in_cards(config)]:
         public = {k: card[k] for k in ("key", "title", "fields", "manual_only", "external_provider", "paystub") if k in card}
         rules.append({**public, "tool": True})

@@ -20,7 +20,7 @@ FREQUENCIES = {"biweekly": "every two weeks", "semimonthly": "twice monthly"}
 
 
 def enabled(config):
-    return config.get("snap_paystub_suggestions") and KEY in config.get("built_in_checks", [])
+    return config.get("tools_enabled") is not False and config.get("snap_paystub_suggestions") and KEY in config.get("built_in_checks", [])
 
 
 def extract(pages):

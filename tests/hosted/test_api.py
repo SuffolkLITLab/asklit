@@ -804,3 +804,83 @@ def test_default_prompt_and_visible_prompt_selection(hosted):
     )
     imported_legacy, _ = read_workspace(stripped_yaml, hosted[0])
     assert imported_legacy["multiple_prompts"] is True
+
+
+def test_screen_context_is_transient_and_history_requires_capability(hosted):
+    bot = new_bot(hosted)
+    publish(hosted, bot)
+    client = hosted[3]
+    conv = client.post(f"/api/public/bots/{bot['id']}/conversations", json={}).json()
+    path = f"/api/public/conversations/{conv['id']}"
+    headers = {"Authorization": "Bearer " + conv["token"]}
+    context = {"question": "Choose a trustee", "answers": {"guardian": "Jim"}}
+    body = {"message": "What does this mean?", "request_id": "one", "context": context}
+
+    def send():
+        return client.post(path + "/messages", json=body, headers=headers)
+
+    assert send().status_code == 200
+    assert send().status_code == 200
+    assert len(hosted[5]) == 1
+    messages = hosted[5][0]
+    assert "Jim" in messages[-1]["content"] and "Jim" not in messages[0]["content"]
+    assert client.get(path + "/history").status_code == 404
+    history = client.get(path + "/history", headers=headers)
+    assert history.headers["cache-control"] == "no-store"
+    assert history.json()["messages"][0]["content"] == body["message"]
+    assert "Jim" not in history.text
+    context["answers"]["guardian"] = "Pat"
+    assert send().status_code == 409
+    body["request_id"] = "two"
+    assert send().status_code == 200
+    assert "Jim" not in str(hosted[5][-1]) and "Pat" in str(hosted[5][-1])
+    screen, latest = hosted[5][-1][-1]["content"].split("Latest submitted answers after all edits")
+    assert "Choose a trustee" in screen and "Pat" not in screen
+    assert '"guardian": "Pat"' in latest and latest.endswith(body["message"])
+    context["answers"]["guardian"] = "x" * 501
+    assert send().status_code == 422
+    context["answers"] = {str(i): "x" * 500 for i in range(25)}
+    assert send().status_code == 422
+    body["context"] = {"fields": [{"label": "Password", "value": "secret"}]}
+    assert send().status_code == 422
+    client.delete(path, headers=headers)
+    assert client.get(path + "/history", headers=headers).status_code == 404
+
+
+def test_embedded_history_checks_access_expiry_and_message_fields(hosted):
+    from asklit.hosted.models import Conversation
+
+    bot = new_bot(hosted)
+    publish(hosted, bot)
+    client = hosted[3]
+
+    def start():
+        return client.post(f"/api/public/bots/{bot['id']}/conversations", json={}).json()
+
+    first, second = start(), start()
+    path = f"/api/public/conversations/{first['id']}/history"
+    headers = {"Authorization": "Bearer " + first["token"]}
+    other = {"Authorization": "Bearer " + second["token"]}
+    assert client.get(path, headers=other).status_code == 404
+    with hosted[1].transaction() as db:
+        conversation = db.get(Conversation, first["id"])
+        conversation.messages = [
+            {"role": "system", "content": "hidden"},
+            {"role": "user", "content": "hello", "extra": "hidden"},
+        ]
+    assert client.get(path, headers=headers).json()["messages"] == [{"role": "user", "content": "hello"}]
+    with hosted[1].transaction() as db:
+        db.get(Conversation, first["id"]).turns = 12
+    limit = client.post(
+        f"/api/public/conversations/{first['id']}/messages",
+        headers=headers,
+        json={"message": "One more", "request_id": "extra"},
+    )
+    assert limit.status_code == 429
+    assert limit.json()["code"] == "turn_limit"
+    with hosted[1].transaction() as db:
+        db.get(Conversation, first["id"]).expires = 0
+    assert client.get(path, headers=headers).status_code == 404
+    client.post(f"/api/bots/{bot['id']}/unpublish").raise_for_status()
+    assert client.get(f"/api/public/conversations/{second['id']}/history", headers=other).status_code == 404
+    assert client.delete(f"/api/public/conversations/{second['id']}", headers=other).status_code == 200

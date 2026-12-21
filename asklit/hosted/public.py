@@ -241,6 +241,22 @@ def public_router(settings, store, runtime):
                 )
         return conversation
 
+    @router.get("/conversations/{conversation_id}/history")
+    def history(conversation_id: str, request: Request):
+        with store.transaction() as db:
+            conversation = authorized_conversation(db, conversation_id, request)
+            return JSONResponse(
+                {
+                    "bot_id": conversation.bot_id,
+                    "messages": [
+                        {"role": m["role"], "content": m["content"]}
+                        for m in conversation.messages
+                        if m.get("role") in ("user", "assistant") and isinstance(m.get("content"), str)
+                    ],
+                },
+                headers={"Cache-Control": "no-store"},
+            )
+
     @router.delete("/conversations/{conversation_id}")
     def forget(conversation_id: str, request: Request):
         with store.transaction() as db:
@@ -336,6 +352,12 @@ def public_router(settings, store, runtime):
             attachments = attachments_for(db, conversation.id)
             turn_input = "live:" + body.request_id if microphone else body.voice_input or body.message
             input_hash = digest(turn_input + (json.dumps([a.id for a in attachments]) if attachments else ""))
+            snapshot = None
+            if body.context is not None:
+                if body.voice:
+                    raise HTTPException(422, "Interview context requires text chat.")
+                snapshot = body.context.model_dump(exclude_defaults=True)
+                input_hash = digest("context:" + input_hash + json.dumps(snapshot, sort_keys=True))
             if body.voice:
                 input_hash = digest("voice:" + input_hash)
             if body.paused_rule:
@@ -371,8 +393,8 @@ def public_router(settings, store, runtime):
                     409, "conversation_busy", "An answer is already in progress."
                 )
             if conversation.turns >= 12:
-                raise HTTPException(
-                    429, "This conversation has reached its 12-question limit."
+                return turn_error(
+                    429, "turn_limit", "This conversation has reached its 12-question limit."
                 )
             bot = public_bot(db, conversation.bot_id)
             revision = db.get(Revision, conversation.revision_id)
@@ -438,6 +460,8 @@ def public_router(settings, store, runtime):
                     extra["voice_input"] = microphone or body.voice_input
                     if on_audio:
                         extra["on_audio"] = on_audio
+                if snapshot:
+                    extra["chat_context"] = snapshot
                 if chat_tools:
                     extra["chat_tools"] = chat_tools
                 with meter(store, bot, "public_chat"):

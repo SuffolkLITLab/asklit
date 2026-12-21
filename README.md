@@ -4,6 +4,8 @@ AskLit helps you build focused AI assistants with your own instructions and opti
 source documents. Use **[AskLit Studio](https://asklit.suffolklitlab.org)** to build,
 test, and publish an assistant without managing a server.
 
+[Embed a context-aware chat widget](docs/widget.md) in a website or Docassemble interview.
+
 **[Read the AskLit builder guide](https://assemblyline.suffolklitlab.org/docs/asklits/studio)**
 for steps to build your first AskLit and help with common tasks:
 

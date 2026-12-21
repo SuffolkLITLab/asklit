@@ -27,7 +27,7 @@ function remember(question, result) {
     ? "Guided check started. Open Tools and rules to start a new check."
     : result.answer;
   transcript.push({ role: "assistant", text, sources: result.sources || [],
-    tool_title: result.tool_title, tool_links: result.tool_links });
+    tool_title: result.tool_title, tool_links: result.tool_links, tool_used: result.tool_used });
   saved = false;
   $("chat-download").disabled = false;
   persist();
@@ -51,7 +51,9 @@ async function restore() {
   const log = $("chat-messages");
   log.setAttribute("aria-busy", "true"); // do not read the whole history aloud
   log.replaceChildren();
-  for (const m of transcript) AskLitChecks.showTool(append(m.role, m.text, m.sources || []), m);
+  for (const m of transcript) {
+    AskLitChecks.showTool(append(m.role, m.text, m.sources || []), {...m, answer: m.text});
+  }
   log.removeAttribute("aria-busy");
   $("chat-download").disabled = false;
   saved = value.saved === true;
@@ -73,6 +75,7 @@ async function restore() {
   }
 }
 function buildPrintable() {
+  if ($("print-document")) return;
   const root = $("print-transcript");
   const add = (tag, text, className) => {
     const el = document.createElement(tag);
@@ -113,6 +116,7 @@ $("chat-download").onclick = () => {
 // whether the PDF was actually saved or the dialog cancelled.
 window.addEventListener("beforeprint", buildPrintable);
 window.addEventListener("afterprint", () => {
+  if ($("print-document")) return;
   if (transcript.length) { saved = true; persist(); }
   $("print-transcript").replaceChildren();
 });
@@ -301,6 +305,7 @@ function append(role, text, sources = []) {
 function setBusy(value) {
   busy = value;
   chatVoice.setBusy(value);
+  $("chat-send").elements.checklist.disabled = value;
   for (const id of ["chat-submit", "chat-clear", "chat-attach", "chat-file"]) $(id).disabled = value;
   $("chat-profile").disabled = value || !!session;
   renderFiles();
@@ -309,7 +314,8 @@ async function sendMessage(event, audio, live, spokenText) {
   AskLitChecks.stop($("public-rule-check"));
   event.preventDefault();
   if (busy) return;
-  const question = audio || live ? "" : (spokenText ?? $("chat-question").value).trim();
+  const checklist = event.submitter?.name === "checklist";
+  const question = checklist ? event.submitter.textContent : audio || live ? "" : (spokenText ?? $("chat-question").value).trim();
   if (!question && !audio && !live) return;
   if (!audio && !live) {
     const toolReply = AskLitChecks.reply($("public-rule-check"), $("chat-question"), spokenText);
@@ -357,7 +363,7 @@ async function sendMessage(event, audio, live, spokenText) {
     remember(result.voice_question || question, result);
     chatVoice.setAnswer(result.answer, retry.request_id, result.sources, result.voice_audio);
     retry = null;
-    if (spokenText === undefined && !audio && !live) $("chat-question").value = "";
+    if (!checklist && spokenText === undefined && !audio && !live) $("chat-question").value = "";
     await chatVoice.reply(result.answer, result.sources, result.voice_audio);
   } catch (e) {
     if (live) retry = null;

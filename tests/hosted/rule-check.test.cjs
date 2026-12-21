@@ -50,6 +50,8 @@ function setup(rules = [sample], send = () => result) {
   });
   const api = window.AskLitChecks;
   const root = element('div'), thread = element('div'), input = element('textarea');
+  const checklist = element('button');
+  input.form = {querySelector: selector => selector === 'button[name="checklist"]' ? checklist : null};
   root.dataset = {thread: 'transcript', composer: 'question'};
   root.ownerDocument = {getElementById: id => id === 'transcript' ? thread : input};
   const calls = [];
@@ -74,7 +76,7 @@ function setup(rules = [sample], send = () => result) {
     byText('Open as form').click();
     return thread.find(child => child.tag === 'form');
   }
-  return {api, root, thread, input, show, start, reply, form, byText, calls, mount, reset: () => api.reset(root)};
+  return {api, root, thread, input, checklist, show, start, reply, form, byText, calls, mount, reset: () => api.reset(root)};
 }
 
 test('manual launcher separates tools and rules and starts in the main thread', () => {
@@ -323,4 +325,75 @@ test('validation errors let participants correct earlier answers in place', asyn
   assert.ok(byText('Enter a positive guest count.'));
   assert.deepEqual(thread.find(child => child.tag === 'form').querySelectorAll('input').map(i => i.value),
     ['-1', 'Tuesday']);
+});
+
+test('Markdown draft controls render text and update independently of chat', () => {
+  const {show, byText, thread} = setup();
+  show({tool_used: 'markdown_document_v1', answer: '# Tasks\n- [ ] <img src=x>'});
+  assert.ok(byText('Tasks'));
+  assert.ok(byText('☐ <img src=x>'));
+  assert.equal(thread.querySelectorAll('img').length, 0);
+  const editor = thread.find(item => item.tag === 'textarea');
+  editor.value = '# Revised';
+  editor.input();
+  assert.ok(byText('Revised'));
+  assert.ok(!byText('Tasks'));
+});
+
+test('selected interview questions use its catalog URL and isolated history', async () => {
+  const url = 'https://courtformsonline.org/ma/forms/answer';
+  const rule = {key: 'court_forms_v1', title: 'Forms', manual_only: true, tool: true,
+    fields: [{key:'goal', label:'Goal', type:'text', question:'Goal?'}]};
+  const {start, reply, byText, calls, thread} = setup([rule], data => data.action === 'run'
+    ? {...result, resources: [{title: 'Answer', url}]} : {explanation: 'Gather the papers.', preparation: 'Bring records.'});
+  start();
+  await reply('eviction');
+  const panel = byText('Review this form and ask questions').parent;
+  panel.open = true;
+  panel.toggle();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(calls[1].form_url, url);
+  assert.equal(calls[1].action, 'form_details');
+  assert.ok(byText('Bring records.'));
+  await byText('Ask AI if this form fits').click();
+  assert.equal(calls[2].action, 'explain');
+  panel.querySelectorAll('input')[0].value = 'What papers?';
+  byText('Ask').click();
+  assert.equal(calls[3].history[0].explanation, 'Gather the papers.');
+  assert.equal(thread.find(item => item.tag === 'a').href, url);
+});
+
+test('checklist action requires the document tool and yields to an active check', async () => {
+  assert.equal(setup().checklist.hidden, true);
+  const draft = {key: 'markdown_document_v1', title: 'Draft', tool: true, fields: []};
+  const {start, reply, checklist, api, root} = setup([sample, draft]);
+  assert.equal(checklist.hidden, false);
+  start();
+  assert.equal(checklist.hidden, true);
+  await reply('cancel');
+  assert.equal(checklist.hidden, false);
+  api.mount(root, [], '2', () => {}, 'no-tools');
+  assert.equal(checklist.hidden, true);
+});
+
+test('manual text stays literal and checklist sharing waits for a separate send', async () => {
+  const rule = {key:'court_finder_v1', title:'Court', tool:true, manual_only:true, fields:[sample.fields[1]]};
+  const draft = {key:'markdown_document_v1', title:'Draft', tool:true, fields:[]};
+  const {start, reply, calls, byText, input} = setup([rule, draft]);
+  start();
+  await reply('What is this?');
+  assert.equal(calls[0].action, 'run');
+  assert.equal(calls[0].facts.day, 'What is this?');
+  assert.equal(input.value, '');
+  byText('Add to message').click();
+  assert.match(input.value, /Make a checklist for me using this result:\s+Finished/);
+  assert.ok(!input.value.includes('What is this?'));
+  assert.equal(calls.length, 1);
+});
+
+test('numbered Markdown steps keep their original numbers across blank lines', () => {
+  const {show, byText} = setup();
+  show({tool_used:'markdown_document_v1',answer:'# Tasks\n1. Gather\n\n2. File'});
+  assert.equal(byText('Gather').value, 1);
+  assert.equal(byText('File').value, 2);
 });

@@ -402,3 +402,5 @@ ID in old grants and drops it from drafts on save.
 
 To run the pure lookup benchmark against 3,000 synthetic resources:
 `python -m scripts.benchmark_resource_directory`.
+
+See [hosted tool behavior and configuration](hosted-tools.md) for the calculators, court and legal lookups, Court Forms Online and printable drafts.

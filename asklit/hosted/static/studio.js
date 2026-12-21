@@ -1291,7 +1291,7 @@ function mountPreviewRuleChecks(force = false) {
       : null, force);
 }
 function renderPreviewIntro() {
-  $("transcript").querySelectorAll(".message:not(.tool-result) > details").forEach((reference) => {
+  $("transcript").querySelectorAll(".message:not(.tool-result) > details:not(.document-controls)").forEach((reference) => {
     reference.hidden = !$("show-citations").checked;
   });
   $("preview-opening").textContent = $("welcome").value;
@@ -1325,7 +1325,8 @@ async function submitPreview(e, audio, live, spokenText) {
   e.preventDefault();
   if (previewUploadBusy) { previewVoice.stop(); return; }
   const generation = previewGeneration;
-  const question = audio || live ? "" : (spokenText ?? $("question").value).trim();
+  const checklist = e.submitter?.name === "checklist";
+  const question = checklist ? e.submitter.textContent : audio || live ? "" : (spokenText ?? $("question").value).trim();
   if (!audio && !live) {
     const toolReply = AskLitChecks.reply($("preview-rule-check"), $("question"), spokenText);
     if (toolReply) {
@@ -1341,7 +1342,8 @@ async function submitPreview(e, audio, live, spokenText) {
   previewVoice.setBusy(true);
   let answered = false, usingBrowser = false;
   try {
-  await perform(e.submitter, async () => {
+  $("preview").elements.checklist.disabled = true;
+  await perform($("preview").querySelector(".send-arrow"), async () => {
     if (history.length >= 24)
       throw new Error("Start a new preview after 12 questions.");
     if (dirty) await save();
@@ -1379,12 +1381,16 @@ async function submitPreview(e, audio, live, spokenText) {
       { role: "user", content: result.voice_question || question },
       { role: "assistant", content: result.answer },
     );
-    if (spokenText === undefined && !audio && !live) $("question").value = "";
+    if (!checklist && spokenText === undefined && !audio && !live) $("question").value = "";
     answered = true;
     previewVoice.setAnswer(result.answer, "", result.sources, result.voice_audio);
     await previewVoice.reply(result.answer, result.sources, result.voice_audio);
   });
-  } finally { if (!answered && !usingBrowser && previewVoice.isActive()) previewVoice.stop(); previewVoice.setBusy(false); }
+  } finally {
+    $("preview").elements.checklist.disabled = false;
+    if (!answered && !usingBrowser && previewVoice.isActive()) previewVoice.stop();
+    previewVoice.setBusy(false);
+  }
 };
 $("preview").onsubmit = e => submitPreview(e);
 $("preview-voice-toggle").addEventListener("click", () => AskLitChecks.stop($("preview-rule-check")), true);
@@ -2983,6 +2989,25 @@ const PROMPT_EXAMPLES = [
     ],
   },
   {
+    id: "ma-court-forms",
+    title: "Massachusetts court form finder",
+    summary: "Help a Massachusetts user find a guided interview, check whether it fits and see what to gather before starting.",
+    badge: "Enables Court Forms Online",
+    tool: "court_forms_v1",
+    prompt: [
+      "Help people find one guided interview for a Massachusetts court matter. Use plain language. Ask what they want to accomplish, their role and the stage of the case only when needed to distinguish forms. Ask one short question at a time. Do not request names, addresses, case numbers or documents.",
+      "For example, if someone mentions eviction, distinguish a tenant answering a summons from someone appealing a decision or trying to seal a record. Use what they have already told you. If the case is outside Massachusetts, explain this guide’s scope.",
+      "Once the goal is clear, use Find a guided court form (court_forms_v1) to search Court Forms Online. Quote the state and a short goal from the current message when present, such as eviction defense or fee waiver. Leave missing inputs for the guided questions. Never guess a form name or link.",
+      "Recommend a specific interview for review only when the catalog supports the match. If several look plausible, clarify the difference. Encourage the user to open Review this form and ask questions to check eligibility and Before you start. Let them decide whether to open the interview. Do not decide eligibility, calculate deadlines or promise a filing outcome.",
+    ].join("\n"),
+    welcome: "I can help you find a Massachusetts court form and check what you’ll need before you start. What are you trying to do? Please leave out names, addresses and case numbers.",
+    starters: [
+      "I’m a Massachusetts tenant who got a summons. Can you find an eviction defense form?",
+      "I can’t afford the filing fee. Can you find a fee waiver form for Massachusetts?",
+      "A judge ruled against me. I want to appeal an eviction in Massachusetts.",
+    ],
+  },
+  {
     id: "form-faq",
     title: "Guided FAQ for a legal form",
     summary: "Answer plain-language questions about when and how to complete a court or legal form.",
@@ -3017,7 +3042,26 @@ const PROMPT_EXAMPLES = [
     ],
   },
 ];
+function exampleTool(example) {
+  if (!example.tool) return {};
+  const choices = [...$("approved-tool-choices").querySelectorAll('input[type="checkbox"]')];
+  const input = choices.find(option => option.value === example.tool);
+  if (!input || input.disabled) return {issue: "Court Forms Online is unavailable in this workspace."};
+  if (!input.checked && choices.filter(option => option.checked).length >= 8)
+    return {issue: "Deselect a tool in Tools to make room for Court Forms Online."};
+  let voice;
+  try { voice = readAuthorVoice(); }
+  catch (error) { return {issue: error.message}; }
+  if (voice.voice_enabled && (voice.voice_mode === "voice-to-voice" || (!voice.voice_mode && voice.voice_model)))
+    return {issue: "Switch off voice-to-voice mode before enabling tools."};
+  return {input};
+}
 function applyPromptExample(example) {
+  const {input, issue} = exampleTool(example);
+  if (issue) {
+    notice(issue, true);
+    return false;
+  }
   const current = $("prompt").value.trim();
   const starters = $("starters").value.trim();
   const welcome = $("welcome").value.trim();
@@ -3028,11 +3072,19 @@ function applyPromptExample(example) {
     (welcome && welcome !== "How can I help you?") ||
     (Boolean(example.uploads_enabled) && Boolean(uploadPrompt))
   );
-  const message = example.uploads_enabled
+  const message = input
+    ? "Replace your prompt instructions, suggested messages and welcome message, and enable Court Forms Online for this AskLit? Other selected tools will stay selected."
+    : example.uploads_enabled
     ? "Replace your prompt instructions, suggested user messages, welcome message, and uploaded-file prompt, and enable file uploads with this example?"
     : "Replace your current prompt instructions, suggested user messages, and welcome message with this example?";
   if (hasCustom && !confirm(message)) {
     return false;
+  }
+  if (input) {
+    input.checked = true;
+    $("tools-enabled").checked = true;
+    syncFeatureTab("tools");
+    updateToolSummary();
   }
   $("prompt").value = example.prompt;
   $("starters").value = example.starters.join("\n");
@@ -3057,7 +3109,9 @@ function openPromptExamples() {
     const card = el("button", undefined, "card");
     card.type = "button";
     card.append(el("span", example.title, "example-title"), el("span", example.summary, "example-summary muted"));
-    if (example.badge) card.append(el("span", example.badge, "example-badge"));
+    const {issue} = exampleTool(example);
+    if (issue || example.badge) card.append(el("span", issue || example.badge, "example-badge"));
+    card.disabled = Boolean(issue);
     card.onclick = () => applyPromptExample(example);
     list.append(card);
   }

@@ -69,6 +69,10 @@ window.AskLitChecks = (() => {
     return section;
   }
 
+  function allowedChoice(field, choice, answers) {
+    return Object.entries(field.choice_when?.[choice] || {}).every(([key, expected]) => answers[key] === expected);
+  }
+
   function activeFields(rule, answers, requested) {
     const matches = ([key, value]) => Array.isArray(value) ? value.includes(answers[key]) : answers[key] === value;
     return rule.fields.filter((field) =>
@@ -92,7 +96,118 @@ window.AskLitChecks = (() => {
     return {label, select};
   }
 
-  function publishedResources(records) {
+  // Render a small Markdown subset as text nodes only. No HTML or remote images.
+  function renderDraft(markdown) {
+    const article = node("article");
+    article.className = "document-preview";
+    let list;
+    for (const line of markdown.split(/\r?\n/)) {
+      const heading = line.match(/^(#{1,4})\s+(.+)/);
+      const item = line.match(/^\s*([-*+] |\d+\. )(.+)/);
+      if (item) {
+        const type = /^\d/.test(item[1]) ? "ol" : "ul";
+        if (list?.localName !== type) {
+          list = node(type);
+          article.append(list);
+        }
+        const li = node("li", item[2].replace(/^\[ \] /, "☐ ").replace(/^\[x\] /i, "☑ "));
+        if (type === "ol") li.value = parseInt(item[1], 10);
+        if (/^\[[ x]\] /i.test(item[2])) li.className = "draft-task";
+        list.append(li);
+      } else {
+        list = null;
+        if (heading) article.append(node("h" + heading[1].length, heading[2]));
+        else if (line.trim()) article.append(node("p", line));
+      }
+    }
+    return article;
+  }
+
+  function draftControls(markdown) {
+    const panel = node("details");
+    panel.className = "document-controls";
+    const edit = node("textarea");
+    edit.setAttribute("aria-label", "Edit Markdown");
+    edit.rows = 10;
+    edit.value = markdown;
+    const preview = node("div");
+    const update = () => preview.replaceChildren(renderDraft(edit.value));
+    edit.addEventListener("input", update);
+    update();
+    const print = button("Print / Save PDF", () => {
+      if (document.getElementById("print-document")) return;
+      const page = renderDraft(edit.value);
+      page.id = "print-document";
+      document.body.append(page);
+      // Some browsers return from print before they capture the page.
+      const cleanup = () => page.remove();
+      window.addEventListener("afterprint", cleanup, {once: true});
+      try { window.print(); } catch (error) {
+        window.removeEventListener("afterprint", cleanup);
+        cleanup();
+        throw error;
+      }
+    });
+    panel.append(node("summary", "Preview, edit or save PDF"), edit, preview, print);
+    return panel;
+  }
+
+  function formDiscussion(record, send, data) {
+    const panel = node("details");
+    panel.append(node("summary", "Review this form and ask questions"));
+    const preparation = node("div");
+    const conversation = node("div");
+    conversation.setAttribute("aria-live", "polite");
+    const input = node("input");
+    input.placeholder = "Ask about this form";
+    input.setAttribute("aria-label", "Ask about " + record.title);
+    input.maxLength = 3000;
+    const history = [];
+    const ask = button("Ask", () => submit(input.value.trim()));
+    input.addEventListener("keydown", e => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        submit(input.value.trim());
+      }
+    });
+    async function submit(question) {
+      if (!question || ask.disabled) return;
+      ask.disabled = input.disabled = true;
+      const pending = node("p", "Checking the form…");
+      conversation.append(node("strong", question), pending);
+      try {
+        const result = await send({...data, action:"explain", focus:"goal", form_url:record.url, question, history});
+        pending.textContent = result.explanation;
+        history.push({question, explanation:result.explanation});
+        if (history.length > 4) history.shift();
+        input.value = "";
+      } catch (error) {
+        pending.textContent = error.message;
+      } finally {
+        ask.disabled = input.disabled = false;
+      }
+    }
+    const review = button("Ask AI if this form fits", () => submit("What does this form prepare and how can I tell if it fits?"));
+    panel.append(preparation, conversation, review, input, ask);
+    let loaded = false;
+    panel.addEventListener("toggle", async () => {
+      if (!panel.open || loaded) return;
+      loaded = true;
+      preparation.textContent = "Loading form instructions…";
+      try {
+        const result = await send({...data, action: "form_details", form_url: record.url});
+        preparation.replaceChildren(node("strong", "Who can use this form"),
+          node("p", result.eligibility || "Check with the provider."),
+          node("strong", "Before you start"), node("p", result.preparation || "No instructions listed."));
+      } catch (error) {
+        loaded = false;
+        preparation.textContent = error.message;
+      }
+    });
+    return panel;
+  }
+
+  function publishedResources(records, discuss) {
     const list = node("ul");
     for (const record of records.slice(0, 8)) {
       let destination;
@@ -112,6 +227,12 @@ window.AskLitChecks = (() => {
         const details = [record.phone, record.updated && "Listed as updated " + record.updated]
           .filter(Boolean).join(" · ");
         item.append(node("p", details));
+      }
+      if (discuss && destination.pathname.includes("/forms/")) {
+        item.prepend(node("strong", record.title));
+        title.textContent = "Open on Court Forms Online";
+        title.target = "_blank";
+        item.append(discuss(record), title);
       }
       list.append(item);
     }
@@ -135,10 +256,17 @@ window.AskLitChecks = (() => {
     root.hidden = !rules.length;
     const thread = root.ownerDocument?.getElementById(root.dataset.thread) || root;
     const composer = root.ownerDocument?.getElementById(root.dataset.composer);
+    const checklist = composer?.form?.querySelector('button[name="checklist"]');
+    const canDraft = rules.some(rule => rule.tool && rule.key === "markdown_document_v1");
+    function updateChecklist() {
+      if (checklist) checklist.hidden = !canDraft || !!active;
+    }
     const turns = new Set();
     let active, paused;
+    updateChecklist();
     function clearTurns(keepResults = false) {
       active = paused = null;
+      updateChecklist();
       for (const turn of turns) turn.dispose(keepResults);
       turns.clear();
     }
@@ -153,6 +281,7 @@ window.AskLitChecks = (() => {
       if (active && active !== turn) active.pause();
       if (turn && turn.key === paused) paused = undefined;
       active = turn;
+      updateChecklist();
     }
     function launch(rule, check = {}, message) {
       const turn = interaction(rule, check, message);
@@ -222,6 +351,7 @@ window.AskLitChecks = (() => {
       const visible = (values = answers) => activeFields(selection, values, requested);
       const data = {key: selection.key, get snapshot() { return snapshot; }};
       const external = selection.external_provider;
+      const shared = selection.key === "opinions_v1" ? "query" : "address";
       let answers = {...check.suggestions};
       if (external) delete answers.consent;
       for (const field of selection.fields) {
@@ -237,7 +367,7 @@ window.AskLitChecks = (() => {
       const stop = () => voice?.stop();
       function pause() {
         stop();
-        if (active === turn) active = null;
+        if (active === turn) { active = null; updateChecklist(); }
         controls?.remove();
       }
       function dispose(keep) {
@@ -289,6 +419,18 @@ window.AskLitChecks = (() => {
         controls.className = "actions tool-controls";
         controls.append(formButton(openForm));
         if (active === turn) {
+          if (selection.manual_only && missing()) {
+            controls.append(button("Ask AI about this field", async () => {
+              if (busy || disposed || active !== turn) return;
+              busy = true;
+              try {
+                const reply = await explain(missing(), "Explain this field without using my answers.");
+                if (!disposed && active === turn) prompt(reply);
+              } catch (error) {
+                if (!disposed && active === turn) prompt(error.message);
+              } finally { busy = false; }
+            }, "quiet"));
+          }
           if (!selection.tool && !external) controls.append(button("Pause rule", suspend, "quiet"));
           controls.append(button("Cancel", cancel, "quiet"));
         }
@@ -323,11 +465,12 @@ window.AskLitChecks = (() => {
         } else if (!field) {
           parts.push("Ready to check these answers? Reply yes or open the form to edit them.");
         } else if (!first || !check.clarification) {
-          if (external && field.key === "consent") parts.push("Address to share: " + answers.address);
+          if (external && field.key === "consent") parts.push((shared === "query" ? "Search to share: " : "Address to share: ") + answers[shared]);
           parts.push(field.question);
           if (field.hint) parts.push(field.hint);
           if (field.choices?.length) {
-            parts.push(field.choices.length <= 10 ? field.choices.map(c => c[1]).join(" · ")
+            const choices = field.choices.filter(([key]) => allowedChoice(field, key, answers));
+            parts.push(choices.length <= 10 ? choices.map(c => c[1]).join(" · ")
               : "Open the form to search the available choices.");
           }
         }
@@ -345,6 +488,9 @@ window.AskLitChecks = (() => {
       function merge(values) {
         if (correction && Object.hasOwn(values, correction.key)) correction = null;
         Object.assign(answers, values);
+        for (const field of selection.fields) {
+          if (!allowedChoice(field, answers[field.key], answers)) delete answers[field.key];
+        }
         answers = Object.fromEntries(visible().filter(f => Object.hasOwn(answers, f.key))
           .map(f => [f.key, answers[f.key]]));
         pending = {};
@@ -401,7 +547,7 @@ window.AskLitChecks = (() => {
           suspend();
           return;
         }
-        if (field && (/\?$/.test(text) ||
+        if (field && !selection.manual_only && (/\?$/.test(text) ||
             /^(what|why|how|who|which|when|where|does|do i|should i|is (it|this|that)|can you|could you|tell me|help me|explain|clarify|i don['’]t understand|give me an example)\b/i.test(text))) {
           const reply = await explain(field, text);
           if (reply === continueChat) return continueChat;
@@ -421,7 +567,7 @@ window.AskLitChecks = (() => {
         if (external && field.key === "consent") {
           if (no) { busy = false; return cancel(); }
           if (short === "yes" && !dictated) return advance({consent: true});
-          return prompt("Type yes or no, or open the form to change the address.");
+          return prompt("Type yes or no, or open the form to change the " + shared + ".");
         }
         if (selection.manual_only) {
           if (text.length > (field.max_length || 160)) return prompt("Please use a shorter answer.");
@@ -438,7 +584,8 @@ window.AskLitChecks = (() => {
         const proposed = await send({...data, action: "suggest", description: text, focus});
         if (disposed || active !== turn) return;
         const values = proposed.facts;
-        const fields = visible({...answers, ...values}).filter(f => Object.hasOwn(values, f.key));
+        const combined = {...answers, ...values};
+        const fields = visible(combined).filter(f => Object.hasOwn(values, f.key) && allowedChoice(f, values[f.key], combined));
         if (!fields.length) return prompt("I couldn’t identify an answer. Try a short reply or open the form.");
         pending = Object.fromEntries(fields.map(f => [f.key, values[f.key]]));
         if (!dictated && proposed.direct && fields.length === 1 && fields[0].key === focus) return advance(pending);
@@ -470,11 +617,18 @@ window.AskLitChecks = (() => {
             group.querySelectorAll("[required]").forEach(control => control.required = false);
             group.append(node("small", "Optional"));
           }
-          inputs.set(field.key, {group, read});
+          inputs.set(field.key, {group, read, field});
           form.append(group);
         }
         function refresh() {
-          for (const [key, {group, read}] of inputs) {
+          for (const [key, {group, read, field}] of inputs) {
+            if (field.choice_when) {
+              const select = group.querySelector("select");
+              for (const option of select.options) {
+                option.disabled = option.hidden = !allowedChoice(field, option.value, values);
+              }
+              if (!allowedChoice(field, select.value, values)) select.value = "";
+            }
             const enabled = activeFields(selection, values, all).some(f => f.key === key);
             group.hidden = group.disabled = !enabled;
             const value = enabled ? read() : undefined;
@@ -483,7 +637,7 @@ window.AskLitChecks = (() => {
           }
         }
         function changed(event) {
-          if (external && inputs.get("address")?.group.contains(event.target)) {
+          if (external && inputs.get(shared)?.group.contains(event.target)) {
             inputs.get("consent")?.group.querySelectorAll("input").forEach(input => input.checked = false);
           }
           refresh();
@@ -589,8 +743,8 @@ window.AskLitChecks = (() => {
             return selected ? selected.value === "true" : undefined;
           };
         } else {
-          const input = node("input");
-          input.type = field.format === "date" ? "date" : field.type;
+          const input = node(field.key === "markdown" ? "textarea" : "input");
+          if (field.key !== "markdown") input.type = field.format === "date" ? "date" : field.type;
           input.required = true;
           if (field.type === "number") {
             input.step = field.whole ? "1" : "any";
@@ -624,7 +778,7 @@ window.AskLitChecks = (() => {
             openForm(error.message);
             return;
           }
-          correction = external ? fields.find(field => field.key === "address") : fields.at(-1);
+          correction = external ? fields.find(field => field.key === shared) : fields.at(-1);
           prompt(error.message);
           return;
         }
@@ -658,9 +812,11 @@ window.AskLitChecks = (() => {
           card.append(citation);
         }
         if (Array.isArray(result.resources)) {
-          const links = publishedResources(result.resources);
+          const links = publishedResources(result.resources, selection.key === "court_forms_v1"
+            ? record => formDiscussion(record, send, {...data}) : null);
           if (links.children.length) card.append(links);
         }
+        if (selection.key === "markdown_document_v1") card.append(draftControls(result.answer));
         const {kind, groups} = result.rule;
         if (kind !== "unavailable" && (groups.length || kind === "general")) {
           card.append(ruleSummary(result.rule));
@@ -677,6 +833,30 @@ window.AskLitChecks = (() => {
           card.append(breakdown);
         }
         card.append(review);
+        if (canDraft && composer && selection.key !== "markdown_document_v1") {
+          const share = node("details");
+          const text = node("textarea");
+          text.setAttribute("aria-label", "Review result to include in a checklist");
+          text.rows = 5;
+          text.value = result.answer;
+          const note = node("p", "Only this edited result will be added to your message. Review it before sending it to AI.");
+          const use = button("Add to message", () => {
+            if (active) {
+              note.textContent = "Finish or cancel the current guided check before adding a result to chat.";
+              return;
+            }
+            const message = [composer.value.trim(), "Make a checklist for me using this result:", text.value.trim()].filter(Boolean).join("\n\n");
+            if (composer.maxLength > 0 && message.length > composer.maxLength) {
+              note.textContent = "Shorten the result before adding it to your message.";
+              return;
+            }
+            composer.value = message;
+            share.open = false;
+            composer.focus();
+          });
+          share.append(node("summary", "Include this result in a checklist"), note, text, use);
+          card.append(share);
+        }
         offerForm();
         if (selection.key === "federal_poverty_guideline" && !requested.has("annual_income")) {
           controls.append(button("Compare annual income", () => {
@@ -697,6 +877,7 @@ window.AskLitChecks = (() => {
   }
 
   function showTool(message, result, root) {
+    if (result.tool_used === "markdown_document_v1" && result.answer) message.append(draftControls(result.answer));
     if (result.tool_title) {
       const label = node("strong", "Used “" + result.tool_title + "”");
       label.className = "tool-result-label";

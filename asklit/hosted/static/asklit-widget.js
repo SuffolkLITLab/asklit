@@ -1,16 +1,7 @@
 // Standalone text chat for public AskLIT bots. The host owns session storage.
 (() => {
   "use strict";
-  function mount({
-    baseUrl,
-    botId,
-    profile = "",
-    consent = "opt-in",
-    session = null,
-    saveSession = async () => {},
-    context = null,
-  }) {
-    const origin = new URL(baseUrl).origin;
+  function shell() {
     const host = document.createElement("div");
     host.className = "asklit-widget";
     const root = host.attachShadow({ mode: "open" });
@@ -54,6 +45,39 @@
         <form><textarea aria-label="Message" maxlength="8000" rows="2" placeholder="Ask a question…" required></textarea><button>Send</button></form>
       </section>`;
     document.body.append(host);
+    return { host, root };
+  }
+
+  // Defer host configuration and access to saved credentials until the first click.
+  function launcher(start) {
+    const { host, root } = shell();
+    const button = root.querySelector("#launch");
+    root.addEventListener("keydown", (event) => event.stopPropagation());
+    button.onclick = async () => {
+      button.disabled = true;
+      button.textContent = "Opening AskLIT…";
+      try {
+        await start();
+        host.remove();
+      } catch {
+        button.disabled = false;
+        button.textContent = "Could not open AskLIT · Retry";
+      }
+    };
+    return { destroy: () => host.remove() };
+  }
+
+  function mount({
+    baseUrl,
+    botId,
+    profile = "",
+    consent = "opt-in",
+    session = null,
+    saveSession = async () => {},
+    context = null,
+  }) {
+    const origin = new URL(baseUrl).origin;
+    const { host, root } = shell();
     const el = (selector) => root.querySelector(selector);
     const launch = el("#launch"),
       panel = el("section"),
@@ -298,5 +322,5 @@
       },
     };
   }
-  window.AskLIT = { mount };
+  window.AskLIT = { mount, launcher };
 })();

@@ -33,6 +33,11 @@ voice, uploads or interactive rule cards. Choose a bot designed for text Q&A.
 Call `setContext(null)` for a screen without context, `open()` and `close()`
 to change visibility, or `destroy()` when leaving the host session.
 
+To defer loading session credentials and screen data until the first click,
+call `AskLIT.launcher(async () => { const options = await loadOptions(); AskLIT.mount(options).open(); })`
+with your own `loadOptions` function. The launcher disappears when the callback
+succeeds and offers a retry on failure. Its `destroy()` method removes the button.
+
 ## Sharing and persistence
 
 Users can chat without checking the sharing box. The default `consent: "opt-in"`

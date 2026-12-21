@@ -46,7 +46,7 @@ you are willing to share, including any names interpolated in screen text.
 Settings and user consent apply to future messages. Clearing deletes the
 conversation on AskLIT and resets the sharing choice.
 
-The widget links to `/terms` and `/privacy` on the AskLIT origin. It tells
+Under “Sharing details, terms & privacy”, the widget links to `/terms` and `/privacy` on the AskLIT origin. It tells
 users that AskLIT does not use messages or shared details to train AI and
 does not keep a separate copy of the screen details. Before embedding a
 custom deployment, check that its data practices match this disclosure.

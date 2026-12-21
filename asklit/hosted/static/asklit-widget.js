@@ -23,11 +23,12 @@
         header,form{display:flex;align-items:center;gap:10px;padding:12px 16px}
         header{background:#083e42;color:white}strong{flex:1;font-size:19px}
         header button{background:transparent;font-size:14px;padding:7px}
-        #privacy{background:#edf6f5;padding:12px 16px;font-size:14px;max-height:40%;overflow:auto}
+        #privacy{background:#edf6f5;padding:6px 16px;font-size:14px;max-height:40%;overflow:auto}
         label{display:flex;align-items:flex-start;gap:6px;font-weight:600;cursor:pointer}
         input{flex:none;margin:2px 0;width:18px;height:18px}a{color:#075c58}
         @media(min-height:521px) and (max-width:520px){#privacy{max-height:48%}}
-        summary{font-weight:600}pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit}
+        summary{color:#075c58;text-decoration:underline;font-size:13px;padding:3px 0}
+        #preview{margin-top:8px}pre{margin:4px 0;white-space:pre-wrap;overflow-wrap:anywhere;font:inherit}
         #log{flex:1;overflow:auto;padding:0 16px}
         p{white-space:pre-wrap;overflow-wrap:anywhere;padding:12px;border-radius:14px;background:#f1f4f7;margin:12px 20px 12px 0}
         .user{background:#d6f1eb;margin:12px 0 12px 20px}
@@ -41,17 +42,21 @@
         <header><strong>AskLIT</strong><button id="clear">Clear chat</button><button id="close" aria-label="Minimize chat">Minimize</button></header>
         <div id="privacy">
           <label><input type="checkbox"> Include the current question and selected past answers with each message</label>
-          <details><summary>Preview optional details</summary>
-            You can turn sharing off at any time. Changing screens doesn’t send these details to AskLIT.
-            <pre></pre>
+          <details>
+            <summary>Sharing details, terms &amp; privacy</summary>
+            AskLIT sends your message and any shared details to its AI provider to answer your question.
+            AskLIT doesn’t use them to train AI. It saves messages and replies, which may repeat shared details.
+            It doesn’t save those details separately. AI can make mistakes.
+            <nav aria-label="AskLIT policies">
+              <a id="terms" target="_blank" rel="noopener noreferrer">Terms of service</a> ·
+              <a id="policy" target="_blank" rel="noopener noreferrer">Privacy policy</a>
+            </nav>
+            <div id="preview">
+              You can turn sharing off at any time. Changing screens doesn’t send these details to AskLIT.
+              <div><b id="preview-title"></b></div>
+              <pre></pre>
+            </div>
           </details>
-          AskLIT sends your message and any shared details to its AI provider to answer your question.
-          AskLIT doesn’t use them to train AI. It saves messages and replies, which may repeat shared details. It doesn’t save those details separately.
-          AI can make mistakes.
-          <nav aria-label="AskLIT policies">
-            <a id="terms" target="_blank" rel="noopener noreferrer">Terms of service</a> ·
-            <a id="policy" target="_blank" rel="noopener noreferrer">Privacy policy</a>
-          </nav>
         </div>
         <div id="log" role="log" aria-label="Chat messages"></div>
         <div role="status" id="status"></div>
@@ -148,12 +153,12 @@
       pending = false;
       lock(busy);
       el("pre").textContent = describe(next);
-      el("details").hidden = el("label").hidden = !next;
+      el("#preview").hidden = el("label").hidden = !next;
       el("#retry").hidden = true;
-      updateSummary();
+      updatePreviewTitle();
     }
-    function updateSummary() {
-      el("summary").textContent = share.checked
+    function updatePreviewTitle() {
+      el("#preview-title").textContent = share.checked
         ? "Details sent with your message"
         : "Preview optional details";
     }
@@ -220,7 +225,7 @@
         share.checked = consent === "notice";
       }
       // A preference change must never resume a paused screen.
-      updateSummary();
+      updatePreviewTitle();
       await saveSession(explicit ? null : { share: share.checked });
     }
     async function expire() {
@@ -263,6 +268,7 @@
       }
     }
     function close() {
+      el("details").open = false;
       panel.hidden = true;
       host.classList.remove("open");
       launch.hidden = false;
@@ -280,7 +286,7 @@
       }
     });
     share.onchange = async () => {
-      updateSummary();
+      updatePreviewTitle();
       if (session) session.share = share.checked;
       lock(true);
       try {
@@ -327,6 +333,7 @@
         Array.from(crypto.getRandomValues(new Uint8Array(16)), (n) =>
           n.toString(16).padStart(2, "0"),
         ).join("");
+      el("details").open = false;
       const body = { message, request_id };
       if (share.checked && context) body.context = context;
       lock(true);

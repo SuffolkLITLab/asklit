@@ -397,3 +397,25 @@ test('numbered Markdown steps keep their original numbers across blank lines', (
   assert.equal(byText('Gather').value, 1);
   assert.equal(byText('File').value, 2);
 });
+
+test('automatic CFO results allow review and questions without confirmation or automatic launch', async () => {
+  const url = 'https://courtformsonline.org/ma/forms/answer';
+  const rule = {key: 'court_forms_v1', title: 'Forms', manual_only: true, tool: true,
+    fields: [{key:'goal', label:'Goal', type:'text', question:'Goal?'}]};
+  const {show, byText, calls, thread, reply} = setup([rule], data => data.action === 'form_details'
+    ? {preparation:'Gather your papers.'} : {explanation:'This makes an answer.'});
+  show({tool_used:rule.key, tool_inputs:{goal:'eviction'}, tool_links:[{title:'Answer', url}]});
+  assert.equal(calls.length, 0);
+  assert.equal(reply('Next question'), undefined);
+  assert.equal(thread.querySelectorAll('a').length, 1);
+  assert.equal(byText('Open on Court Forms Online').href, url);
+  const panel = byText('Review this form and ask questions').parent;
+  panel.open = true;
+  await panel.toggle();
+  assert.ok(byText('Gather your papers.'));
+  panel.querySelectorAll('input')[0].value = 'What does it make?';
+  await byText('Ask').click();
+  assert.ok(byText('This makes an answer.'));
+  assert.deepEqual(calls.map(c => c.action), ['form_details','explain']);
+  assert.ok(calls.every(c => c.form_url === url && c.snapshot === '1'));
+});

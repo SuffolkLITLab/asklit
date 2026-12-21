@@ -52,7 +52,7 @@ async function restore() {
   log.setAttribute("aria-busy", "true"); // do not read the whole history aloud
   log.replaceChildren();
   for (const m of transcript) {
-    AskLitChecks.showTool(append(m.role, m.text, m.sources || []), {...m, answer: m.text});
+    AskLitChecks.showTool(append(m.role, m.text, m.sources || []), {...m, answer: m.text}, $("public-rule-check"));
   }
   log.removeAttribute("aria-busy");
   $("chat-download").disabled = false;

@@ -221,15 +221,15 @@ window.AskLitChecks = (() => {
       title.href = destination.href;
       title.rel = "noopener noreferrer";
       const item = node("li");
-      item.append(title);
+      const interview = discuss && destination.pathname.includes("/forms/");
+      item.append(interview ? node("strong", record.title) : title);
       if (record.description) item.append(node("p", record.description));
       if (record.phone || record.updated) {
         const details = [record.phone, record.updated && "Listed as updated " + record.updated]
           .filter(Boolean).join(" · ");
         item.append(node("p", details));
       }
-      if (discuss && destination.pathname.includes("/forms/")) {
-        item.prepend(node("strong", record.title));
+      if (interview) {
         title.textContent = "Open on Court Forms Online";
         title.target = "_blank";
         item.append(discuss(record), title);
@@ -314,7 +314,13 @@ window.AskLitChecks = (() => {
       controls.append(button("Start in chat", () => begin(false), ""), formButton(() => begin(true)));
       container.append(label, controls);
     }
+    function discussionFor(key) {
+      if (key !== "court_forms_v1" || !rules.some(rule => rule.tool && rule.key === key)) return;
+      const data = {key, snapshot};
+      return record => formDiscussion(record, send, data);
+    }
     mounted.set(root, {
+      discussionFor,
       identity, updateSnapshot: value => { snapshot = value; }, clearTurns, destroy: clearTurns, pausedRule: () => paused,
       stop: () => { for (const turn of turns) turn.stop(); },
       reset: () => { clearTurns(); mount(root, rules, snapshot, send, identity, voiceOptions, true); },
@@ -812,8 +818,7 @@ window.AskLitChecks = (() => {
           card.append(citation);
         }
         if (Array.isArray(result.resources)) {
-          const links = publishedResources(result.resources, selection.key === "court_forms_v1"
-            ? record => formDiscussion(record, send, {...data}) : null);
+          const links = publishedResources(result.resources, discussionFor(selection.key));
           if (links.children.length) card.append(links);
         }
         if (selection.key === "markdown_document_v1") card.append(draftControls(result.answer));
@@ -884,7 +889,7 @@ window.AskLitChecks = (() => {
       message.prepend(label);
     }
     if (result.tool_links?.length) {
-      const links = publishedResources(result.tool_links);
+      const links = publishedResources(result.tool_links, mounted.get(root)?.discussionFor(result.tool_used));
       if (links.children.length) message.append(links);
     }
     if (root) mounted.get(root)?.show?.(message, result);

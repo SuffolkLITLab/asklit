@@ -4,7 +4,7 @@ In Studio, create an AskLit or open a draft. Go to **Instructions (prompts) → 
 
 ## Try it in Preview
 
-Choose “I’m a Massachusetts tenant who got a summons. Can you find an eviction defense form?” Confirm the state and goal when prompted.
+Choose “I’m a Massachusetts tenant who got a summons. Can you find an eviction defense form?” The search runs immediately when the state and goal are clear. If either is missing, the guide asks for it.
 
 With the current Massachusetts catalog, the suggested interview is **MADE: Massachusetts Defense for Eviction**. Expand **Review this form and ask questions** to see who can use it and what to gather. Try “What does this interview prepare?” The visitor can then choose **Open on Court Forms Online** to read the listing and start the interview.
 

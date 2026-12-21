@@ -176,14 +176,36 @@ def test_raw_markdown_in_public_chat(hosted):
     assert result["answer"] == draft and result["tool_used"] == DOCUMENT
 
 
-def test_form_suggestions_require_confirmation(hosted):
+def test_form_search_runs_immediately_in_preview_and_public_chat(hosted, monkeypatch):
     c, runtime, bot, path = setup_chat(hosted, [form_finder.KEY])
     runtime.completion = lambda *_: (
         '{"tool":"court_forms_v1","facts":{"state":"Massachusetts","goal":"eviction defense"}}'
     )
-    result = public_chat(c, bot, path)("Find Massachusetts eviction defense forms")
-    assert result["guided_check"]["suggestions"] == {"state": "MA", "goal": "eviction defense"}
-    assert "focus" not in result["guided_check"]
+    url = form_finder.ORIGIN + "/ma/forms/answer"
+    listing = {"title": "Eviction defense", "url": url, "jurisdiction": "ma"}
+
+    def read(resource):
+        if resource.endswith("index.json"):
+            return {"jurisdictions": {"ma": "Massachusetts"}, "topics": {}}
+        assert resource == "/api/v1/ma/all.json"
+        return {"resources": [listing]}
+
+    monkeypatch.setattr(form_finder, "read", read)
+    message = "Find Massachusetts eviction defense forms"
+    result = c.post(path + "/preview", json={"message": message}).json()
+    assert result["tool_used"] == form_finder.KEY and "guided_check" not in result
+    assert result["tool_inputs"] == {"state": "MA", "goal": "eviction defense"}
+    assert result["tool_links"][0]["url"] == url
+    assert result["answer"].count("Eviction defense") == 1
+    send = public_chat(c, bot, path)
+    assert send(message) == result
+    missing = send("Find eviction defense forms", "no-state")
+    assert missing["guided_check"]["focus"] == "state"
+    assert missing["guided_check"]["suggestions"] == {"goal": "eviction defense"}
+    missing = send("Find forms in Massachusetts", "no-goal")
+    assert missing["guided_check"]["focus"] == "goal"
+    runtime.completion = lambda *_: '{"tool":"court_forms_v1","facts":{"state":"IN","goal":"eviction"}}'
+    assert send("I need help in an eviction", "word")["guided_check"]["focus"] == "state"
 
 
 def test_checklist_uses_chat_history_for_followup(hosted):

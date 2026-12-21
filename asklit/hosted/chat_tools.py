@@ -25,14 +25,15 @@ from .rules import (
     valid_fact,
 )
 
-# Only suggest quoted inputs for these tools. Confirm before computing or searching.
-PREFILL = frozenset({"arithmetic_v1", "fees_v1", FORM_FINDER, "income_conversion_v1", "business_days_v1", "damages_v1"})
+# Only suggest quoted inputs for these tools. Confirm before computing.
+PREFILL = frozenset({"arithmetic_v1", "fees_v1", "income_conversion_v1", "business_days_v1", "damages_v1"})
 
 # New tools default to a guided interaction. Only reviewed, read-only tools
 # may run without an explicit submission. Never infer address consent.
 AUTOMATIC = frozenset(
     {
         tool_registry.KEY,
+        FORM_FINDER,
         income_period_tool.KEY,
         resource_directory.KEY,
         service_finders.COMMUNITY,
@@ -95,7 +96,7 @@ def tool_answer(key, card, result, facts):
     if result.get("source_url"):
         links.append({"title": result["source_label"], "url": result["source_url"]})
     answer = result["answer"]
-    if result.get("resources") and key != service_finders.COMMUNITY:
+    if result.get("resources") and key not in (service_finders.COMMUNITY, FORM_FINDER):
         answer += "\n" + "\n".join(item["title"] for item in result["resources"])
     return {
         "answer": answer,
@@ -302,6 +303,11 @@ class ChatTools:
         requested = self._requested(key, question)
         fields = [f for f in card["fields"] if not f.get("on_demand")]
         facts = quoted_inputs(fields, quotes, question) if key in AUTOMATIC or key in PREFILL else {}
+        if key == FORM_FINDER and "state" in facts:
+            # Ordinary words like "in" and "or" are also postal codes.
+            raw_state = quotes.get("state")
+            if len(raw_state) == 2 and not re.search(r"\b" + facts["state"] + r"\b", question):
+                facts.pop("state")
         if key in PREFILL:
             for field in fields:
                 condition = field.get("choice_when", {}).get(facts.get(field["key"]), {})
@@ -370,7 +376,10 @@ class ChatTools:
             except service_finders.AmbiguousTown as error:
                 facts.pop("town")
                 clarification = str(error)
-            except ValueError:
+            except ValueError as error:
+                if key == FORM_FINDER:
+                    # A failed catalog request is not a request for new inputs.
+                    return tool_answer(key, card, {"answer": str(error)}, facts)
                 # The normal guided form can explain and correct invalid input.
                 facts = {}
         guided = {"key": key, "snapshot": self.snapshot, "suggestions": facts}

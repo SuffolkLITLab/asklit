@@ -198,6 +198,11 @@ def find(state, goal):
         if resources
         else "No keyword match. Try a different description or browse Court Forms Online."
     )
+    if len(resources) > 1:
+        answer = (
+            f"I found {len(resources)} possible matches. Which best describes what you need to do? "
+            "Review a form below or open the search form to narrow the results."
+        )
     # Suggest a listing for review only when every significant word in a
     # multi-word goal matches a single title. The interview determines fit.
     if not partial and len(terms) >= 2 and matches:

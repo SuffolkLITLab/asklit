@@ -102,7 +102,7 @@ read those follow-ups directly.
 In text chat, including transcribed messages, the model can request one
 attached tool per turn. Studio checks access, the saved version and current
 organization grants again after the model responds. Calendar arithmetic,
-monthly income conversion, directory searches and
+monthly income conversion, directory searches, Court Forms Online searches and
 the federal poverty guideline lookup can run automatically with complete
 inputs quoted from the current question. The answer comes directly from
 the tool. The guideline lookup sends the year, geographic area and household

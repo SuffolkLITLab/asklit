@@ -24,8 +24,10 @@
         header{background:#083e42;color:white}strong{flex:1;font-size:19px}
         header button{background:transparent;font-size:14px;padding:7px}
         #privacy{background:#edf6f5;padding:12px 16px;font-size:14px;max-height:40%;overflow:auto}
+        label{display:flex;align-items:flex-start;gap:6px;font-weight:600;cursor:pointer}
+        input{flex:none;margin:2px 0;width:18px;height:18px}a{color:#075c58}
+        @media(min-height:521px) and (max-width:520px){#privacy{max-height:48%}}
         summary{font-weight:600}pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit}
-        input{width:18px;height:18px;vertical-align:middle}
         #log{flex:1;overflow:auto;padding:0 16px}
         p{white-space:pre-wrap;overflow-wrap:anywhere;padding:12px;border-radius:14px;background:#f1f4f7;margin:12px 20px 12px 0}
         .user{background:#d6f1eb;margin:12px 0 12px 20px}
@@ -38,10 +40,18 @@
       <section id="panel" role="dialog" aria-label="AskLIT chat" hidden>
         <header><strong>AskLIT</strong><button id="clear">Clear chat</button><button id="close" aria-label="Minimize chat">Minimize</button></header>
         <div id="privacy">
-          AI can make mistakes. Your messages and shared details go to AskLIT and its AI providers.
-          Replies may repeat details in saved chat.
-          <details><summary>What will be shared?</summary><pre></pre></details>
-          <label><input type="checkbox"> Share this and future screens’ question and selected answers</label>
+          <label><input type="checkbox"> Include the current question and selected past answers with each message</label>
+          <details><summary>Preview optional details</summary>
+            You can turn sharing off at any time. Changing screens doesn’t send these details to AskLIT.
+            <pre></pre>
+          </details>
+          AskLIT sends your message and any shared details to its AI provider to answer your question.
+          AskLIT doesn’t use them to train AI. It saves messages and replies, which may repeat shared details. It doesn’t save those details separately.
+          AI can make mistakes.
+          <nav aria-label="AskLIT policies">
+            <a id="terms" target="_blank" rel="noopener noreferrer">Terms of service</a> ·
+            <a id="policy" target="_blank" rel="noopener noreferrer">Privacy policy</a>
+          </nav>
         </div>
         <div id="log" role="log" aria-label="Chat messages"></div>
         <div role="status" id="status"></div>
@@ -97,6 +107,8 @@
     const lifetime = new AbortController();
     const { host, root } = shell();
     const el = (selector) => root.querySelector(selector);
+    el("#terms").href = origin + "/terms";
+    el("#policy").href = origin + "/privacy";
     const launch = el("#launch"),
       panel = el("section"),
       log = el("#log");

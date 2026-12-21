@@ -46,6 +46,11 @@ you are willing to share, including any names interpolated in screen text.
 Settings and user consent apply to future messages. Clearing deletes the
 conversation on AskLIT and resets the sharing choice.
 
+The widget links to `/terms` and `/privacy` on the AskLIT origin. It tells
+users that AskLIT does not use messages or shared details to train AI and
+does not keep a separate copy of the screen details. Before embedding a
+custom deployment, check that its data practices match this disclosure.
+
 By default the conversation lives in memory on this page. To resume, provide
 an async `saveSession(value)` callback and pass the saved value back as
 `session` on mount. Save only for the same user, host session, API origin,

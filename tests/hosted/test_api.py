@@ -804,3 +804,39 @@ def test_default_prompt_and_visible_prompt_selection(hosted):
     )
     imported_legacy, _ = read_workspace(stripped_yaml, hosted[0])
     assert imported_legacy["multiple_prompts"] is True
+
+
+def test_screen_context_is_transient_and_history_requires_capability(hosted):
+    bot = new_bot(hosted)
+    publish(hosted, bot)
+    client = hosted[3]
+    conv = client.post(f"/api/public/bots/{bot['id']}/conversations", json={}).json()
+    path = f"/api/public/conversations/{conv['id']}"
+    headers = {"Authorization": "Bearer " + conv["token"]}
+    context = {"question": "Choose a trustee", "answers": {"guardian": "Jim"}}
+    body = {"message": "What does this mean?", "request_id": "one", "context": context}
+
+    def send():
+        return client.post(path + "/messages", json=body, headers=headers)
+
+    assert send().status_code == 200
+    assert send().status_code == 200
+    assert len(hosted[5]) == 1
+    messages = hosted[5][0]
+    assert "Jim" in messages[-1]["content"] and "Jim" not in messages[0]["content"]
+    assert client.get(path + "/history").status_code == 404
+    history = client.get(path + "/history", headers=headers)
+    assert history.headers["cache-control"] == "no-store"
+    assert history.json()["messages"][0]["content"] == body["message"]
+    assert "Jim" not in history.text
+    context["answers"]["guardian"] = "Pat"
+    assert send().status_code == 409
+    body["request_id"] = "two"
+    assert send().status_code == 200
+    assert "Jim" not in str(hosted[5][-1]) and "Pat" in str(hosted[5][-1])
+    context["answers"]["guardian"] = "x" * 12001
+    assert send().status_code == 422
+    body["context"] = {"fields": [{"label": "Password", "value": "secret"}]}
+    assert send().status_code == 422
+    client.delete(path, headers=headers)
+    assert client.get(path + "/history", headers=headers).status_code == 404

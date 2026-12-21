@@ -255,7 +255,32 @@ class TurnInput(Strict):
         return self
 
 
+class ContextField(Strict):
+    label: str = Field(max_length=240)
+    type: str = Field(default="", max_length=64)
+    choices: list[str] = Field(default_factory=list, max_length=20)
+
+
+class ChatContext(Strict):
+    interview: str = Field(default="", max_length=256)
+    question_id: str = Field(default="", max_length=256)
+    question: str = Field(default="", max_length=1500)
+    subquestion: str = Field(default="", max_length=3000)
+    language: str = Field(default="", max_length=50)
+    jurisdiction: str = Field(default="", max_length=120)
+    guidance: str = Field(default="", max_length=1500)
+    fields: list[ContextField] = Field(default_factory=list, max_length=20)
+    answers: dict[str, str] = Field(default_factory=dict, max_length=30)
+
+    @model_validator(mode="after")
+    def check_size(self):
+        if len(self.model_dump_json()) > 12000:
+            raise ValueError("Context exceeds 12000 characters.")
+        return self
+
+
 class Message(TurnInput):
+    context: ChatContext | None = Field(default=None, repr=False)
     request_id: str = Field(pattern=r"^[a-zA-Z0-9_-]{1,100}$")
 
 

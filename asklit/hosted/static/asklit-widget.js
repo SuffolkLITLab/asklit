@@ -32,7 +32,7 @@
         #log{flex:1;overflow:auto;padding:0 16px}
         p{white-space:pre-wrap;overflow-wrap:anywhere;padding:12px;border-radius:14px;background:#f1f4f7;margin:12px 20px 12px 0}
         .user{background:#d6f1eb;margin:12px 0 12px 20px}
-        #status{font-size:14px;padding:0 16px}
+        #status,#screen-status{font-size:14px;padding:0 16px}
         form{border-top:1px solid #dde6ea}textarea{flex:1;min-width:0;border:1px solid #758692;border-radius:12px;padding:10px;resize:none}
         @media(max-width:520px){:host(.open){bottom:0;right:0}section{width:100vw;height:85dvh;border-radius:20px 20px 0 0;padding-bottom:env(safe-area-inset-bottom)}}
         @media(max-height:520px){#privacy{max-height:25%;padding:6px 12px}header,form{padding:5px 10px}textarea{height:46px}#log{min-height:60px}section{overflow:auto}}
@@ -42,13 +42,12 @@
         <header><strong>AskLIT</strong><button id="clear">Clear chat</button><button id="close" aria-label="Minimize chat">Minimize</button></header>
         <div id="privacy">
           <label><input type="checkbox"> Include the current question and selected past answers with each message</label>
+          <div id="notice" hidden>Sharing is on. AskLIT and its AI provider receive these details when you send a message.</div>
           <details>
             <summary>Sharing details, terms &amp; privacy</summary>
             AskLIT sends your message and any shared details to its AI provider to answer your question.
-            AskLIT doesn’t use them to train AI or save shared details separately.
-            <div>Suffolk LIT Lab saves messages and replies for up to 7 days after the chat starts.
-              Replies may repeat shared details. Only authorized LIT Lab staff may review chats
-              for safety, security or support.</div>
+            <div id="retention"></div>
+            Replies may repeat shared details.
             AI can make mistakes.
             <nav aria-label="AskLIT policies">
               <a id="terms" target="_blank" rel="noopener noreferrer">Terms of service</a> ·
@@ -63,6 +62,7 @@
         </div>
         <div id="log" role="log" aria-label="Chat messages"></div>
         <div role="status" id="status"></div>
+        <div role="status" id="screen-status"></div>
         <button id="retry" hidden>Reload screen details</button>
         <form><textarea aria-label="Message" maxlength="8000" rows="2" placeholder="Ask a question…" required></textarea><button>Send</button></form>
       </section>`;
@@ -94,9 +94,11 @@
     baseUrl,
     botId,
     profile = "",
+    retentionDays = null,
+    litLabPolicy,
     consent = "opt-in",
     session = null,
-    saveSession = async () => {},
+    saveSession: persist = async () => {},
     context = null,
   }) {
     const url = new URL(baseUrl);
@@ -115,6 +117,18 @@
     const lifetime = new AbortController();
     const { host, root } = shell();
     const el = (selector) => root.querySelector(selector);
+    const lab = litLabPolicy ?? origin === "https://asklit.suffolklitlab.org";
+    const days = retentionDays ?? (lab ? 7 : null);
+    const period =
+      Number.isSafeInteger(days) && days > 0
+        ? `Messages and replies are saved for up to ${days} ${days === 1 ? "day" : "days"} after the chat starts. `
+        : "";
+    el("#retention").textContent = lab
+      ? "AskLIT doesn’t use them to train AI or save shared details separately. " +
+        period +
+        "Only authorized LIT Lab staff may review chats for safety, security or support."
+      : period +
+        "See this service’s privacy policy for how it uses, stores and reviews chats.";
     el("#terms").href = origin + "/terms";
     el("#policy").href = origin + "/privacy";
     const launch = el("#launch"),
@@ -127,6 +141,15 @@
       restored = !session,
       destroyed = false,
       pending = false;
+    let conflict = false;
+    async function saveSession(value) {
+      try {
+        await persist(value);
+      } catch (error) {
+        if (error?.code === "session_changed") conflict = true;
+        throw error;
+      }
+    }
     share.checked = initialShare;
     function describe(data) {
       if (!data) return "";
@@ -158,9 +181,11 @@
       el("pre").textContent = describe(next);
       el("#preview").hidden = el("label").hidden = !next;
       el("#retry").hidden = true;
+      el("#screen-status").textContent = "";
       updatePreviewTitle();
     }
     function updatePreviewTitle() {
+      el("#notice").hidden = consent !== "notice" || !share.checked || !context;
       el("#preview-title").textContent = share.checked
         ? "Details sent with your message"
         : "Preview optional details";
@@ -168,6 +193,15 @@
     setContext(context);
     function lock(value) {
       busy = value;
+      if (conflict) {
+        status.textContent =
+          "Chat changed in another tab. Reload the page to continue.";
+        el("form button").disabled =
+          share.disabled =
+          el("#clear").disabled =
+            true;
+        return;
+      }
       el("form button").disabled = value || pending || !restored;
       share.disabled = el("#clear").disabled = value || pending;
     }
@@ -193,33 +227,50 @@
       return p;
     }
     async function request(path, method = "GET", body) {
-      const headers = {};
-      if (body) headers["Content-Type"] = "application/json";
-      if (session) headers.Authorization = "Bearer " + session.token;
-      const response = await fetch(origin + "/api/public/" + path, {
-        signal: AbortSignal.any([lifetime.signal, AbortSignal.timeout(120000)]),
-        method,
-        headers,
-        body: JSON.stringify(body),
-        credentials: "omit",
-        referrerPolicy: "no-referrer",
-        cache: "no-store",
-        redirect: "error",
-      });
-      if (!response.ok) {
-        const data = await response.json().catch(() => ({}));
-        throw Object.assign(new Error("Chat request failed"), {
-          status: response.status,
-          expired:
-            response.status === 404 &&
-            data.detail === "Conversation not found or expired.",
+      const controller = new AbortController();
+      const cancel = () => controller.abort();
+      if (destroyed) throw new Error("Chat closed");
+      lifetime.signal.addEventListener("abort", cancel, { once: true });
+      const timer = setTimeout(cancel, 120000);
+      try {
+        const headers = {};
+        if (body) headers["Content-Type"] = "application/json";
+        if (session) headers.Authorization = "Bearer " + session.token;
+        const response = await fetch(origin + "/api/public/" + path, {
+          signal: controller.signal,
+          method,
+          headers,
+          body: JSON.stringify(body),
+          credentials: "omit",
+          referrerPolicy: "no-referrer",
+          cache: "no-store",
+          redirect: "error",
         });
+        if (!response.ok) {
+          const data = await response.json().catch(() => ({}));
+          throw Object.assign(new Error("Chat request failed"), {
+            status: response.status,
+            code: data.code,
+            expired:
+              response.status === 404 &&
+              data.detail === "Conversation not found or expired.",
+          });
+        }
+        return response.status === 204 ? null : await response.json();
+      } finally {
+        clearTimeout(timer);
+        lifetime.signal.removeEventListener("abort", cancel);
       }
-      return response.status === 204 ? null : response.json();
     }
     const path = () => "conversations/" + encodeURIComponent(session.id);
+    // A connection may fail after the server has already answered.
+    let retryTurn = null;
+    input.oninput = () => {
+      retryTurn = null;
+    };
     async function reset(explicit = false) {
       if (destroyed) return;
+      retryTurn = null;
       session = null;
       restored = true;
       log.replaceChildren();
@@ -288,15 +339,17 @@
         close();
       }
     });
+    const preferenceError =
+      "Could not save your sharing preference. Check it after reopening.";
     share.onchange = async () => {
       updatePreviewTitle();
       if (session) session.share = share.checked;
       lock(true);
       try {
         await saveSession(session || { share: share.checked });
+        if (status.textContent === preferenceError) status.textContent = "";
       } catch {
-        status.textContent =
-          "Could not save your sharing preference. Check it after reopening.";
+        status.textContent = preferenceError;
       } finally {
         lock(false);
       }
@@ -313,8 +366,13 @@
             if (!error.expired) throw error;
           }
         }
-        await reset(true);
-        status.textContent = "Conversation cleared.";
+        try {
+          await reset(true);
+          status.textContent = "Conversation cleared.";
+        } catch {
+          status.textContent =
+            "Chat cleared on AskLIT, but your saved sharing choice couldn’t be reset. Try Clear chat again before leaving.";
+        }
       } catch {
         status.textContent = "Could not clear the conversation. Try again.";
       } finally {
@@ -330,15 +388,20 @@
     el("form").onsubmit = async (event) => {
       event.preventDefault();
       const message = input.value.trim();
-      if (busy || pending || !restored || !message) return;
+      if (conflict || busy || pending || !restored || !message) return;
+      const snapshot = share.checked ? context : null;
+      const signature = JSON.stringify([message, snapshot]);
       const request_id =
-        crypto.randomUUID?.() ??
-        Array.from(crypto.getRandomValues(new Uint8Array(16)), (n) =>
-          n.toString(16).padStart(2, "0"),
-        ).join("");
+        retryTurn?.signature === signature
+          ? retryTurn.id
+          : (crypto.randomUUID?.() ??
+            Array.from(crypto.getRandomValues(new Uint8Array(16)), (n) =>
+              n.toString(16).padStart(2, "0"),
+            ).join(""));
       el("details").open = false;
+      retryTurn = null;
       const body = { message, request_id };
-      if (share.checked && context) body.context = context;
+      if (snapshot) body.context = snapshot;
       lock(true);
       input.value = "";
       const sent = append("user", message);
@@ -365,18 +428,32 @@
           }
         }
         if (destroyed) return;
-        const result = await request(path() + "/messages", "POST", body);
-        if (destroyed) return;
-        append("assistant", result.answer, result.sources);
+        try {
+          const result = await request(path() + "/messages", "POST", body);
+          if (destroyed) return;
+          append("assistant", result.answer, result.sources);
+        } catch (error) {
+          if (
+            !error.status ||
+            error.code === "turn_pending" ||
+            error.status >= 502
+          )
+            retryTurn = { signature, id: request_id };
+          throw error;
+        }
         status.textContent = "";
       } catch (error) {
         if (destroyed) return;
         if (session && error.expired) await expire();
         else
           status.textContent =
-            error.status === 422
-              ? "This server rejected the message. Check the shared details or try without sharing."
-              : "Could not get an answer. Please try again.";
+            error.status === 429 && error.code === "turn_limit"
+              ? "This chat has reached its question limit. Clear chat to start over."
+              : error.code === "turn_pending"
+                ? "Still waiting for an answer. Try again shortly."
+                : error.status === 422
+                  ? "This server rejected the message. Check the shared details or try without sharing."
+                  : "Could not get an answer. Please try again.";
         if (!input.value) {
           input.value = message;
           sent.remove();
@@ -391,6 +468,8 @@
       close,
       pause() {
         pending = true;
+        if (root.activeElement === el("#retry")) input.focus();
+        el("#screen-status").textContent = "";
         el("pre").textContent = "Updating screen details…";
         el("#retry").hidden = true;
         lock(busy);
@@ -399,7 +478,9 @@
         const button = el("#retry");
         button.hidden = false;
         button.onclick = retry;
-        el("pre").textContent = "Could not load this screen.";
+        el("#screen-status").textContent =
+          "Could not load this screen. Reload the details to continue.";
+        el("pre").textContent = "";
       },
       destroy() {
         destroyed = true;

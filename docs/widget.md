@@ -41,15 +41,18 @@ succeeds and offers a retry on failure. Its `destroy()` method removes the butto
 ## Sharing and persistence
 
 Users can chat without checking the sharing box. The default `consent: "opt-in"`
-starts unchecked. Setting `consent: "notice"` starts checked. Only pass details
+starts unchecked. Setting `consent: "notice"` starts checked and shows a sharing reminder. Only pass details
 you are willing to share, including any names interpolated in screen text.
 Settings and user consent apply to future messages. Clearing deletes the
 conversation on AskLIT and resets the sharing choice.
 
-Under “Sharing details, terms & privacy”, the widget links to `/terms` and `/privacy` on the AskLIT origin. It tells
-users that AskLIT does not use messages or shared details to train AI and
-does not keep a separate copy of the screen details. Before embedding a
-custom deployment, check that its data practices match this disclosure.
+The disclosure links to `/terms` and `/privacy` on the AskLIT origin.
+The Suffolk LIT Lab origin shows its seven-day policy. For another host,
+set `retentionDays` to match the server’s `ASKLIT_RETENTION_DAYS`. If omitted
+on a custom host, the widget directs users to that host’s privacy policy
+without promising a retention period. Check the host’s legal pages before
+embedding. Only set `litLabPolicy: true` for a LIT Lab deployment that
+follows the same staff access and training policies.
 
 By default the conversation lives in memory on this page. To resume, provide
 an async `saveSession(value)` callback and pass the saved value back as
@@ -58,6 +61,10 @@ bot, profile and consent mode. Before the first message or on expiry the value
 can contain just the sharing choice, e.g. `{"share":false}`. An active
 conversation also includes its ID and **secret bearer token**. Delete the mapping on null. Never put this
 value in URLs, analytics or logs. The widget fetches history on opening.
+If a stale tab tries to replace another conversation, a host can reject the
+save with an error whose `code` is `session_changed`. The widget then blocks
+sending until reload. Retrying an unchanged draft after a dropped connection
+reuses its request ID while the widget is mounted.
 Reloaded history contains text only. Multiple tabs do not synchronize live.
 
 ## Public API

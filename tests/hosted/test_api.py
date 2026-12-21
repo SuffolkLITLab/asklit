@@ -867,7 +867,17 @@ def test_embedded_history_checks_access_expiry_and_message_fields(hosted):
         ]
     assert client.get(path, headers=headers).json()["messages"] == [{"role": "user", "content": "hello"}]
     with hosted[1].transaction() as db:
+        db.get(Conversation, first["id"]).turns = 12
+    limit = client.post(
+        f"/api/public/conversations/{first['id']}/messages",
+        headers=headers,
+        json={"message": "One more", "request_id": "extra"},
+    )
+    assert limit.status_code == 429
+    assert limit.json()["code"] == "turn_limit"
+    with hosted[1].transaction() as db:
         db.get(Conversation, first["id"]).expires = 0
     assert client.get(path, headers=headers).status_code == 404
     client.post(f"/api/bots/{bot['id']}/unpublish").raise_for_status()
     assert client.get(f"/api/public/conversations/{second['id']}/history", headers=other).status_code == 404
+    assert client.delete(f"/api/public/conversations/{second['id']}", headers=other).status_code == 200

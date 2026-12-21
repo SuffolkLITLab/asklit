@@ -393,8 +393,8 @@ def public_router(settings, store, runtime):
                     409, "conversation_busy", "An answer is already in progress."
                 )
             if conversation.turns >= 12:
-                raise HTTPException(
-                    429, "This conversation has reached its 12-question limit."
+                return turn_error(
+                    429, "turn_limit", "This conversation has reached its 12-question limit."
                 )
             bot = public_bot(db, conversation.bot_id)
             revision = db.get(Revision, conversation.revision_id)

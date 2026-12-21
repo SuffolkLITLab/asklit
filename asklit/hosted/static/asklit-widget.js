@@ -45,8 +45,11 @@
           <details>
             <summary>Sharing details, terms &amp; privacy</summary>
             AskLIT sends your message and any shared details to its AI provider to answer your question.
-            AskLIT doesn’t use them to train AI. It saves messages and replies, which may repeat shared details.
-            It doesn’t save those details separately. AI can make mistakes.
+            AskLIT doesn’t use them to train AI or save shared details separately.
+            <div>Suffolk LIT Lab saves messages and replies for up to 7 days after the chat starts.
+              Replies may repeat shared details. Only authorized LIT Lab staff may review chats
+              for safety, security or support.</div>
+            AI can make mistakes.
             <nav aria-label="AskLIT policies">
               <a id="terms" target="_blank" rel="noopener noreferrer">Terms of service</a> ·
               <a id="policy" target="_blank" rel="noopener noreferrer">Privacy policy</a>

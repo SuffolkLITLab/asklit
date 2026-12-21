@@ -489,7 +489,13 @@ class ExplanationTurn(RuleData):
     explanation: str = Field(min_length=1, max_length=2000)
 
 
+class FormDetails(ScreenRequest):
+    action: Literal["form_details"]
+    form_url: str = Field(min_length=1, max_length=512)
+
+
 class ScreenExplain(ScreenRequest):
+    form_url: str | None = Field(default=None, max_length=512)
     action: Literal["explain"]
     focus: Key
     question: str = Field(min_length=1, max_length=3000)
@@ -502,7 +508,7 @@ class ScreenRun(ScreenRequest):
     facts: dict[Key, Annotated[str, Field(max_length=3000)] | bool | int | float] = Field(max_length=20)
 
 
-ScreenInput = Annotated[ScreenSuggest | ScreenExplain | ScreenRun, Field(discriminator="action")]
+ScreenInput = Annotated[ScreenSuggest | ScreenExplain | ScreenRun | FormDetails, Field(discriminator="action")]
 
 
 def run_screen(rule, facts):

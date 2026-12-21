@@ -2,15 +2,23 @@
 
 from fastapi import HTTPException
 
+from . import form_finder
 from .built_in_checks import BUILT_IN_CHECKS, POVERTY
+from .models import Organization
 from .rules import (
-    ScreenExplain, ScreenRun, ScreenSuggest, available_checks, direct_screen_fact,
-    explain_screen_field, run_screen, suggest_screen_facts,
+    FormDetails,
+    ScreenExplain,
+    ScreenRun,
+    ScreenSuggest,
+    available_checks,
+    direct_screen_fact,
+    explain_screen_field,
+    run_screen,
+    suggest_screen_facts,
 )
 from .security import reserve_calls
-from .usage import meter
-from .models import Organization
 from .tool_registry import selected_tools
+from .usage import meter
 
 
 def explanation_preset(settings, preset):
@@ -38,7 +46,13 @@ def screen(store, settings, runtime, body, authorize, *, audience, throttle=None
         built_in = BUILT_IN_CHECKS.get(rule["key"])
         if isinstance(body, ScreenSuggest) and rule.get("manual_only"):
             raise HTTPException(422, "This check takes answers directly without AI suggestions.")
-        if checking:
+        form_url = getattr(body, "form_url", None)
+        if form_url is not None:
+            if not tool or tool.key != form_finder.KEY:
+                raise HTTPException(422, "Choose a court form first.")
+            if throttle:
+                throttle(db)
+        elif checking:
             if throttle and (tool or rule["key"] == POVERTY or rule.get("computed_facts")):
                 throttle(db)
         else:
@@ -63,6 +77,25 @@ def screen(store, settings, runtime, body, authorize, *, audience, throttle=None
             return confirmed_result(tool.run, *args)
         return (confirmed_result(built_in[1], body.facts) if built_in
                 else confirmed_result(run_screen, rule, body.facts))
+    if form_url is not None:
+        info = confirmed_result(form_finder.selected, form_url)
+        if isinstance(body, FormDetails):
+            return {"preparation": info["before_you_start"], "eligibility": info.get("eligibility")}
+        # Resolve the listing before reserving a model call. Recheck access after network I/O.
+        with store.transaction() as db:
+            bot, config, snapshot = authorize(db)
+            org = db.get(Organization, bot.org_id)
+            if body.snapshot != str(snapshot) or body.key not in selected_tools(config, settings, bot.org_id, org):
+                raise HTTPException(409, "This tool changed. Search again.")
+            preset = config.get("model_preset", settings.default_model_preset)
+            reserve_calls(db, bot.org_id, settings, audience=audience)
+        try:
+            with meter(store, bot, "rule_field_explanation"):
+                return {"explanation": form_finder.discuss(runtime.call, preset, info, body)}
+        except HTTPException:
+            raise
+        except Exception:
+            raise HTTPException(502, "Could not discuss this form. Review the listing directly.") from None
     if isinstance(body, ScreenExplain):
         try:
             with meter(store, bot, "rule_field_explanation"):

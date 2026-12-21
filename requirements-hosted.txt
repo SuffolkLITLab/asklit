@@ -15,3 +15,6 @@ amazon-transcribe>=0.6.2,<1
 # Compatible with the AWS CRT version used by amazon-transcribe.
 aws-sdk-bedrock-runtime==0.1.0
 websockets>=14,<17
+holidays>=0.94,<1
+suffolklitlab-macourts @ https://github.com/SuffolkLITLab/MACourts/archive/57f3d13c2b87322bee6e3ff846277ed524b664b5.zip
+suffolklitlab-vtcourts @ https://github.com/SuffolkLITLab/VTCourts/archive/aefa2b78456ff9ac37d2acc3e55bbf3ef74c8c6e.zip

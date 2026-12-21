@@ -1300,3 +1300,15 @@ button.lookup-preview:is(:hover,:focus-visible) { border-color: currentColor; ba
   margin-bottom: .7rem;
 }
 .lookup-rows input, .lookup-identity :is(input, select) { width: 100%; min-width: 0; min-height: 2.7rem; }
+
+.document-controls { margin-top: .75rem; white-space: normal; }
+.document-controls textarea { width: 100%; margin: .75rem 0; }
+.document-preview { background: white; color: #161616; line-height: 1.5; padding: 1rem; overflow-wrap: anywhere; }
+.document-preview :is(h1,h2,h3,h4) { break-after: avoid; color: inherit; }
+.document-preview li { break-inside: avoid; }
+#print-document { display: none; }
+@media print {
+  body > #print-document.document-preview { display: block !important; font: 12pt/1.45 system-ui, sans-serif; }
+  body:has(#print-document) > #print-transcript { display: none !important; }
+}
+.document-preview .draft-task { list-style: none; }

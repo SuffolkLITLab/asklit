@@ -1,12 +1,21 @@
 """Reviewed, deployment-owned tool registry; never imports code named by users."""
 import json
 from dataclasses import dataclass, replace
-from functools import partial
 from datetime import timedelta
+from functools import partial
 from types import MappingProxyType
 from typing import Callable
 
-from . import address_zip_tool, income_period_tool, resource_directory, service_finders
+from . import (
+    address_zip_tool,
+    basic_tools,
+    court_finder,
+    form_finder,
+    income_period_tool,
+    legal_search,
+    resource_directory,
+    service_finders,
+)
 from .contributors import DEFAULT_ID
 from .deadline_example import _date
 
@@ -64,6 +73,8 @@ def _finder(card, run):
 
 
 REGISTRY = MappingProxyType({
+    **{card()["key"]: _finder(card, run) for card, run in
+       [*basic_tools.TOOLS, court_finder.TOOL, form_finder.TOOL, *legal_search.TOOLS]},
     KEY: Tool(KEY, TITLE, "Add whole calendar days to a date, including weekends and holidays.", _calendar_card, _calendar_run),
     income_period_tool.KEY: Tool(income_period_tool.KEY, income_period_tool.TITLE,
                                  income_period_tool.DESCRIPTION, income_period_tool.card, income_period_tool.run),

@@ -834,9 +834,40 @@ def test_screen_context_is_transient_and_history_requires_capability(hosted):
     body["request_id"] = "two"
     assert send().status_code == 200
     assert "Jim" not in str(hosted[5][-1]) and "Pat" in str(hosted[5][-1])
-    context["answers"]["guardian"] = "x" * 12001
+    context["answers"]["guardian"] = "x" * 501
+    assert send().status_code == 422
+    context["answers"] = {str(i): "x" * 500 for i in range(25)}
     assert send().status_code == 422
     body["context"] = {"fields": [{"label": "Password", "value": "secret"}]}
     assert send().status_code == 422
     client.delete(path, headers=headers)
     assert client.get(path + "/history", headers=headers).status_code == 404
+
+
+def test_embedded_history_checks_access_expiry_and_message_fields(hosted):
+    from asklit.hosted.models import Conversation
+
+    bot = new_bot(hosted)
+    publish(hosted, bot)
+    client = hosted[3]
+
+    def start():
+        return client.post(f"/api/public/bots/{bot['id']}/conversations", json={}).json()
+
+    first, second = start(), start()
+    path = f"/api/public/conversations/{first['id']}/history"
+    headers = {"Authorization": "Bearer " + first["token"]}
+    other = {"Authorization": "Bearer " + second["token"]}
+    assert client.get(path, headers=other).status_code == 404
+    with hosted[1].transaction() as db:
+        conversation = db.get(Conversation, first["id"])
+        conversation.messages = [
+            {"role": "system", "content": "hidden"},
+            {"role": "user", "content": "hello", "extra": "hidden"},
+        ]
+    assert client.get(path, headers=headers).json()["messages"] == [{"role": "user", "content": "hello"}]
+    with hosted[1].transaction() as db:
+        db.get(Conversation, first["id"]).expires = 0
+    assert client.get(path, headers=headers).status_code == 404
+    client.post(f"/api/bots/{bot['id']}/unpublish").raise_for_status()
+    assert client.get(f"/api/public/conversations/{second['id']}/history", headers=other).status_code == 404

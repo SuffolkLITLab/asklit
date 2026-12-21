@@ -1,6 +1,6 @@
 """Strict, data-only bot definitions and request contracts."""
 
-from typing import Literal
+from typing import Annotated, Literal
 from pydantic import HttpUrl, TypeAdapter, field_validator, ValidationInfo, BaseModel, ConfigDict, Field, model_validator
 
 from .voice_pilots import Pilot
@@ -258,7 +258,7 @@ class TurnInput(Strict):
 class ContextField(Strict):
     label: str = Field(max_length=240)
     type: str = Field(default="", max_length=64)
-    choices: list[str] = Field(default_factory=list, max_length=20)
+    choices: list[Annotated[str, Field(max_length=120)]] = Field(default_factory=list, max_length=20)
 
 
 class ChatContext(Strict):
@@ -270,7 +270,9 @@ class ChatContext(Strict):
     jurisdiction: str = Field(default="", max_length=120)
     guidance: str = Field(default="", max_length=1500)
     fields: list[ContextField] = Field(default_factory=list, max_length=20)
-    answers: dict[str, str] = Field(default_factory=dict, max_length=30)
+    answers: dict[
+        Annotated[str, Field(max_length=120)], Annotated[str, Field(max_length=500)]
+    ] = Field(default_factory=dict, max_length=30)
 
     @model_validator(mode="after")
     def check_size(self):

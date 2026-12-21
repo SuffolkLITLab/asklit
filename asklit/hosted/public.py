@@ -246,7 +246,14 @@ def public_router(settings, store, runtime):
         with store.transaction() as db:
             conversation = authorized_conversation(db, conversation_id, request)
             return JSONResponse(
-                {"bot_id": conversation.bot_id, "messages": conversation.messages},
+                {
+                    "bot_id": conversation.bot_id,
+                    "messages": [
+                        {"role": m["role"], "content": m["content"]}
+                        for m in conversation.messages
+                        if m.get("role") in ("user", "assistant") and isinstance(m.get("content"), str)
+                    ],
+                },
                 headers={"Cache-Control": "no-store"},
             )
 

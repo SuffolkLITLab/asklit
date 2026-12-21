@@ -49,8 +49,9 @@ conversation on AskLIT and resets the sharing choice.
 By default the conversation lives in memory on this page. To resume, provide
 an async `saveSession(value)` callback and pass the saved value back as
 `session` on mount. Save only for the same user, host session, API origin,
-bot, profile and consent mode. The value contains a conversation ID, a **secret
-bearer token** and a sharing choice. Delete the mapping on null. Never put this
+bot, profile and consent mode. Before the first message or on expiry the value
+can contain just the sharing choice, e.g. `{"share":false}`. An active
+conversation also includes its ID and **secret bearer token**. Delete the mapping on null. Never put this
 value in URLs, analytics or logs. The widget fetches history on opening.
 Reloaded history contains text only. Multiple tabs do not synchronize live.
 

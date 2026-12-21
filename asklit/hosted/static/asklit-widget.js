@@ -13,7 +13,9 @@
         button,textarea{font:inherit}button,summary{cursor:pointer}
         button{border:0;border-radius:24px;background:#075c58;color:white;font-weight:600;padding:10px 17px}
         button:disabled{opacity:.6;cursor:wait}
-        button:focus-visible,summary:focus-visible,textarea:focus-visible{outline:3px solid #dc851b;outline-offset:2px}
+        :focus-visible{outline:3px solid #884603;outline-offset:2px}
+        header :focus-visible, #launch:focus-visible{outline:3px solid #ffca70;box-shadow:0 0 0 6px #083e42}
+        .speaker{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
         #launch,section{box-shadow:0 6px 32px #132c4740}
         section{display:flex;flex-direction:column;width:min(390px,100vw - 32px);
           height:min(610px,100dvh - 48px);background:white;border:1px solid #cedbdc;
@@ -30,8 +32,9 @@
         #status{font-size:14px;padding:0 16px}
         form{border-top:1px solid #dde6ea}textarea{flex:1;min-width:0;border:1px solid #758692;border-radius:12px;padding:10px;resize:none}
         @media(max-width:520px){:host(.open){bottom:0;right:0}section{width:100vw;height:85dvh;border-radius:20px 20px 0 0;padding-bottom:env(safe-area-inset-bottom)}}
+        @media(max-height:520px){#privacy{max-height:25%;padding:6px 12px}header,form{padding:5px 10px}textarea{height:46px}#log{min-height:60px}section{overflow:auto}}
       </style>
-      <button id="launch" aria-expanded="false" aria-controls="panel">AskLIT · Need help?</button>
+      <button id="launch" aria-live="polite" aria-expanded="false" aria-controls="panel">AskLIT · Need help?</button>
       <section id="panel" role="dialog" aria-label="AskLIT chat" hidden>
         <header><strong>AskLIT</strong><button id="clear">Clear chat</button><button id="close" aria-label="Minimize chat">Minimize</button></header>
         <div id="privacy">
@@ -42,6 +45,7 @@
         </div>
         <div id="log" role="log" aria-label="Chat messages"></div>
         <div role="status" id="status"></div>
+        <button id="retry" hidden>Reload screen details</button>
         <form><textarea aria-label="Message" maxlength="8000" rows="2" placeholder="Ask a question…" required></textarea><button>Send</button></form>
       </section>`;
     document.body.append(host);
@@ -62,6 +66,7 @@
       } catch {
         button.disabled = false;
         button.textContent = "Could not open AskLIT · Retry";
+        if (host.isConnected) button.focus();
       }
     };
     return { destroy: () => host.remove() };
@@ -76,7 +81,20 @@
     saveSession = async () => {},
     context = null,
   }) {
-    const origin = new URL(baseUrl).origin;
+    const url = new URL(baseUrl);
+    if (
+      url.protocol !== "https:" &&
+      !(
+        url.protocol === "http:" &&
+        ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)
+      )
+    ) {
+      throw new Error("Use HTTPS for AskLIT outside localhost.");
+    }
+    const origin = url.origin;
+    const initialShare = session?.share ?? consent === "notice";
+    if (!session?.id) session = null;
+    const lifetime = new AbortController();
     const { host, root } = shell();
     const el = (selector) => root.querySelector(selector);
     const launch = el("#launch"),
@@ -89,7 +107,7 @@
       restored = !session,
       destroyed = false,
       pending = false;
-    share.checked = session?.share ?? consent === "notice";
+    share.checked = initialShare;
     function describe(data) {
       if (!data) return "";
       const lines = [
@@ -119,6 +137,10 @@
       lock(busy);
       el("pre").textContent = describe(next);
       el("details").hidden = el("label").hidden = !next;
+      el("#retry").hidden = true;
+      updateSummary();
+    }
+    function updateSummary() {
       el("summary").textContent = share.checked
         ? "Details sent with your message"
         : "Preview optional details";
@@ -132,9 +154,11 @@
     function append(role, text, sources = []) {
       const p = document.createElement("p");
       p.className = role;
-      p.setAttribute("aria-label", role === "user" ? "You" : "AskLIT");
-      p.textContent = text;
-      for (const source of sources) {
+      const speaker = document.createElement("span");
+      speaker.className = "speaker";
+      speaker.textContent = role === "user" ? "You: " : "AskLIT: ";
+      p.append(speaker, text);
+      for (const source of sources || []) {
         const link = document.createElement("a");
         link.textContent = source.title || source.filename;
         if (/^https?:\/\//i.test(source.url)) {
@@ -153,6 +177,7 @@
       if (body) headers["Content-Type"] = "application/json";
       if (session) headers.Authorization = "Bearer " + session.token;
       const response = await fetch(origin + "/api/public/" + path, {
+        signal: AbortSignal.any([lifetime.signal, AbortSignal.timeout(120000)]),
         method,
         headers,
         body: JSON.stringify(body),
@@ -161,21 +186,40 @@
         cache: "no-store",
         redirect: "error",
       });
-      if (!response.ok)
+      if (!response.ok) {
+        const data = await response.json().catch(() => ({}));
         throw Object.assign(new Error("Chat request failed"), {
           status: response.status,
+          expired:
+            response.status === 404 &&
+            data.detail === "Conversation not found or expired.",
         });
-      return response.json();
+      }
+      return response.status === 204 ? null : response.json();
     }
     const path = () => "conversations/" + encodeURIComponent(session.id);
-    async function reset() {
+    async function reset(explicit = false) {
+      if (destroyed) return;
       session = null;
       restored = true;
       log.replaceChildren();
-      input.value = "";
-      share.checked = consent === "notice";
-      setContext(context);
-      await saveSession(null);
+      if (explicit) {
+        input.value = "";
+        share.checked = consent === "notice";
+      }
+      // A preference change must never resume a paused screen.
+      updateSummary();
+      await saveSession(explicit ? null : { share: share.checked });
+    }
+    async function expire() {
+      status.textContent =
+        "The previous conversation expired. Start a new chat.";
+      try {
+        await reset();
+      } catch {
+        status.textContent =
+          "Chat expired. Could not save your sharing preference.";
+      }
     }
     async function open() {
       launch.hidden = true;
@@ -188,18 +232,20 @@
       status.textContent = "Loading conversation…";
       try {
         const data = await request(path() + "/history");
+        if (destroyed) return;
         if (data.bot_id !== botId) throw new Error("Wrong assistant");
         for (const message of data.messages)
           append(message.role, message.content);
         restored = true;
         status.textContent = "";
       } catch (error) {
-        status.textContent = "Could not resume. Reopen to retry.";
-        if (error.status === 404) {
+        if (destroyed) return;
+        if (error.expired) await expire();
+        else
           status.textContent =
-            "The previous conversation expired. Start a new chat.";
-          await reset();
-        }
+            error.status === 404
+              ? "History unavailable. Check that this server supports embedded chat."
+              : "Could not resume. Reopen to retry.";
       } finally {
         lock(false);
       }
@@ -215,18 +261,18 @@
     el("#close").onclick = close;
     root.addEventListener("keydown", (event) => {
       // Host pages such as Docassemble use Enter to submit their own form.
-      event.stopPropagation();
-      if (event.key === "Escape" && !panel.hidden) {
+      if (event.key === "Enter") event.stopPropagation();
+      if (event.key === "Escape" && !event.isComposing && !panel.hidden) {
+        event.stopPropagation();
         close();
       }
     });
     share.onchange = async () => {
-      setContext(context);
-      if (!session) return;
-      session.share = share.checked;
+      updateSummary();
+      if (session) session.share = share.checked;
       lock(true);
       try {
-        await saveSession(session);
+        await saveSession(session || { share: share.checked });
       } catch {
         status.textContent =
           "Could not save your sharing preference. Check it after reopening.";
@@ -243,10 +289,10 @@
           try {
             await request(path(), "DELETE");
           } catch (error) {
-            if (error.status !== 404) throw error;
+            if (!error.expired) throw error;
           }
         }
-        await reset();
+        await reset(true);
         status.textContent = "Conversation cleared.";
       } catch {
         status.textContent = "Could not clear the conversation. Try again.";
@@ -264,7 +310,12 @@
       event.preventDefault();
       const message = input.value.trim();
       if (busy || pending || !restored || !message) return;
-      const body = { message, request_id: crypto.randomUUID() };
+      const request_id =
+        crypto.randomUUID?.() ??
+        Array.from(crypto.getRandomValues(new Uint8Array(16)), (n) =>
+          n.toString(16).padStart(2, "0"),
+        ).join("");
+      const body = { message, request_id };
       if (share.checked && context) body.context = context;
       lock(true);
       input.value = "";
@@ -286,24 +337,28 @@
           try {
             await saveSession(session);
           } catch (error) {
+            if (!destroyed) await request(path(), "DELETE").catch(() => {});
             session = null;
             throw error;
           }
         }
         if (destroyed) return;
         const result = await request(path() + "/messages", "POST", body);
+        if (destroyed) return;
         append("assistant", result.answer, result.sources);
         status.textContent = "";
       } catch (error) {
-        if (session && error.status === 404) await reset();
-        status.textContent =
-          error.status === 404
-            ? "Chat unavailable or expired. Please try again."
-            : "Could not get an answer. Please try again.";
+        if (destroyed) return;
+        if (session && error.expired) await expire();
+        else
+          status.textContent =
+            error.status === 422
+              ? "This server rejected the message. Check the shared details or try without sharing."
+              : "Could not get an answer. Please try again.";
         if (!input.value) {
           input.value = message;
           sent.remove();
-        } else append("assistant", "Message failed.");
+        } else if (sent.isConnected) sent.append(" (not sent)");
       } finally {
         lock(false);
       }
@@ -314,10 +369,19 @@
       close,
       pause() {
         pending = true;
+        el("pre").textContent = "Updating screen details…";
+        el("#retry").hidden = true;
         lock(busy);
+      },
+      refreshFailed(retry) {
+        const button = el("#retry");
+        button.hidden = false;
+        button.onclick = retry;
+        el("pre").textContent = "Could not load this screen.";
       },
       destroy() {
         destroyed = true;
+        lifetime.abort();
         host.remove();
       },
     };

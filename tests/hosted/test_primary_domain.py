@@ -22,3 +22,16 @@ def test_primary_domain_navigation_and_api_compatibility(hosted):
             assert response.status_code == 200
             assert 'litlab@suffolk.edu' in response.text
             assert 'set-cookie' not in response.headers
+
+
+def test_privacy_starts_with_chat_and_uses_configured_expiry(hosted):
+    settings, _, _, client, *_ = hosted
+    for days, expected in [(7, "7 days"), (1, "1 day")]:
+        settings.retention_days = days
+        notice, additional = client.get("/privacy").text.split("<details>", 1)
+        assert "never use your chat data to train AI" in notice
+        assert f"{expected} after you start it" in notice
+        assert "authorized LIT Lab staff" in notice
+        assert "HTTPS" in notice
+        assert "Clear chat" in notice
+        assert "Google Workspace" in additional

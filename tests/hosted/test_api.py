@@ -834,6 +834,9 @@ def test_screen_context_is_transient_and_history_requires_capability(hosted):
     body["request_id"] = "two"
     assert send().status_code == 200
     assert "Jim" not in str(hosted[5][-1]) and "Pat" in str(hosted[5][-1])
+    screen, latest = hosted[5][-1][-1]["content"].split("Latest submitted answers after all edits")
+    assert "Choose a trustee" in screen and "Pat" not in screen
+    assert '"guardian": "Pat"' in latest and latest.endswith(body["message"])
     context["answers"]["guardian"] = "x" * 501
     assert send().status_code == 422
     context["answers"] = {str(i): "x" * 500 for i in range(25)}

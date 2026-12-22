@@ -28,6 +28,16 @@ The widget uses a shadow root with an inline stylesheet.
 ```
 
 Use a published public bot. An optional `profile` selects a published prompt.
+Use `footer` for a short plain-text reminder above the message box. It stays
+outside the chat history and is omitted by default. If it carries a disclaimer,
+check the assistant’s prompt for instructions to repeat that text in each reply.
+
+For translated controls, pass `strings` to `mount` and as the second argument
+to `launcher`. The keys are listed in the widget’s English dictionary. Values
+are plain text. Keep `{days}` in `retentionDays`. Call
+`chat.setLanguage(strings, footer)` to update a running panel. Omitted phrases
+fall back to English. The Docassemble adapter supplies translatable templates.
+
 This widget supports text and source links. It does not implement unlock flows,
 voice, uploads or interactive rule cards. Choose a bot designed for text Q&A.
 Call `setContext(null)` for a screen without context, `open()` and `close()`
@@ -44,7 +54,8 @@ Users can chat without checking the sharing box. The default `consent: "opt-in"`
 starts unchecked. Setting `consent: "notice"` starts checked and shows a sharing reminder. Only pass details
 you are willing to share, including any names interpolated in screen text.
 Settings and user consent apply to future messages. Clearing deletes the
-conversation on AskLIT and resets the sharing choice.
+conversation on AskLIT. A participant who turned sharing off stays opted out.
+With opt-in consent, clearing also turns sharing off.
 
 The disclosure links to `/terms` and `/privacy` on the AskLIT origin.
 The Suffolk LIT Lab origin shows its seven-day policy. For another host,

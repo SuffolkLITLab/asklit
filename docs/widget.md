@@ -28,6 +28,10 @@ The widget uses a shadow root with an inline stylesheet.
 ```
 
 Use a published public bot. An optional `profile` selects a published prompt.
+Use `footer` for a short plain-text reminder above the message box. It stays
+outside the chat history and is omitted by default. If it carries a disclaimer,
+check the assistant’s prompt for instructions to repeat that text in each reply.
+
 This widget supports text and source links. It does not implement unlock flows,
 voice, uploads or interactive rule cards. Choose a bot designed for text Q&A.
 Call `setContext(null)` for a screen without context, `open()` and `close()`

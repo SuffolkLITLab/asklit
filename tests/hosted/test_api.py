@@ -823,6 +823,7 @@ def test_screen_context_is_transient_and_history_requires_capability(hosted):
     assert send().status_code == 200
     assert len(hosted[5]) == 1
     messages = hosted[5][0]
+    assert "short, conversational reply" in messages[0]["content"]
     assert "Jim" in messages[-1]["content"] and "Jim" not in messages[0]["content"]
     assert client.get(path + "/history").status_code == 404
     history = client.get(path + "/history", headers=headers)

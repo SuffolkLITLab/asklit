@@ -33,7 +33,10 @@
         p{white-space:pre-wrap;overflow-wrap:anywhere;padding:12px;border-radius:14px;background:#f1f4f7;margin:12px 20px 12px 0}
         .user{background:#d6f1eb;margin:12px 0 12px 20px}
         #status,#screen-status{font-size:14px;padding:0 16px}
-        form{border-top:1px solid #dde6ea}textarea{flex:1;min-width:0;border:1px solid #758692;border-radius:12px;padding:10px;resize:none}
+        footer{color:#435d68;font-size:13px;text-align:center;padding:5px 12px 0;border-top:1px solid #dde6ea;max-height:15%;overflow:auto;overflow-wrap:anywhere}
+        footer[hidden]+form{border-top:1px solid #dde6ea}
+        footer:not([hidden])+form{padding-top:5px}
+        textarea{flex:1;min-width:0;border:1px solid #758692;border-radius:12px;padding:10px;resize:none}
         @media(max-width:520px){:host(.open){bottom:0;right:0}section{width:100vw;height:85dvh;border-radius:20px 20px 0 0;padding-bottom:env(safe-area-inset-bottom)}}
         @media(max-height:520px){#privacy{max-height:25%;padding:6px 12px}header,form{padding:5px 10px}textarea{height:46px}#log{min-height:60px}section{overflow:auto}}
       </style>
@@ -42,7 +45,7 @@
         <header><strong>AskLIT</strong><button id="clear">Clear chat</button><button id="close" aria-label="Minimize chat">Minimize</button></header>
         <div id="privacy">
           <label><input type="checkbox"> Include the current question and selected past answers with each message</label>
-          <div id="notice" hidden>Sharing is on. AskLIT and its AI provider receive these details when you send a message.</div>
+          <div id="notice" hidden>Shared with AskLIT and its AI provider when you send.</div>
           <details>
             <summary>Sharing details, terms &amp; privacy</summary>
             AskLIT sends your message and any shared details to its AI provider to answer your question.
@@ -64,6 +67,7 @@
         <div role="status" id="status"></div>
         <div role="status" id="screen-status"></div>
         <button id="retry" hidden>Reload screen details</button>
+        <footer id="footer" hidden></footer>
         <form><textarea aria-label="Message" maxlength="8000" rows="2" placeholder="Ask a question…" required></textarea><button>Send</button></form>
       </section>`;
     document.body.append(host);
@@ -94,6 +98,7 @@
     baseUrl,
     botId,
     profile = "",
+    footer = "",
     retentionDays = null,
     litLabPolicy,
     consent = "opt-in",
@@ -117,6 +122,11 @@
     const lifetime = new AbortController();
     const { host, root } = shell();
     const el = (selector) => root.querySelector(selector);
+    if (footer) {
+      el("#footer").textContent = footer;
+      el("#footer").hidden = false;
+      el("textarea").setAttribute("aria-describedby", "footer");
+    }
     const lab = litLabPolicy ?? origin === "https://asklit.suffolklitlab.org";
     const days = retentionDays ?? (lab ? 7 : null);
     const period =

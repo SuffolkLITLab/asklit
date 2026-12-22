@@ -32,6 +32,12 @@ Use `footer` for a short plain-text reminder above the message box. It stays
 outside the chat history and is omitted by default. If it carries a disclaimer,
 check the assistant’s prompt for instructions to repeat that text in each reply.
 
+For translated controls, pass `strings` to `mount` and as the second argument
+to `launcher`. The keys are listed in the widget’s English dictionary. Values
+are plain text. Keep `{days}` in `retentionDays`. Call
+`chat.setLanguage(strings, footer)` to update a running panel. Omitted phrases
+fall back to English. The Docassemble adapter supplies translated templates.
+
 This widget supports text and source links. It does not implement unlock flows,
 voice, uploads or interactive rule cards. Choose a bot designed for text Q&A.
 Call `setContext(null)` for a screen without context, `open()` and `close()`

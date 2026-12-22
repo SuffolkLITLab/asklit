@@ -5,7 +5,8 @@
     launch: "AskLIT · Need help?",
     clear: "Clear chat",
     minimize: "Minimize",
-    notice: "Shared with AskLIT and its AI provider when you send.",
+    notice:
+      "AskLIT and its AI provider see these details when you send. Question labels may reveal choices you haven’t submitted.",
     privacy: "Sharing details, terms & privacy",
     terms: "Terms of service",
     policy: "Privacy policy",
@@ -51,10 +52,11 @@
     unsupported:
       "History unavailable. Check that this server supports embedded chat.",
     resumeFailed: "Could not resume. Reopen to retry.",
-    confirmClear: "Delete the AskLIT conversation and reset sharing?",
+    confirmClear:
+      "Delete the AskLIT conversation? Sharing will stay off if you turned it off.",
     cleared: "Conversation cleared.",
     resetFailed:
-      "Chat cleared on AskLIT, but your saved sharing choice couldn’t be reset. Try Clear chat again before leaving.",
+      "Chat cleared on AskLIT, but your saved chat connection couldn’t be removed. Try Clear chat again before leaving.",
     clearFailed: "Could not clear the conversation. Try again.",
     thinking: "Thinking…",
     limit:
@@ -144,24 +146,33 @@
 
   // Defer host configuration and access to saved credentials until the first click.
   function launcher(start, strings = {}) {
-    const text = { ...english, ...strings };
+    let text = { ...english, ...strings };
     const { host, root } = shell();
     const button = root.querySelector("#launch");
-    button.textContent = text.launch;
+    let state = "launch";
+    button.textContent = text[state];
     root.addEventListener("keydown", (event) => event.stopPropagation());
     button.onclick = async () => {
       button.disabled = true;
-      button.textContent = text.opening;
+      state = "opening";
+      button.textContent = text[state];
       try {
         await start();
         host.remove();
       } catch {
         button.disabled = false;
-        button.textContent = text.openFailed;
+        state = "openFailed";
+        button.textContent = text[state];
         if (host.isConnected) button.focus();
       }
     };
-    return { destroy: () => host.remove() };
+    return {
+      setLanguage(strings) {
+        text = { ...english, ...strings };
+        button.textContent = text[state];
+      },
+      destroy: () => host.remove(),
+    };
   }
 
   function mount({
@@ -281,7 +292,7 @@
       updatePreviewTitle();
     }
     function updatePreviewTitle() {
-      el("#notice").hidden = consent !== "notice" || !share.checked || !context;
+      el("#notice").hidden = !share.checked || !context;
       el("#preview-title").textContent = share.checked
         ? text.sharing
         : text.preview;
@@ -373,11 +384,13 @@
       log.replaceChildren();
       if (explicit) {
         input.value = "";
-        share.checked = consent === "notice";
+        share.checked = share.checked && consent === "notice";
       }
       // A preference change must never resume a paused screen.
       updatePreviewTitle();
-      await saveSession(explicit ? null : { share: share.checked });
+      await saveSession(
+        explicit && share.checked ? null : { share: share.checked },
+      );
     }
     async function expire() {
       setStatus("expired");

@@ -36,7 +36,7 @@ For translated controls, pass `strings` to `mount` and as the second argument
 to `launcher`. The keys are listed in the widget’s English dictionary. Values
 are plain text. Keep `{days}` in `retentionDays`. Call
 `chat.setLanguage(strings, footer)` to update a running panel. Omitted phrases
-fall back to English. The Docassemble adapter supplies translated templates.
+fall back to English. The Docassemble adapter supplies translatable templates.
 
 This widget supports text and source links. It does not implement unlock flows,
 voice, uploads or interactive rule cards. Choose a bot designed for text Q&A.
@@ -54,7 +54,8 @@ Users can chat without checking the sharing box. The default `consent: "opt-in"`
 starts unchecked. Setting `consent: "notice"` starts checked and shows a sharing reminder. Only pass details
 you are willing to share, including any names interpolated in screen text.
 Settings and user consent apply to future messages. Clearing deletes the
-conversation on AskLIT and resets the sharing choice.
+conversation on AskLIT. A participant who turned sharing off stays opted out.
+With opt-in consent, clearing also turns sharing off.
 
 The disclosure links to `/terms` and `/privacy` on the AskLIT origin.
 The Suffolk LIT Lab origin shows its seven-day policy. For another host,

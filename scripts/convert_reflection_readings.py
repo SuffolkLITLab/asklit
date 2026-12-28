@@ -11,6 +11,14 @@ from pathlib import Path
 import yaml
 
 
+# Running as python scripts/convert_reflection_readings.py adds scripts/
+# rather than the repository root to sys.path.
+if not __package__:
+    import sys
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from asklit.participant_instructions import reading_links_markdown
+
+
 REFLECTION_RUBRIC = (
     "Assess only the student's own turns against the assigned topic. "
     "Look for a specific connection to a reading passage or idea on reading weeks, "
@@ -41,11 +49,11 @@ def convert(readings, weeks, title, model_preset=None):
         links = info.get("links") or []
         if not isinstance(links, list):
             raise ValueError(f"Expected a list of reading links for {week}.")
-        assignments[week] = {"question": question, "readings": [
+        assignments[week] = {"question": question, "participant_instructions": reading_links_markdown([
             {"label": item.get("label") or item["url"], "url": item["url"]}
             if isinstance(item, dict) else {"label": item, "url": item}
             for item in links
-        ]}
+        ])}
         profiles.append({"key": week, "label": info.get("title") or week,
                          "knowledgebase": week, "prompt": prompt,
                          "conversation_starters": [], "connected_files": [f.name for f in files]})

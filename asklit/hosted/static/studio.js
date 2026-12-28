@@ -137,7 +137,7 @@ function renderTopicLink() {
 function renderTopicEditor() {
   const a = bot.config.topic_details?.[bot.config.profiles[profileIndex].key] || {};
   $("topic-question").value = a.question || "";
-  $("topic-readings").value = (a.readings || []).map(r => r.label + " | " + r.url).join("\n");
+  $("topic-participant-instructions").value = a.participant_instructions || "";
   renderTopicLink();
 }
 function syncTranscriptOptions() {
@@ -163,16 +163,9 @@ function readProfile() {
   const oldKey = p.key;
   bot.config.topic_details ||= {};
   const question = $("topic-question").value;
-  const resourceLines = lines($("topic-readings").value);
-  if (question || resourceLines.length) {
-    bot.config.topic_details[oldKey] = {
-      question,
-      readings: resourceLines.map(line => {
-        const sep = line.lastIndexOf("|");
-        const url = (sep < 0 ? line : line.slice(sep+1)).trim();
-        return {label: (sep < 0 ? line : line.slice(0, sep)).trim() || url, url};
-      }),
-    };
+  const participantInstructions = $("topic-participant-instructions").value;
+  if (question || participantInstructions) {
+    bot.config.topic_details[oldKey] = {question, participant_instructions: participantInstructions};
   } else delete bot.config.topic_details[oldKey];
   if (oldKey !== $("profile-key").value && bot.config.topic_details[oldKey]) {
     bot.config.topic_details[$("profile-key").value] = bot.config.topic_details[oldKey];
@@ -1418,8 +1411,9 @@ function renderPreviewIntro() {
   });
   $("preview-opening").textContent = $("welcome").value;
   $("preview-opening").hidden = !$("welcome").value;
-  $("preview-instructions-text").textContent = $("student-instructions").value;
-  $("preview-instructions").hidden = !$("student-instructions").value;
+  const instructions = [$("student-instructions").value, $("topic-participant-instructions").value].filter(x => x.trim()).join("\n\n");
+  AskLitSources.renderInstructions($("preview-instructions-text"), instructions);
+  $("preview-instructions").hidden = !instructions;
   $("preview-starters").replaceChildren();
   for (const text of lines($("starters").value)) {
     const button = el("button", text, "secondary");

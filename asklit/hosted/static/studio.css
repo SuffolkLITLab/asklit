@@ -1324,9 +1324,6 @@ button.lookup-preview:is(:hover,:focus-visible) { border-color: currentColor; ba
 .discussion-layout #chat-profile { width: auto; max-width: 100%; min-width: 0; flex: 1; margin: 0; }
 .discussion-layout #topic-intro { padding: .65rem .85rem; margin: .5rem 0 .75rem; }
 .discussion-layout #topic-intro p { margin: .15rem 0; }
-.discussion-layout #topic-resource-list { margin-top: .3rem; font-size: .9rem; }
-.discussion-layout #topic-resource-list h3 { margin: .4rem 0; }
-.discussion-layout #topic-resource-list ul { margin: .25rem 0; padding-left: 1.3rem; }
 .discussion-layout #student-instructions { font-size: .9rem; margin: .2rem 0; }
 .discussion-layout #chat-starters:empty, .discussion-layout #chat-messages:empty,
 .discussion-layout #chat-files:empty, .discussion-layout #chat-status:empty,

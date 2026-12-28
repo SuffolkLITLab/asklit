@@ -23,8 +23,10 @@ def reflection_bot(hosted):
     config = bot["config"]
     config.update(transcript_download_enabled=True, participant_feedback_rubric="Assess the participant’s own reflection reasoning.", title="Fictional course", multiple_prompts=True,
                   visible_profiles=["week-one", "week-two"], default_profile="week-one",
+                  student_instructions="Shared participant direction: [Course](https://example.org/course)",
                   topic_details={
                       "week-one": {"question": "How should a guided interview work?",
+                                   "participant_instructions": "Topic-specific participant direction.",
                                    "readings": [{"label": "Example reading", "url": "https://example.org/guide"}]},
                       "week-two": {"question": "How would you test the interview?"}
                   })
@@ -63,7 +65,8 @@ def test_reflection_private_metadata_pdf_recovery_and_isolation(hosted):
     meta = client.get(f"/api/public/bots/{bot['id']}").json()
     assert meta["transcript_download_enabled"] and meta["participant_feedback_enabled"]
     assert [p["key"] for p in meta["profiles"]] == ["week-one", "week-two"]
-    assert meta["profiles"][0]["details"]["readings"][0]["label"] == "Example reading"
+    assert "readings" not in meta["profiles"][0]["details"]
+    assert "[Example reading](<https://example.org/guide>)" in meta["profiles"][0]["details"]["participant_instructions"]
     assert "Coach Week One" not in str(meta) and "model_preset" not in meta
     # Alias redirect and OAuth next link preserve topic selection.
     alias = client.get(f"/a/{bot['id']}?week=week-two", follow_redirects=False)
@@ -89,6 +92,9 @@ def test_reflection_private_metadata_pdf_recovery_and_isolation(hosted):
     # Participant links must not be injected into the coaching or evaluation model context.
     assert "https://example.org/guide" not in str(hosted[5])
     assert "Example reading" not in str(hosted[5])
+    assert "Shared participant direction" not in str(hosted[5])
+    assert "Topic-specific participant direction" not in str(hosted[5])
+    assert "https://example.org/course" not in str(hosted[5])
     assert "Fictional assistant reply." not in hosted[5][3][-1]["content"]
     history = client.get(route + "/history", headers=headers(conv)).json()
     assert history["profile"] == "week-one" and len(history["messages"]) == 6
@@ -203,9 +209,11 @@ def test_workspace_converter_and_roundtrip(hosted,tmp_path):
     config, missing = read_workspace(yaml.safe_dump(workspace), settings)
     assert config["transcript_download_enabled"] and config["model_preset"] == "default"
     assert config["topic_details"]["week-two"]["question"] == "Fictional question"
+    assert "[Reading](<https://example.org/guide>)" in config["topic_details"]["week-two"]["participant_instructions"]
     config["participant_feedback_rubric"] = "Reasoning"
     again, _ = read_workspace(workspace_yaml(config, settings, []), settings)
     assert again["transcript_download_enabled"] and again["participant_feedback_rubric"] == "Reasoning"
+    assert again["topic_details"] == config["topic_details"]
 
 
 def test_generic_full_history_authorized_and_no_private_fields(hosted):
@@ -314,3 +322,21 @@ def test_default_pdf_keeps_tool_and_reference_details_but_not_hidden_guided_stat
     assert all(value in content for value in ["Fictional result", "Fictional tool", "Public resource",
                                              "https://example.test/help", "Reading (p. 4)", "https://example.test/source"])
     assert "Unsafe link" not in content and "javascript:" not in content
+
+
+def test_legacy_topic_readings_migrate_without_loss():
+    from asklit.hosted.schemas import TopicDetails
+    from asklit.hosted.management import draft_config
+    from asklit.hosted.participant_feedback import topic_details_for
+    legacy = {"question": "Topic task",
+              "participant_instructions": "Existing topic directions",
+              "readings": [{"label": "A [case]", "url": "https://example.test/case_(A)"}]}
+    config = {"topic_details": {"week-one": legacy}}
+    new = TopicDetails.model_validate(legacy).model_dump(mode="json")
+    assert "readings" not in new
+    assert new["participant_instructions"].startswith("Existing topic directions")
+    assert r"[A \[case\]](<https://example.test/case_(A)>)" in new["participant_instructions"]
+    assert draft_config(config)["topic_details"]["week-one"] == new
+    assert topic_details_for(config, "week-one") == new
+    assert TopicDetails.model_validate(new).model_dump(mode="json") == new
+    assert "readings" in config["topic_details"]["week-one"]

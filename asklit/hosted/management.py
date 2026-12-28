@@ -93,10 +93,17 @@ def rule_examples():
 
 
 def draft_config(config):
-    """Retire the demo in Studio while keeping published revisions intact."""
-    if DEADLINE not in config.get("built_in_checks", []):
-        return config
-    return {**config, "built_in_checks": [key for key in config["built_in_checks"] if key != DEADLINE]}
+    """Adapt legacy drafts in Studio while keeping published revisions intact."""
+    if DEADLINE in config.get("built_in_checks", []):
+        config = {**config, "built_in_checks": [key for key in config["built_in_checks"] if key != DEADLINE]}
+    topics = config.get("topic_details", {})
+    if any("readings" in topic for topic in topics.values()):
+        from .schemas import TopicDetails
+        config = {**config, "topic_details": {
+            key: TopicDetails.model_validate(topic).model_dump(mode="json")
+            for key, topic in topics.items()
+        }}
+    return config
 
 
 def bot_view(db, bot, settings):

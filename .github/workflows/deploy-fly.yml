@@ -49,6 +49,15 @@ jobs:
         env:
           PYTHONPATH: .
           ASKLIT_BROWSER_QA: "1"
+          ASKLIT_SCREENSHOTS_DIR: /tmp/asklit-instructions-review
+      - name: Upload review-only participant instruction screenshots
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: asklit-instructions-screenshots
+          path: /tmp/asklit-instructions-review/*.png
+          if-no-files-found: warn
+          retention-days: 14
 
   deploy-studio:
     if: github.ref == 'refs/heads/main'

@@ -98,7 +98,7 @@ function reflectionFeedback(feedback) {
 function renderTopicDetails() {
   const active = !!metadata?.transcript_download_enabled;
   const selected = metadata.profiles.find(p => p.key === $("chat-profile").value);
-  $("topic-intro").hidden = !(selected?.details?.question || selected?.details?.readings?.length);
+  $("topic-intro").hidden = !selected?.details?.question;
   $("topic-title").textContent = selected?.label || "Topic";
   $("topic-question-text").textContent = selected?.details?.question || "";
   $("transcript-resume-options").hidden = !active;
@@ -115,38 +115,21 @@ function renderTopicDetails() {
   if (!metadata?.participant_feedback_enabled) reflectionFeedback(null);
   $("reflection-retention").textContent = "Use only on a private browser. Discussions expire after " +
     metadata.retention_days + " days. Download the transcript before leaving.";
-  const list = $("topic-readings");
-  list.replaceChildren();
-  for (const reading of selected?.details?.readings || []) {
-    try {
-      const url = new URL(reading.url);
-      if (!["https:", "http:"].includes(url.protocol)) continue;
-      const li = document.createElement("li"), link = document.createElement("a");
-      link.href = url.href; link.textContent = reading.label;
-      link.target = "_blank"; link.rel = "noopener noreferrer";
-      li.append(link); list.append(li);
-    } catch {}
-  }
   const instructions = $("student-instructions");
-  const resources = $("topic-resource-list");
-  resources.hidden = !list.children.length;
+  const copy = [metadata.student_instructions || "", selected?.details?.participant_instructions || ""]
+    .filter(x => x.trim()).join("\n\n");
+  AskLitSources.renderInstructions($("student-instructions-text"), copy);
   if (active) {
-    // Keep the selected prompt visible; put supporting context together in
-    // one disclosure, without losing the original course instructions.
+    // Keep the selected prompt visible; combine shared and topic-specific
+    // directions into the same disclosure.
     $("topic-intro").after(instructions);
-    instructions.append(resources);
     const hasQuestion = !!selected?.details?.question;
     if (hasQuestion) instructions.append($("chat-opening"));
     else $("guided-privacy").before($("chat-opening"));
-    instructions.hidden = !metadata.student_instructions && !list.children.length &&
-      !(hasQuestion && metadata.welcome);
-    $("student-instructions-summary").textContent = list.children.length ? "Instructions and reading links" : "Instructions";
-    $("topic-intro").hidden = !hasQuestion;
+    instructions.hidden = !copy && !(hasQuestion && metadata.welcome);
   } else {
     $("chat-content").prepend(instructions, $("chat-opening"));
-    $("topic-intro").append(resources);
-    instructions.hidden = !metadata.student_instructions;
-    $("student-instructions-summary").textContent = "Instructions";
+    instructions.hidden = !copy;
   }
   if (active) {
     $("chat-voice-toggle").hidden = true;
@@ -466,7 +449,6 @@ function showMetadata(data) {
   if (data.locked) return;
   $("student-instructions").hidden = !data.student_instructions;
   $("student-instructions").open = !data.transcript_download_enabled;
-  $("student-instructions-text").textContent = data.student_instructions || "";
   $("chat-opening").textContent = data.welcome;
   renderFooter($("chat-footer"), data.footer);
   $("chat-profile").replaceChildren();

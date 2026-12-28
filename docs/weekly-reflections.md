@@ -4,12 +4,16 @@ A course is **one AskLit**, with a topic (prompt profile) and knowledge base for
 each week. There is no reflection-specific runtime mode. The same three
 optional capabilities are available to other AskLits:
 
-- **Topic question and participant reading links**, under Instructions (prompts),
-  supplies a participant-visible task and optional reading/reference links. The
-  task is also passed to the AI; the links are for participants to open and are
-  never fetched or indexed by this setting. To ground the AI in the readings,
-  add documents to the topic’s connected knowledge base. Each topic can have
-  its own system prompt and connected knowledge base. Direct links use
+- **Topic question and instructions**, under the Prompt tab, supplies a
+  participant-visible task plus optional topic-specific participant instructions.
+  Shared participant instructions (Appearance) apply to every topic, and the
+  additional topic instructions appear in the same Instructions disclosure.
+  Both support safe Markdown links: `[Reading](https://example.org/reading)`.
+  The task is also passed to the AI; participant instructions and links are
+  for people to read and are never sent to the model, fetched or indexed by
+  this setting. To ground the AI in the readings, add documents to the topic’s
+  connected knowledge base. Existing workspaces with a separate topic reading
+  list are converted into editable topic instructions when loaded. Direct links use
   `https://host/organization/bot?topic=profile-key` (the older `?week=` spelling
   is accepted). Only published, participant-visible topics can be selected.
   Copy a topic link from Prompt settings after publishing.

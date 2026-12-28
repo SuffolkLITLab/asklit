@@ -134,12 +134,12 @@
       <p class="muted"><a href="https://assemblyline.suffolklitlab.org/docs/asklits/studio-sources#write-instructions" target="_blank" rel="noopener">Help with instructions and topics</a></p>
       <label for="profile">Prompt name</label>
       <div class="toolbar prompt-toolbar"><select id="profile"></select><button id="add-profile" type="button" class="quiet">Add prompt</button><button id="prompt-examples" type="button" class="secondary">Start with an example</button></div>
-      <details id="topic-details-settings"><summary>Topic question and participant reading links (optional)</summary>
+      <details id="topic-details-settings"><summary>Topic question and instructions (optional)</summary>
         <label>Discussion question or task<textarea id="topic-question" rows="3" maxlength="8000" aria-describedby="topic-question-help"></textarea></label>
         <p id="topic-question-help" class="muted">Shown to participants and included in the AI prompt.</p>
-        <label for="topic-readings">Reading and reference links for participants</label>
-        <p id="topic-readings-help" class="muted">These links are displayed for participants to read before or during the discussion. AskLit does not fetch or index them. To give the AI access to their content, add the documents to this topic’s knowledge base. Enter one link per line, optionally as Label | https://example.org/reading.</p>
-        <textarea id="topic-readings" rows="4" aria-describedby="topic-readings-help"></textarea>
+        <label for="topic-participant-instructions">Additional participant instructions for this topic</label>
+        <p id="topic-participant-instructions-help" class="muted">Optional directions or reading links for this topic, added to the shared participant instructions. Use Markdown links, for example [Reading](https://example.org/reading). These are shown to people, not sent to the AI or indexed. Add source documents to the knowledge base separately.</p>
+        <textarea id="topic-participant-instructions" rows="4" maxlength="30000" aria-describedby="topic-participant-instructions-help"></textarea>
       </details>
       <label>Instructions the AskLit AI should follow (prompt)<textarea id="prompt" rows="12" maxlength="30000" aria-describedby="prompt-help"></textarea></label>
       <p id="prompt-help" class="muted">This is the prompt to the AI. Describe its role, tasks, tone, and rules to guide how it responds.</p>
@@ -208,7 +208,7 @@
           <label class="choice"><input id="transcript-download-enabled" type="checkbox"><span>Separate text discussions by topic</span></label>
           <p class="muted">All public chats support direct PDF download and same-tab refresh. Enable this for independent text discussions per topic, with optional recovery after closing a private browser. This turns off voice, uploads, and interactive tools and rules.</p>
         </details>
-        <label>Information to share with the user<textarea id="student-instructions" rows="8" maxlength="30000" aria-describedby="student-instructions-help"></textarea></label><p id="student-instructions-help" class="muted">Shown to users in the Instructions section above the chat. Use this for background, directions, or information they should read before starting.</p>
+        <label>Participant instructions (all topics)<textarea id="student-instructions" rows="8" maxlength="30000" aria-describedby="student-instructions-help"></textarea></label><p id="student-instructions-help" class="muted">Shown in the Instructions section above the chat. Add background, directions or reading links using [Label](https://example.org). These are for participants, not the AI. In Prompt settings, you can add instructions specific to a topic.</p>
         <label>Opening message to the user<textarea id="welcome" rows="3" maxlength="2000" aria-describedby="welcome-help"></textarea></label><p id="welcome-help" class="muted">The assistant’s greeting, shown before the user sends a message and spoken when a voice conversation starts. Use it to welcome the user and invite their first response.</p>
         <label class="choice"><input id="show-citations" type="checkbox" checked><span>Show citations and reference excerpts to participants</span></label>
         <p class="muted">Hiding citations removes reference excerpts from chat responses. The model can still use or paraphrase knowledge-base content.</p>

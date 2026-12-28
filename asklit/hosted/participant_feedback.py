@@ -18,7 +18,12 @@ def feedback_view(value):
 
 
 def topic_details_for(config, profile_key):
-    return config.get("topic_details", {}).get(profile_key, {})
+    value = config.get("topic_details", {}).get(profile_key, {})
+    if "readings" in value:
+        # Published revisions may predate the participant-instructions format.
+        from .schemas import TopicDetails
+        return TopicDetails.model_validate(value).model_dump(mode="json")
+    return value
 
 
 def participant_feedback_enabled(config):

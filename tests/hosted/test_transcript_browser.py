@@ -67,14 +67,14 @@ def test_browser_topics_transcripts_and_ten_participants(tmp_path):
             bot = client.post("/api/bots", json={"title": title, "org_id": me["organizations"][0]["id"]}).json()
             config = bot["config"]
             config.update(multiple_prompts=True, default_profile="week-one",
-                          student_instructions="Read the assignment, write your own response, and download the PDF.",
+                          student_instructions="Read the [shared course instructions](https://example.test/course), write your own response, and download the PDF.",
                           welcome="Share your own thinking about the topic.",
                           visible_profiles=["week-one", "week-two"],
                           transcript_download_enabled=downloadable,
                           participant_feedback_rubric="Give evidence of reasoning." if downloadable else "",
                           topic_details={"week-one": {"question": "Fictional question one"},
                                          "week-two": {"question": "When would a guided interview be preferable to a general chatbot? Give a specific legal-service example and explain your reasoning.",
-                                                      "readings": [{"label": "Fictional reading", "url": "https://example.test/reading"}]}})
+                                                      "participant_instructions": "Before discussion, read the [Fictional reading](https://example.test/reading)."}})
             config["profiles"] = [
                 {"key": k, "label": label, "knowledgebase": k, "prompt": "Fictional coach"}
                 for k, label in [("week-one", "Week One"), ("week-two", "Week Two · Comparing LLMs and guided interviews")]
@@ -116,11 +116,12 @@ def test_browser_topics_transcripts_and_ten_participants(tmp_path):
                 await expect(page.locator("#reflection-student-name")).to_be_hidden()
                 await expect(page.locator("#reflection-remember")).to_be_hidden()
                 await expect(page.locator("#reflection-feedback-panel")).to_be_hidden()
-                await expect(page.locator("#topic-resource-list")).to_be_hidden()
-                await expect(page.locator("#student-instructions summary")).to_have_text("Instructions and reading links")
+                await expect(page.locator("#topic-resource-list")).to_have_count(0)
+                await expect(page.locator("#student-instructions summary")).to_have_text("Instructions")
                 await page.locator("#student-instructions summary").click()
-                await expect(page.get_by_role("heading", name="Reading and reference links")).to_be_visible()
                 await expect(page.get_by_role("link", name="Fictional reading")).to_be_visible()
+                await expect(page.get_by_role("link", name="shared course instructions")).to_be_visible()
+                await expect(page.get_by_role("link", name="Fictional reading")).to_have_attribute("href", "https://example.test/reading")
                 await page.locator("#student-instructions summary").click()
                 for turn in range(3):
                     await page.locator("#chat-question").fill(f"QA{index:02d}TURN{turn}")
@@ -145,6 +146,9 @@ def test_browser_topics_transcripts_and_ten_participants(tmp_path):
                 await page.locator("#chat-profile").select_option("week-one")
                 await expect(page.locator("#topic-question-text")).to_have_text("Fictional question one")
                 await expect(page.locator("#chat-messages .message.user")).to_have_count(0)
+                await page.locator("#student-instructions summary").click()
+                await expect(page.get_by_role("link", name="shared course instructions")).to_be_visible()
+                await expect(page.get_by_role("link", name="Fictional reading")).to_have_count(0)
                 await page.locator("#chat-profile").select_option("week-two")
                 await expect(page.locator("#chat-messages .message.user")).to_have_count(3)
                 await context.close()
@@ -257,8 +261,20 @@ def test_browser_topics_transcripts_and_ten_participants(tmp_path):
             await page.locator('form[action="/auth/local/login"] button').click()
             await page.get_by_role("heading", name="Fictional ordinary", exact=True).click()
             await expect(page.locator("#bot-heading")).to_have_text("Fictional ordinary")
+            await page.locator('[data-tab="prompt"]').click()
+            await page.locator("#topic-details-settings summary").click()
+            await expect(page.get_by_label("Additional participant instructions for this topic")).to_be_visible()
+            await expect(page.locator("#topic-readings")).to_have_count(0)
+            await page.get_by_label("Additional participant instructions for this topic").fill("Read the [Preview document](https://example.test/preview).")
+            if os.getenv("ASKLIT_SCREENSHOTS_DIR"):
+                await page.locator("#topic-details-settings").screenshot(path=str(Path(os.environ["ASKLIT_SCREENSHOTS_DIR"]) / "builder-topic-instructions.png"))
+            await page.locator('[data-tab="chat"]').click()
+            await expect(page.get_by_role("link", name="Preview document")).to_be_visible()
+            await expect(page.get_by_role("link", name="shared course instructions")).to_be_visible()
             await page.locator('[data-tab="appearance"]').click()
             await expect(page.locator("#transcript-download-enabled")).not_to_be_checked()
+            if os.getenv("ASKLIT_SCREENSHOTS_DIR"):
+                await page.locator("section.settings-section").filter(has=page.get_by_role("heading", name="What users see")).screenshot(path=str(Path(os.environ["ASKLIT_SCREENSHOTS_DIR"]) / "builder-shared-instructions.png"))
             await context.close()
             await browser.close()
     try:

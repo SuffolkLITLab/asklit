@@ -14,6 +14,7 @@ if os.getenv("ASKLIT_BROWSER_QA") != "1":
 
 from playwright.async_api import async_playwright, expect
 from pypdf import PdfReader
+from pathlib import Path
 from fastapi.testclient import TestClient
 import uvicorn
 
@@ -24,6 +25,7 @@ from asklit.hosted.settings import Settings
 
 
 def test_browser_topics_transcripts_and_ten_participants(tmp_path):
+    screenshot_dir = Path(os.environ['ASKLIT_SCREENSHOTS_DIR']) if os.getenv('ASKLIT_SCREENSHOTS_DIR') else None
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
@@ -41,11 +43,17 @@ def test_browser_topics_transcripts_and_ten_participants(tmp_path):
 
     def completion(messages, preset):
         if messages[0]["content"].startswith("Evaluate the participant"):
+            if "A guided interview can check dates" in messages[-1]["content"]:
+                return json.dumps({"complete": True, "confidence": .85,
+                    "rationale": "You explained a specific advantage of deterministic logic and identified a tradeoff.",
+                    "suggested_followup": "How would you test an interview when the date is uncertain?"})
             if "ADVISORY_PENDING" in messages[-1]["content"]:
                 advisory_started.set()
                 assert release_advisory.wait(20)
             return json.dumps({"complete": True, "confidence": .8,
                                "rationale": "Fictional feedback", "suggested_followup": "Explain a limitation."})
+        if "A guided interview can check dates" in messages[-1]["content"]:
+            return "That is a useful distinction. A guided interview can apply a rule consistently, while a chatbot can explain an unfamiliar question. What happens if the client is unsure of the date? How could you design for that uncertainty?"
         if messages[-1]["content"].endswith("SLOW_REFRESH"):
             time.sleep(2)
         return "Fictional coach reply."
@@ -60,7 +68,7 @@ def test_browser_topics_transcripts_and_ten_participants(tmp_path):
         me = client.get("/api/me").json()
         client.headers["x-csrf-token"] = me["csrf"]
 
-        def seed(title, downloadable, protected=False):
+        def seed(title, downloadable, protected=False, showcase=False):
             bot = client.post("/api/bots", json={"title": title, "org_id": me["organizations"][0]["id"]}).json()
             config = bot["config"]
             config.update(multiple_prompts=True, default_profile="week-one",
@@ -73,6 +81,18 @@ def test_browser_topics_transcripts_and_ten_participants(tmp_path):
                 {"key": k, "label": label, "knowledgebase": k, "prompt": "Fictional coach"}
                 for k, label in [("week-one", "Week One"), ("week-two", "Week Two")]
             ]
+            if showcase:
+                config.update(
+                    welcome="Consider the question below, then share your own reasoning.",
+                    student_instructions="Fictional course demonstration. Discuss the weekly question in your own words and download your full transcript.",
+                    participant_feedback_rubric="Connect your discussion to the assigned topic. Explain your reasoning, include a concrete example, and consider a tradeoff or limitation.",
+                    topic_details={
+                        "week-one": {"question": "What makes a plain-language question easier to answer?", "readings": [{"label": "Example plain-language guide", "url": "https://example.org/plain-language"}]},
+                        "week-two": {"question": "When would you choose a guided interview instead of a chatbot?", "readings": [{"label": "Example guided-interview reading", "url": "https://example.org/guided-interviews"}]},
+                    },
+                )
+                config["profiles"][0].update(label="Week 1 · Plain language", prompt="Ask one focused follow-up about the participant's own reasoning.")
+                config["profiles"][1].update(label="Week 2 · Guided interviews", prompt="Help the participant compare deterministic rules and conversational AI, asking one concise question at a time.")
             saved = client.put(f"/api/bots/{bot['id']}", json={"version": bot["version"], "config": config})
             assert saved.status_code == 200, saved.text
             if protected:
@@ -88,6 +108,7 @@ def test_browser_topics_transcripts_and_ten_participants(tmp_path):
         reflections = seed("Fictional course", True)
         regular = seed("Fictional ordinary", False)
         protected = seed("Fictional protected", False, protected=True)
+        showcase_url = seed("Example Legal Tech Reflections", True, showcase=True) if screenshot_dir else None
 
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
     thread = threading.Thread(target=server.run, daemon=True)
@@ -203,6 +224,59 @@ def test_browser_topics_transcripts_and_ten_participants(tmp_path):
             await expect(page.locator("#bot-heading")).to_have_text("Fictional ordinary")
             await page.locator('[data-tab="appearance"]').click()
             await expect(page.locator("#transcript-download-enabled")).not_to_be_checked()
+
+            if screenshot_dir:
+                screenshot_dir.mkdir(parents=True, exist_ok=True)
+                # Capture the real student UI with a synthetic chat, then
+                # reload the same conversation at mobile size.
+                demo = await browser.new_context(viewport={"width": 1280, "height": 900}, accept_downloads=True)
+                student = await demo.new_page()
+                await student.goto(showcase_url + "?topic=week-two")
+                await expect(student.locator("#topic-question-text")).to_have_text("When would you choose a guided interview instead of a chatbot?")
+                await student.locator("#chat-question").fill("A guided interview can check dates against a rule without inventing an answer. I would still offer a chatbot for explaining a question, but check that its explanation is accurate.")
+                await student.locator("#chat-submit").click()
+                await expect(student.locator("#reflection-feedback-status")).to_have_text("Looks complete")
+                await student.locator("#reflection-student-name").fill("Example Student")
+                await expect(student.locator("#chat-download")).to_be_enabled()
+                await student.screenshot(path=str(screenshot_dir / "01-student-discussion.png"), full_page=True)
+                async with student.expect_download() as info:
+                    await student.locator("#chat-download").click()
+                await (await info.value).save_as(str(screenshot_dir / "example-transcript.pdf"))
+                await student.set_viewport_size({"width": 430, "height": 932})
+                await student.reload()
+                await expect(student.locator("#chat-messages .message.user")).to_have_count(1)
+                await expect(student.locator("#reflection-feedback-status")).to_have_text("Looks complete")
+                await student.screenshot(path=str(screenshot_dir / "02-mobile-recovered-chat.png"), full_page=True)
+                await demo.close()
+
+                # Studio screenshots: one bot, topic-specific links and
+                # knowledge bases, optional rubric, transcript setting.
+                await page.set_viewport_size({"width": 1280, "height": 900})
+                await page.locator("#editor .back").click()
+                await page.get_by_role("heading", name="Example Legal Tech Reflections", exact=True).click()
+                await expect(page.locator("#bot-heading")).to_have_text("Example Legal Tech Reflections")
+                await page.locator('[data-tab="prompt"]').click()
+                await page.locator("#profile").select_option("week-two")
+                await page.get_by_text("Topic question and resources (optional)", exact=True).click()
+                await page.get_by_text("Participant feedback (optional)", exact=True).click()
+                await page.get_by_text("Prompt settings", exact=True).click()
+                await expect(page.locator("#topic-url")).to_contain_text("topic=week-two")
+                await page.screenshot(path=str(screenshot_dir / "03-builder-topic-link-rubric.png"), full_page=True)
+
+                await page.locator('[data-tab="knowledge"]').click()
+                await page.get_by_text("Upload folders to existing knowledge bases", exact=True).click()
+                folder = tmp_path / "sample-readings"
+                for key, name in [("week-one", "Example plain-language guide.txt"), ("week-two", "Example guided-interview reading.txt"), ("unmatched", "Ignored material.txt")]:
+                    (folder / key).mkdir(parents=True, exist_ok=True)
+                    (folder / key / name).write_text("Synthetic material for demonstrating the folder picker.", encoding="utf-8")
+                await page.locator("#knowledge-folder").set_input_files(str(folder))
+                await expect(page.locator("#knowledge-folder-status")).to_contain_text("2 matching document(s)")
+                await page.screenshot(path=str(screenshot_dir / "04-builder-folder-review.png"), full_page=True)
+
+                await page.locator('[data-tab="appearance"]').click()
+                await page.get_by_text("Transcript options", exact=True).click()
+                await expect(page.locator("#transcript-download-enabled")).to_be_checked()
+                await page.screenshot(path=str(screenshot_dir / "05-builder-transcript-options.png"), full_page=True)
             await context.close()
             await browser.close()
     try:

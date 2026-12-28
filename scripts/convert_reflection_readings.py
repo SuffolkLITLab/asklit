@@ -12,8 +12,11 @@ import yaml
 
 
 REFLECTION_RUBRIC = (
-    "Assess only the student's own turns. Look for a specific connection to assigned material, "
-    "an explanation of reasoning, a limitation or counterpoint, and engagement with the reflection question. "
+    "Assess only the student's own turns against the assigned topic. "
+    "Look for a specific connection to a reading passage or idea on reading weeks, "
+    "or concrete event or peer observations (or an instructor-approved alternative) on observation weeks. "
+    "Look for reasoning, a limitation or counterpoint, and engagement with the reflection question. "
+    "Do not require reading citations on observation weeks. If evidence is missing, ask one focused question. "
     "Be strict but fair; do not supply a model reflection or claim a grade."
 )
 
@@ -50,7 +53,7 @@ def convert(readings, weeks, title, model_preset=None):
     workspace = {"asklit_workspace": {
         "schema_version": 1,
         "app_config": {
-            "app": {"title": title, "welcome_message": "Share your own thinking about the assigned readings.",
+            "app": {"title": title, "welcome_message": "Share your own thinking about the assigned topic.",
                     "student_instructions": "Follow the course reflection instructions. Download the full discussion PDF and upload it to your course site."},
             "prompt_profiles": profiles,
             "hosted_presentation": {"transcript_download_enabled": True, "topic_details": assignments,

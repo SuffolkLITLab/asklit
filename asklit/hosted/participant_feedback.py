@@ -1,8 +1,20 @@
 """Optional participant feedback, independent of transcript presentation."""
 import json
 import math
+import time
 
 UNAVAILABLE = {"available": False, "rationale": "Advisory feedback is unavailable. Your conversation is still available."}
+
+
+def pending_feedback():
+    return {"available": False, "pending": True, "pending_until": time.time() + 180,
+            "rationale": "Advisory feedback is being prepared. Your conversation is already available."}
+
+
+def feedback_view(value):
+    if value.get("pending") and value.get("pending_until", 0) <= time.time():
+        return dict(UNAVAILABLE)
+    return value
 
 
 def topic_details_for(config, profile_key):
@@ -48,4 +60,4 @@ def feedback(runtime, config, profile_key, history, current):
 
 
 def latest_feedback(messages):
-    return messages[-1].get("participant_feedback", dict(UNAVAILABLE)) if messages else dict(UNAVAILABLE)
+    return feedback_view(messages[-1].get("participant_feedback", dict(UNAVAILABLE))) if messages else dict(UNAVAILABLE)

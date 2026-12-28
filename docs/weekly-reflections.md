@@ -13,8 +13,10 @@ optional capabilities are available to other AskLits:
 - **Participant feedback**, under Instructions, defines optional assessment
   criteria. After an ordinary text-chat response, a second model call evaluates
   the participant's own messages against those criteria. It is advisory, not
-  a grade; the bot's normal answer remains available if feedback fails. Both
-  calls count toward existing allowances and metering. With no rubric there
+  a grade. The core answer commits and becomes downloadable before the optional
+  evaluation begins. A slow or unavailable evaluator (including exhausted
+  allowance) cannot delay the reply, refresh recovery or PDF. Calls still
+  count toward existing allowances and metering. With no rubric there
   is no additional inference. Interactive tools, guided forms and voice
   are not evaluated as ordinary text answers.
 - **Direct PDF download and conversation recovery**, under Appearance →

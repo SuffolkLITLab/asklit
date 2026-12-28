@@ -37,8 +37,13 @@ def test_browser_topics_transcripts_and_ten_participants(tmp_path):
     store = Store(settings.database_url)
     store.initialize()
 
+    advisory_started, release_advisory = threading.Event(), threading.Event()
+
     def completion(messages, preset):
         if messages[0]["content"].startswith("Evaluate the participant"):
+            if "ADVISORY_PENDING" in messages[-1]["content"]:
+                advisory_started.set()
+                assert release_advisory.wait(20)
             return json.dumps({"complete": True, "confidence": .8,
                                "rationale": "Fictional feedback", "suggested_followup": "Explain a limitation."})
         if messages[-1]["content"].endswith("SLOW_REFRESH"):
@@ -163,6 +168,24 @@ def test_browser_topics_transcripts_and_ten_participants(tmp_path):
             page.on("dialog", lambda dialog: dialog.accept())
             await ordinary_recovery(regular)
             await ordinary_recovery(protected, locked=True)
+            await page.goto(reflections + "?topic=week-one")
+            await page.locator("#chat-question").fill("ADVISORY_PENDING")
+            await page.locator("#chat-submit").click()
+            try:
+                assert await asyncio.to_thread(advisory_started.wait, 10)
+                await expect(page.locator("#chat-messages .message.assistant")).to_have_text("Fictional coach reply.")
+                await expect(page.locator("#chat-download")).to_be_enabled()
+                await page.reload()
+                await expect(page.locator("#chat-messages .message.user")).to_have_text("ADVISORY_PENDING")
+                await expect(page.locator("#chat-download")).to_be_enabled()
+                async with page.expect_download() as info:
+                    await page.locator("#chat-download").click()
+                content = "\n".join(p.extract_text() for p in PdfReader(await (await info.value).path()).pages)
+                assert content.count("ADVISORY_PENDING") == 1
+                assert content.count("Fictional coach reply.") == 1
+            finally:
+                release_advisory.set()
+            await expect(page.locator("#reflection-feedback-status")).to_have_text("Looks complete")
             fresh = await browser.new_context()
             fresh_page = await fresh.new_page()
             await fresh_page.goto(protected+"?topic=week-two")

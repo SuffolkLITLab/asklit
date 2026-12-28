@@ -1,6 +1,6 @@
 """Fictional coursework only: real API route, persistence, quotas and PDFs."""
 from concurrent.futures import ThreadPoolExecutor
-from threading import Barrier
+from threading import Barrier, Event
 from io import BytesIO
 import json
 import re
@@ -12,7 +12,7 @@ from unittest.mock import patch
 from asklit.hosted.models import Organization
 from asklit.hosted import runtime as runtime_module
 from asklit.hosted.portability import read_workspace, workspace_yaml
-from scripts.convert_reflection_readings import convert
+from scripts.convert_reflection_readings import convert, REFLECTION_RUBRIC
 from test_api import new_bot, publish
 import yaml
 
@@ -78,9 +78,12 @@ def test_reflection_private_metadata_pdf_recovery_and_isolation(hosted):
         body = {"message": f"STUDENT_{i} café & <example>", "request_id": f"turn-{i}"}
         result = client.post(route + "/messages", json=body, headers=headers(conv))
         assert result.status_code == 200, result.text
-        assert result.json()["participant_feedback"]["complete"] is True
-        # Request-id replay cannot bill a second feedback or answer.
-        assert client.post(route + "/messages", json=body, headers=headers(conv)).json() == result.json()
+        assert result.json()["participant_feedback"]["pending"] is True
+        # TestClient waits for ASGI background tasks; replay now has the final advisory result.
+        replay = client.post(route + "/messages", json=body, headers=headers(conv)).json()
+        assert replay["answer"] == result.json()["answer"]
+        assert replay["participant_feedback"]["complete"] is True
+        assert client.post(route + "/messages", json=body, headers=headers(conv)).json() == replay
     assert len(hosted[5]) == 6
     assert "Author-provided topic question or task: How should a guided interview work?" in hosted[5][0][0]["content"]
     assert "Fictional assistant reply." not in hosted[5][3][-1]["content"]
@@ -147,7 +150,9 @@ def test_general_rubric_optional_and_standard_chat_unchanged(hosted):
                          json={"message": "Practice interview", "request_id": "one"}, headers=headers(conv))
     assert result.status_code == 200, result.text
     assert len(hosted[5]) == 3 and "Explain each decision" in hosted[5][-1][0]["content"]
-    assert result.json()["participant_feedback"]["available"] is False
+    assert result.json()["participant_feedback"]["pending"] is True
+    status = client.get(f"/api/public/conversations/{conv['id']}/history", headers=headers(conv)).json()["participant_feedback"]
+    assert status["available"] is False and not status.get("pending")
     # Invalid evaluator output does not prevent the participant's answer.
 
 
@@ -217,3 +222,71 @@ def test_generic_full_history_authorized_and_no_private_fields(hosted):
     assert "system_prompt" not in str(data) and data["messages"][-1]["tool_title"] == "Public tool"
     client.patch(f"/api/bots/{bot['id']}/passwords/{key['id']}", json={"enabled":False}).raise_for_status()
     assert client.get(path + "/history?full=true", headers=auth).status_code == 403
+
+
+def test_pending_advisory_does_not_block_reply_pdf_or_refresh(hosted):
+    bot, _ = reflection_bot(hosted)
+    client, runtime = hosted[3], hosted[2]
+    started, release = Event(), Event()
+    conv = start(client, bot, "week-one")
+    path = f"/api/public/conversations/{conv['id']}"
+    body = {"message": "Fictional participant response", "request_id": "slow-advisory"}
+
+    def completion(messages, preset):
+        if messages[0]["content"].startswith("Evaluate the participant"):
+            started.set()
+            assert release.wait(15)
+            raise TimeoutError("Synthetic unavailable evaluator")
+        return "Fictional successful coach reply."
+
+    runtime.completion = completion
+    def send():
+        with TestClient(client.app) as separate:
+            return separate.post(path + "/messages", json=body, headers=headers(conv))
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        reply = pool.submit(send)
+        try:
+            assert started.wait(10), "advisory did not start"
+            # Advisory is demonstrably still blocked. Core history/export must
+            # already be available and request replay must not start another call.
+            saved = client.get(path + "/history", headers=headers(conv)).json()
+            assert not saved["pending"] and saved["participant_feedback"]["pending"]
+            assert [m["content"] for m in saved["messages"]] == [body["message"], "Fictional successful coach reply."]
+            pdf = client.post(path + "/transcript-pdf", json={}, headers=headers(conv))
+            assert pdf.status_code == 200
+            rendered = "\n".join(page.extract_text() for page in PdfReader(BytesIO(pdf.content)).pages)
+            assert rendered.count(body["message"]) == 1
+            assert rendered.count("Fictional successful coach reply.") == 1
+            assert client.post(path + "/messages", json=body, headers=headers(conv)).json()["answer"] == "Fictional successful coach reply."
+        finally:
+            release.set()
+        assert reply.result(timeout=15).status_code == 200
+    final = client.get(path + "/history", headers=headers(conv)).json()
+    assert len(final["messages"]) == 2 and not final["participant_feedback"]["available"]
+    assert not final["participant_feedback"].get("pending")
+    with hosted[1].transaction() as db:
+        assert db.get(Organization, "school").calls == 2
+
+
+def test_one_model_call_left_keeps_core_discussion(hosted):
+    bot, _ = reflection_bot(hosted)
+    hosted[0].daily_calls = 1
+    client = hosted[3]
+    conv = start(client, bot, "week-two")
+    path = f"/api/public/conversations/{conv['id']}"
+    result = client.post(path + "/messages", json={"message": "Fictional reflection", "request_id": "one"}, headers=headers(conv))
+    assert result.status_code == 200, result.text
+    history = client.get(path + "/history", headers=headers(conv)).json()
+    assert len(history["messages"]) == 2 and not history["participant_feedback"]["available"]
+    assert not history["participant_feedback"].get("pending")
+    assert client.post(path + "/transcript-pdf", json={}, headers=headers(conv)).status_code == 200
+    assert len(hosted[5]) == 1
+    with hosted[1].transaction() as db:
+        assert db.get(Organization, "school").calls == 1
+
+
+def test_shared_course_rubric_accepts_topic_relative_evidence():
+    assert "reading passage or idea on reading weeks" in REFLECTION_RUBRIC
+    assert "event or peer observations" in REFLECTION_RUBRIC
+    assert "Do not require reading citations on observation weeks" in REFLECTION_RUBRIC

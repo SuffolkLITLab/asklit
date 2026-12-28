@@ -54,13 +54,40 @@ function rememberReflection() {
     else localStorage.removeItem(reflectionKey());
   } catch {}
 }
+let feedbackGeneration = 0;
 function reflectionFeedback(feedback) {
+  const generation = ++feedbackGeneration;
   currentFeedback = feedback || null;
   $("reflection-feedback-panel").hidden = !feedback;
   $("reflection-feedback-status").textContent = feedback?.available
     ? (feedback.complete ? "Looks complete" : "Keep developing your response") : "";
   $("reflection-feedback-rationale").textContent = feedback?.rationale || "";
   $("reflection-feedback-followup").textContent = feedback?.suggested_followup || "";
+  if (feedback?.pending && session) {
+    // This is independent of the chat busy state and the PDF button.
+    const {id, token} = session;
+    const messageCount = transcript.length;
+    const valid = () => feedbackGeneration === generation && session?.id === id && transcript.length === messageCount;
+    (async () => {
+      for (let attempt = 0; attempt < 15 && valid(); attempt++) {
+        await new Promise(resolve => setTimeout(resolve, 2000));
+        if (!valid()) return;
+        try {
+          const result = await request(`/api/public/conversations/${id}/history?full=true`, "GET", undefined, token);
+          if (!valid() || result.messages.length !== messageCount) return;
+          if (!result.participant_feedback?.pending) {
+            reflectionFeedback(result.participant_feedback || null);
+            return;
+          }
+        } catch (error) {
+          if (!valid()) return;
+          if (error.status === 403 || error.status === 404) return reflectionFeedback(null);
+        }
+      }
+      if (valid()) $("reflection-feedback-rationale").textContent =
+        "Advisory feedback is taking longer than usual. Your discussion is available; refresh later for feedback.";
+    })();
+  }
 }
 function renderTopicDetails() {
   const active = !!metadata?.transcript_download_enabled;

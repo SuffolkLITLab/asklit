@@ -256,7 +256,7 @@ def test_browser_topics_transcripts_and_ten_participants(tmp_path):
                 await page.get_by_role("heading", name="Example Legal Tech Reflections", exact=True).click()
                 await expect(page.locator("#bot-heading")).to_have_text("Example Legal Tech Reflections")
                 await page.locator('[data-tab="prompt"]').click()
-                await page.locator("#profile").select_option("week-two")
+                await page.locator("#profile").select_option(label="Week 2 · Guided interviews")
                 await page.get_by_text("Topic question and resources (optional)", exact=True).click()
                 await page.get_by_text("Participant feedback (optional)", exact=True).click()
                 await page.get_by_text("Prompt settings", exact=True).click()

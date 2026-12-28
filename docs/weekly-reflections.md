@@ -27,7 +27,7 @@ optional capabilities are available to other AskLits:
   a bot and topic and can optionally be remembered on a private browser. The
   existing server expiry and access policy still apply; no additional
   instructor transcript access, student grading, or automatic Canvas upload
-  is introduced. Ordinary AskLits retain the existing print workflow.
+  is introduced. Ordinary AskLits retain the existing print workflow. All public chats recover authorized server history after refreshing the same tab, including completed replies whose HTTP response was interrupted. Ordinary chats do not store transcripts or unlock credentials across browser sessions. Closing the tab ends ordinary browser recovery; additional remembering for downloadable transcripts is explicitly opt-in.
 
 ## Import a course from the existing student reflections repository
 

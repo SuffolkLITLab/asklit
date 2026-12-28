@@ -41,6 +41,8 @@ def test_browser_topics_transcripts_and_ten_participants(tmp_path):
         if messages[0]["content"].startswith("Evaluate the participant"):
             return json.dumps({"complete": True, "confidence": .8,
                                "rationale": "Fictional feedback", "suggested_followup": "Explain a limitation."})
+        if messages[-1]["content"].endswith("SLOW_REFRESH"):
+            time.sleep(2)
         return "Fictional coach reply."
 
     app = create_app(settings, store, Runtime(
@@ -53,7 +55,7 @@ def test_browser_topics_transcripts_and_ten_participants(tmp_path):
         me = client.get("/api/me").json()
         client.headers["x-csrf-token"] = me["csrf"]
 
-        def seed(title, downloadable):
+        def seed(title, downloadable, protected=False):
             bot = client.post("/api/bots", json={"title": title, "org_id": me["organizations"][0]["id"]}).json()
             config = bot["config"]
             config.update(multiple_prompts=True, default_profile="week-one",
@@ -68,11 +70,19 @@ def test_browser_topics_transcripts_and_ten_participants(tmp_path):
             ]
             saved = client.put(f"/api/bots/{bot['id']}", json={"version": bot["version"], "config": config})
             assert saved.status_code == 200, saved.text
+            if protected:
+                sharing = client.put(f"/api/bots/{bot['id']}/sharing",
+                                     json={"slug": "fictional-protected", "access_mode": "password"})
+                assert sharing.status_code == 200, sharing.text
+                key = client.post(f"/api/bots/{bot['id']}/passwords",
+                                  json={"label": "Fictional code", "password": "fictional-code"})
+                assert key.status_code == 200, key.text
             pub = client.post(f"/api/bots/{bot['id']}/publish", json={"version": saved.json()["version"]})
             assert pub.status_code == 200, pub.text
             return pub.json()["url"]
         reflections = seed("Fictional course", True)
         regular = seed("Fictional ordinary", False)
+        protected = seed("Fictional protected", False, protected=True)
 
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
     thread = threading.Thread(target=server.run, daemon=True)
@@ -84,7 +94,8 @@ def test_browser_topics_transcripts_and_ten_participants(tmp_path):
 
     async def check():
         async with async_playwright() as p:
-            browser = await p.chromium.launch(headless=True)
+            expect.set_options(timeout=30000)
+            browser = await p.chromium.launch(headless=True, executable_path=os.getenv("ASKLIT_CHROMIUM_PATH") or None)
             async def participant(index):
                 context = await browser.new_context(accept_downloads=True)
                 page = await context.new_page()
@@ -122,13 +133,48 @@ def test_browser_topics_transcripts_and_ten_participants(tmp_path):
             await expect(page.locator("#topic-question-text")).to_have_text("Fictional question two")
             await expect(page.locator("#transcript-resume-options")).to_be_hidden()
             await expect(page.locator("#chat-download")).to_have_text("Save transcript as PDF")
+            # Normal and protected AskLits now recover canonical history in the
+            # same tab, including a reply committed after refresh started.
+            async def ordinary_recovery(url, locked=False):
+                await page.goto(url+"?topic=week-two")
+                if locked:
+                    await page.locator("#chat-password").fill("fictional-code")
+                    await page.locator("#unlock button").click()
+                await expect(page.locator("#topic-question-text")).to_have_text("Fictional question two")
+                await page.locator("#chat-question").fill("NORMAL_REFRESH")
+                await page.locator("#chat-submit").click()
+                await expect(page.locator("#chat-messages .message.assistant").filter(has_text="Fictional coach reply.")).to_have_count(1)
+                await page.reload()
+                await expect(page.locator("#chat-messages .message.user")).to_have_text("NORMAL_REFRESH")
+                await expect(page.locator("#chat-download")).to_be_enabled()
+                await page.locator("#chat-question").fill("SLOW_REFRESH")
+                async with page.expect_request(lambda req: req.method == "POST" and req.url.endswith("/messages")):
+                    await page.locator("#chat-submit").click()
+                await page.wait_for_timeout(250)
+                await page.reload()
+                await expect(page.locator("#chat-messages .message.user")).to_have_count(2)
+                await expect(page.locator("#chat-messages .message.assistant")).to_have_count(2)
+                await expect(page.locator("#chat-messages .message.user").last).to_have_text("SLOW_REFRESH")
+                await page.locator("#chat-clear").click()
+                await expect(page.locator("#chat-messages .message.user")).to_have_count(0)
+                await page.reload()
+                await expect(page.locator("#chat-messages .message.user")).to_have_count(0)
+                assert not await page.evaluate("Object.values(sessionStorage).some(v => v.includes('NORMAL_REFRESH'))")
+            page.on("dialog", lambda dialog: dialog.accept())
+            await ordinary_recovery(regular)
+            await ordinary_recovery(protected, locked=True)
+            fresh = await browser.new_context()
+            fresh_page = await fresh.new_page()
+            await fresh_page.goto(protected+"?topic=week-two")
+            await expect(fresh_page.locator("#unlock")).to_be_visible()
+            await fresh.close()
             await page.goto(reflections+"?topic=unknown")
             await expect(page.locator("#chat-status")).to_contain_text("This topic is not available")
             # Teacher opens the existing ordinary builder: generic features are
             # tucked into optional details, not a new required workflow.
             await page.goto(base)
-            await page.locator('input[name="username"]').fill(settings.dev_username)
-            await page.locator('input[name="password"]').fill(settings.dev_password)
+            await page.locator('form[action="/auth/local/login"] input[name="username"]').fill(settings.dev_username)
+            await page.locator('form[action="/auth/local/login"] input[name="password"]').fill(settings.dev_password)
             await page.locator('form[action="/auth/local/login"] button').click()
             await page.get_by_role("heading", name="Fictional ordinary", exact=True).click()
             await expect(page.locator("#bot-heading")).to_have_text("Fictional ordinary")

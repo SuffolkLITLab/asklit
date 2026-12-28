@@ -192,3 +192,28 @@ def test_workspace_converter_and_roundtrip(hosted,tmp_path):
     config["participant_feedback_rubric"] = "Reasoning"
     again, _ = read_workspace(workspace_yaml(config, settings, []), settings)
     assert again["transcript_download_enabled"] and again["participant_feedback_rubric"] == "Reasoning"
+
+
+def test_generic_full_history_authorized_and_no_private_fields(hosted):
+    from asklit.hosted.models import Conversation
+    from test_sharing import password_setup, unlock
+    bot, key = password_setup(hosted)
+    client = hosted[3]
+    grant, conv = unlock(hosted, bot)
+    path = f"/api/public/conversations/{conv['id']}"
+    auth = headers(conv)
+    assert client.post(path + "/messages", json={"message":"Fictional question", "request_id":"one"}, headers=auth).status_code == 200
+    result = client.get(path + "/history?full=true", headers=auth)
+    assert result.status_code == 200
+    data = result.json()
+    assert data["profile"] == "default" and not data["pending"] and not data["transcript_download_enabled"]
+    assert [m["role"] for m in data["messages"]] == ["user", "assistant"]
+    assert client.get(path + "/history?full=true").status_code == 404
+    with hosted[1].transaction() as db:
+        conversation = db.get(Conversation, conv["id"])
+        conversation.messages = conversation.messages + [{"role":"assistant","content":"reply","system_prompt":"private",
+            "sources":[],"tool_title":"Public tool","tool_links":[],"tool_used":"public-tool"}]
+    data = client.get(path + "/history?full=true", headers=auth).json()
+    assert "system_prompt" not in str(data) and data["messages"][-1]["tool_title"] == "Public tool"
+    client.patch(f"/api/bots/{bot['id']}/passwords/{key['id']}", json={"enabled":False}).raise_for_status()
+    assert client.get(path + "/history?full=true", headers=auth).status_code == 403

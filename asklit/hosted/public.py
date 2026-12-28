@@ -247,7 +247,7 @@ def public_router(settings, store, runtime):
         return conversation
 
     @router.get("/conversations/{conversation_id}/history")
-    def history(conversation_id: str, request: Request):
+    def history(conversation_id: str, request: Request, full: bool = False):
         with store.transaction() as db:
             conversation = authorized_conversation(db, conversation_id, request)
             revision = db.get(Revision, conversation.revision_id)
@@ -257,12 +257,15 @@ def public_router(settings, store, runtime):
             return JSONResponse(
                 {
                     "bot_id": conversation.bot_id,
-                    **({"profile": conversation.profile, "transcript_download_enabled": True,
+                    **({"profile": conversation.profile, "transcript_download_enabled": download,
                         "pending": conversation.busy_until > time.time(),
-                        "expires": conversation.expires} if download else {}),
+                        "expires": conversation.expires} if download or full else {}),
                     **({"participant_feedback": latest_feedback(conversation.messages)} if participant_feedback_enabled(revision.config) else {}),
                     "messages": [
-                        {"role": m["role"], "content": m["content"], **({"sources": m.get("sources", []) if show_sources else []} if download else {})}
+                        {"role": m["role"], "content": m["content"],
+                         **({"sources": m.get("sources", []) if show_sources else []} if download or full else {}),
+                         **({k: m[k] for k in ("tool_title", "tool_links", "tool_used", "guided_check_started")
+                             if k in m} if full else {})}
                         for m in conversation.messages
                         if m.get("role") in ("user", "assistant") and isinstance(m.get("content"), str)
                     ],
@@ -587,7 +590,9 @@ def public_router(settings, store, runtime):
                     {"role": "user", "content": result.get("voice_question") or body.message},
                     {"role": "assistant", "content": result["answer"],
                      **({"participant_feedback": result["participant_feedback"]} if "participant_feedback" in result else {}),
-                     **({"sources": result.get("sources", [])} if download and config.get("show_citations", True) else {})},
+                     **({"sources": result.get("sources", [])} if config.get("show_citations", True) else {}),
+                     **{k: result[k] for k in ("tool_title", "tool_links", "tool_used") if k in result},
+                     **({"guided_check_started": True} if result.get("guided_check") or result.get("tool_picker") else {})},
                 ]
                 conv.busy_until = 0
                 turn.status, turn.result = "succeeded", {k: v for k, v in result.items() if k != "voice_audio"}

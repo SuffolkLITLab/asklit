@@ -49,6 +49,15 @@ jobs:
         env:
           PYTHONPATH: .
           ASKLIT_BROWSER_QA: "1"
+          ASKLIT_SCREENSHOTS_DIR: /tmp/asklit-layout-review
+      - name: Upload review-only discussion screenshots
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: asklit-discussion-layout-screenshots
+          path: /tmp/asklit-layout-review/*.png
+          if-no-files-found: warn
+          retention-days: 14
 
   deploy-studio:
     if: github.ref == 'refs/heads/main'

@@ -6,6 +6,7 @@ import re
 import socket
 import threading
 import time
+from pathlib import Path
 
 import pytest
 
@@ -48,6 +49,8 @@ def test_browser_topics_transcripts_and_ten_participants(tmp_path):
                                "rationale": "Fictional feedback", "suggested_followup": "Explain a limitation."})
         if messages[-1]["content"].endswith("SLOW_REFRESH"):
             time.sleep(2)
+        if messages[-1]["content"].startswith("A guided interview"):
+            return "That is a useful distinction. Which facts would the interview need to ask for, and how would you check that its answer is accurate?"
         return "Fictional coach reply."
 
     app = create_app(settings, store, Runtime(
@@ -70,11 +73,11 @@ def test_browser_topics_transcripts_and_ten_participants(tmp_path):
                           transcript_download_enabled=downloadable,
                           participant_feedback_rubric="Give evidence of reasoning." if downloadable else "",
                           topic_details={"week-one": {"question": "Fictional question one"},
-                                         "week-two": {"question": "Fictional question two",
+                                         "week-two": {"question": "When would a guided interview be preferable to a general chatbot? Give a specific legal-service example and explain your reasoning.",
                                                       "readings": [{"label": "Fictional reading", "url": "https://example.test/reading"}]}})
             config["profiles"] = [
                 {"key": k, "label": label, "knowledgebase": k, "prompt": "Fictional coach"}
-                for k, label in [("week-one", "Week One"), ("week-two", "Week Two")]
+                for k, label in [("week-one", "Week One"), ("week-two", "Week Two · Comparing LLMs and guided interviews")]
             ]
             saved = client.put(f"/api/bots/{bot['id']}", json={"version": bot["version"], "config": config})
             assert saved.status_code == 200, saved.text
@@ -108,7 +111,7 @@ def test_browser_topics_transcripts_and_ten_participants(tmp_path):
                 context = await browser.new_context(accept_downloads=True)
                 page = await context.new_page()
                 await page.goto(reflections + "?topic=week-two")
-                await expect(page.locator("#topic-question-text")).to_have_text("Fictional question two")
+                await expect(page.locator("#topic-question-text")).to_have_text("When would a guided interview be preferable to a general chatbot? Give a specific legal-service example and explain your reasoning.")
                 await expect(page.locator("#topic-intro")).to_be_visible()
                 await expect(page.locator("#reflection-student-name")).to_be_hidden()
                 await expect(page.locator("#reflection-remember")).to_be_hidden()
@@ -157,11 +160,23 @@ def test_browser_topics_transcripts_and_ten_participants(tmp_path):
                 assert await layout_page.locator("#conversation-options").evaluate(
                     "(el) => el.getBoundingClientRect().top > document.getElementById('chat-question').getBoundingClientRect().bottom"
                 )
+                screenshots = os.getenv("ASKLIT_SCREENSHOTS_DIR")
+                if screenshots:
+                    folder = Path(screenshots)
+                    folder.mkdir(parents=True, exist_ok=True)
+                    size = "mobile" if viewport["width"] < 600 else "desktop"
+                    await layout_page.screenshot(path=str(folder / f"{size}-before-discussion.png"))
+                    await layout_page.locator("#chat-question").fill("A guided interview might help a tenant check eligibility for a service because it can ask for the necessary information in a predictable order.")
+                    await layout_page.locator("#chat-submit").click()
+                    await expect(layout_page.locator("#chat-messages .message.assistant")).to_contain_text("That is a useful distinction.")
+                    await expect(layout_page.locator("#reflection-feedback-summary")).to_contain_text("Looks complete")
+                    await layout_page.locator("#chat-question").scroll_into_view_if_needed()
+                    await layout_page.screenshot(path=str(folder / f"{size}-discussion.png"))
                 await layout.close()
             context = await browser.new_context()
             page = await context.new_page()
             await page.goto(regular+"?topic=week-two")
-            await expect(page.locator("#topic-question-text")).to_have_text("Fictional question two")
+            await expect(page.locator("#topic-question-text")).to_have_text("When would a guided interview be preferable to a general chatbot? Give a specific legal-service example and explain your reasoning.")
             await expect(page.locator("#transcript-resume-options")).to_be_hidden()
             await expect(page.locator("#chat-download")).to_have_text("Download transcript (PDF)")
             # Normal and protected AskLits now recover canonical history in the
@@ -171,7 +186,7 @@ def test_browser_topics_transcripts_and_ten_participants(tmp_path):
                 if locked:
                     await page.locator("#chat-password").fill("fictional-code")
                     await page.locator("#unlock button").click()
-                await expect(page.locator("#topic-question-text")).to_have_text("Fictional question two")
+                await expect(page.locator("#topic-question-text")).to_have_text("When would a guided interview be preferable to a general chatbot? Give a specific legal-service example and explain your reasoning.")
                 await page.locator("#chat-question").fill("NORMAL_REFRESH")
                 await page.locator("#chat-submit").click()
                 await expect(page.locator("#chat-messages .message.assistant").filter(has_text="Fictional coach reply.")).to_have_count(1)

@@ -590,7 +590,7 @@ def public_router(settings, store, runtime):
                     {"role": "user", "content": result.get("voice_question") or body.message},
                     {"role": "assistant", "content": result["answer"],
                      **({"participant_feedback": result["participant_feedback"]} if "participant_feedback" in result else {}),
-                     **({"sources": result.get("sources", [])} if config.get("show_citations", True) else {}),
+                     **({"sources": result["sources"]} if not body.voice and config.get("show_citations", True) and result.get("sources") else {}),
                      **{k: result[k] for k in ("tool_title", "tool_links", "tool_used") if k in result},
                      **({"guided_check_started": True} if result.get("guided_check") or result.get("tool_picker") else {})},
                 ]

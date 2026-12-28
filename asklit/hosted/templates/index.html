@@ -122,20 +122,36 @@
         <p id="upload-hint" class="muted">PDF, Word, text, Markdown or HTML · Up to 10 MB</p>
         <details><summary>Knowledge bases</summary><label>Knowledge base <input id="upload-kb" value="default" pattern="[a-z0-9-]+" required></label><button type="button" id="rename-kb" class="quiet">Rename knowledge base</button></details>
       </form>
+      <details><summary>Upload folders to existing knowledge bases</summary>
+        <p class="muted">Choose a parent folder containing one subfolder per existing knowledge base. Only supported documents in matching subfolders are included. Review the list before uploading.</p>
+        <input id="knowledge-folder" type="file" webkitdirectory multiple aria-label="Knowledge base folders">
+        <ul id="knowledge-folder-plan"></ul><p id="knowledge-folder-status" role="status" class="muted"></p>
+        <button id="knowledge-folder-upload" type="button" class="secondary" disabled>Upload listed documents</button>
+      </details>
       <div id="documents"></div>
     </div>
     <div id="tab-prompt" class="panel tab" hidden>
       <p class="muted"><a href="https://assemblyline.suffolklitlab.org/docs/asklits/studio-sources#write-instructions" target="_blank" rel="noopener">Help with instructions and topics</a></p>
       <label for="profile">Prompt name</label>
       <div class="toolbar prompt-toolbar"><select id="profile"></select><button id="add-profile" type="button" class="quiet">Add prompt</button><button id="prompt-examples" type="button" class="secondary">Start with an example</button></div>
+      <details id="topic-details-settings"><summary>Topic question and resources (optional)</summary>
+        <label>Discussion question or task<textarea id="topic-question" rows="3" maxlength="8000"></textarea></label>
+        <p class="muted">One resource link per line, optionally as Label | https://example.org/reading.</p>
+        <textarea id="topic-readings" rows="4" aria-label="Topic resource links"></textarea>
+      </details>
       <label>Instructions the AskLit AI should follow (prompt)<textarea id="prompt" rows="12" maxlength="30000" aria-describedby="prompt-help"></textarea></label>
       <p id="prompt-help" class="muted">This is the prompt to the AI. Describe its role, tasks, tone, and rules to guide how it responds.</p>
       <div class="actions">
         <button id="insert-today-token" type="button" class="quiet" aria-describedby="today-help">Insert today’s date</button>
         <span id="today-help" class="muted">Uses UTC. For a local date, use <code>{{ "{{today:America/New_York}}" }}</code>.</span>
       </div>
+      <details><summary>Participant feedback (optional)</summary>
+        <p class="muted">Define criteria for an additional AI feedback note after ordinary text-chat replies. Leave blank to turn feedback off. Feedback is advisory, not a grade.</p>
+        <label>Feedback rubric<textarea id="participant-feedback-rubric" rows="4" maxlength="8000"></textarea></label>
+      </details>
       <details><summary>Conversation starters for users</summary><p id="starters-help" class="muted">Pre-written messages users can click to start common interactions. Clicking a starter fills their message box so they can edit it and send. Write one message per line, in the user’s voice, such as “Help me understand my options.”</p><label>Suggested user messages<textarea id="starters" rows="3" aria-describedby="starters-help"></textarea></label></details>
       <details><summary>Prompt settings</summary>
+        <p id="topic-link" class="muted" hidden>Direct link after publishing: <code id="topic-url"></code> <button id="copy-topic-link" type="button" class="quiet">Copy link</button></p>
         <div class="grid"><label>Prompt name <input id="profile-label" maxlength="200"></label><label>Key <input id="profile-key" pattern="[a-z0-9-]+"></label><label>Knowledge base <input id="profile-kb" pattern="[a-z0-9-]+"></label></div>
         <fieldset aria-describedby="file-selection-hint">
           <legend>Connected files</legend>
@@ -145,14 +161,14 @@
         </fieldset>
         <p id="knowledge-hint" class="muted" role="status"></p><button id="remove-profile" class="quiet">Remove prompt</button>
       </details>
-      <section class="settings-section"><h2>File uploads</h2>
+      <section id="author-file-options" class="settings-section"><h2>File uploads</h2>
         <label class="choice"><input id="uploads-enabled" type="checkbox"><span>Allow files in chat</span></label>
         <div id="upload-prompt-group" hidden>
           <label>Prompt that the AI should apply to uploaded files<textarea id="upload-prompt" maxlength="4000" rows="3"></textarea></label>
           <p class="muted">Up to 3 files, 5 MB each, 40 PDF pages, and 30,000 extracted characters per conversation. Changes apply after publishing.</p>
         </div>
       </section>
-      <section class="settings-section"><h2>Tools and rules</h2>
+      <section id="author-tool-options" class="settings-section"><h2>Tools and rules</h2>
         <p class="muted">These settings apply to every prompt. Turning a feature off keeps your setup for later.</p>
         <div class="feature-setting">
           <div>
@@ -186,6 +202,10 @@
         </fieldset>
       </section>
       <section class="settings-section"><h2>What users see</h2>
+        <details><summary>Transcript options</summary>
+          <label class="choice"><input id="transcript-download-enabled" type="checkbox"><span>Direct PDF download and conversation recovery</span></label>
+          <p class="muted">For text-only chats. The participant can add an optional name to the PDF and resume on the same private browser until the conversation expires. Enabling this turns off voice, chat uploads, and interactive tools and rules; the normal print workflow remains available when disabled.</p>
+        </details>
         <label>Information to share with the user<textarea id="student-instructions" rows="8" maxlength="30000" aria-describedby="student-instructions-help"></textarea></label><p id="student-instructions-help" class="muted">Shown to users in the Instructions section above the chat. Use this for background, directions, or information they should read before starting.</p>
         <label>Opening message to the user<textarea id="welcome" rows="3" maxlength="2000" aria-describedby="welcome-help"></textarea></label><p id="welcome-help" class="muted">The assistant’s greeting, shown before the user sends a message and spoken when a voice conversation starts. Use it to welcome the user and invite their first response.</p>
         <label class="choice"><input id="show-citations" type="checkbox" checked><span>Show citations and reference excerpts to participants</span></label>

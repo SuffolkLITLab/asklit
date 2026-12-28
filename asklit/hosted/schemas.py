@@ -71,7 +71,26 @@ class SourceDetails(Strict):
         return str(TypeAdapter(HttpUrl).validate_python(value))
 
 
+class TopicReading(Strict):
+    label: str = Field(min_length=1, max_length=300)
+    url: HttpUrl
+
+
+class TopicDetails(Strict):
+    question: str = Field(default="", max_length=8000)
+    readings: list[TopicReading] = Field(default_factory=list, max_length=30)
+
+
+class TranscriptExport(Strict):
+    student_name: str = Field(default="", max_length=200)
+
+
 class BotConfig(Strict):
+    # Opt-in direct PDF export and recovery for text-only conversations.
+    transcript_download_enabled: bool = False
+    # General, optional advisory participant feedback for text chats.
+    participant_feedback_rubric: str = Field(default="", max_length=8000)
+    topic_details: dict[str, TopicDetails] = Field(default_factory=dict, max_length=20)
     # Unset on older drafts, where adding a tool or rule enabled it.
     tools_enabled: bool | None = None
     rules_enabled: bool | None = None
@@ -141,6 +160,13 @@ class BotConfig(Strict):
             raise ValueError("Choose unique IDs from the deployment tool registry.")
         if any(rule.key in BUILT_IN_CHECKS or rule.key in REGISTRY for rule in self.rules):
             raise ValueError("This rule ID is reserved for a built-in check.")
+        if self.transcript_download_enabled:
+            # Server-generated complete transcripts currently support text
+            # chats only. Keep tool and rule drafts saved but inactive.
+            self.tools_enabled = self.rules_enabled = self.uploads_enabled = False
+            self.voice_enabled = False
+            self.voice_mode = "browser"
+            self.voice_model = None
         active_rules = self.rules_enabled is not False and self.rules
         active_tools = self.tools_enabled is not False and (self.built_in_checks or self.registered_tools)
         if (active_rules or active_tools) and self.voice_enabled and self.voice_model and self.voice_mode in (None, "voice-to-voice"):

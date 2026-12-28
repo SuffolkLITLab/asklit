@@ -1,0 +1,194 @@
+"""Fictional coursework only: real API route, persistence, quotas and PDFs."""
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
+from io import BytesIO
+import json
+import re
+import sys
+import types
+from pypdf import PdfReader
+from fastapi.testclient import TestClient
+from unittest.mock import patch
+from asklit.hosted.models import Organization
+from asklit.hosted import runtime as runtime_module
+from asklit.hosted.portability import read_workspace, workspace_yaml
+from scripts.convert_reflection_readings import convert
+from test_api import new_bot, publish
+import yaml
+
+
+def reflection_bot(hosted):
+    settings, _, runtime, client, as_user, calls = hosted
+    bot = new_bot(hosted)
+    config = bot["config"]
+    config.update(transcript_download_enabled=True, participant_feedback_rubric="Assess the participant’s own reflection reasoning.", title="Fictional course", multiple_prompts=True,
+                  visible_profiles=["week-one", "week-two"], default_profile="week-one",
+                  topic_details={
+                      "week-one": {"question": "How should a guided interview work?",
+                                   "readings": [{"label": "Example reading", "url": "https://example.org/guide"}]},
+                      "week-two": {"question": "How would you test the interview?"}
+                  })
+    config["profiles"] = [
+        {"key": "week-one", "label": "Week one", "prompt": "Coach Week One", "knowledgebase": "week-one"},
+        {"key": "week-two", "label": "Week two", "prompt": "Coach Week Two", "knowledgebase": "week-two"},
+    ]
+
+    def completion(messages, preset):
+        calls.append(messages)
+        if messages[0]["content"].startswith("Evaluate the participant"):
+            return json.dumps({"complete": True, "confidence": .8, "rationale": "Specific evidence",
+                               "suggested_followup": "What is the limitation?"})
+        return "Fictional assistant reply."
+    runtime.completion = completion
+    saved = client.put(f"/api/bots/{bot['id']}", json={"version": bot["version"], "config": config})
+    assert saved.status_code == 200, saved.text
+    bot = saved.json()
+    assert not bot["config"]["voice_enabled"] and not bot["config"]["uploads_enabled"]
+    return bot, publish(hosted, bot)
+
+
+def start(client, bot, key):
+    response = client.post(f"/api/public/bots/{bot['id']}/conversations", json={"profile": key})
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def headers(conv):
+    return {"Authorization": "Bearer " + conv["token"]}
+
+
+def test_reflection_private_metadata_pdf_recovery_and_isolation(hosted):
+    bot, publication = reflection_bot(hosted)
+    client = hosted[3]
+    meta = client.get(f"/api/public/bots/{bot['id']}").json()
+    assert meta["transcript_download_enabled"] and meta["participant_feedback_enabled"]
+    assert [p["key"] for p in meta["profiles"]] == ["week-one", "week-two"]
+    assert meta["profiles"][0]["details"]["readings"][0]["label"] == "Example reading"
+    assert "Coach Week One" not in str(meta) and "model_preset" not in meta
+    # Alias redirect and OAuth next link preserve topic selection.
+    alias = client.get(f"/a/{bot['id']}?week=week-two", follow_redirects=False)
+    assert "week=week-two" in alias.headers["location"]
+    conv = start(client, bot, "week-one")
+    other = start(client, bot, "week-two")
+    route = f"/api/public/conversations/{conv['id']}"
+    assert client.get(route + "/history", headers=headers(other)).status_code == 404
+    assert client.post(route + "/transcript-pdf", json={}, headers=headers(other)).status_code == 404
+    assert client.post(route + "/transcript-pdf", json={}, headers=headers(conv)).status_code == 409
+    for i in range(3):
+        body = {"message": f"STUDENT_{i} café & <example>", "request_id": f"turn-{i}"}
+        result = client.post(route + "/messages", json=body, headers=headers(conv))
+        assert result.status_code == 200, result.text
+        assert result.json()["participant_feedback"]["complete"] is True
+        # Request-id replay cannot bill a second feedback or answer.
+        assert client.post(route + "/messages", json=body, headers=headers(conv)).json() == result.json()
+    assert len(hosted[5]) == 6
+    assert "Author-provided topic question or task: How should a guided interview work?" in hosted[5][0][0]["content"]
+    assert "Fictional assistant reply." not in hosted[5][3][-1]["content"]
+    history = client.get(route + "/history", headers=headers(conv)).json()
+    assert history["profile"] == "week-one" and len(history["messages"]) == 6
+    assert history["participant_feedback"]["complete"] is True
+    assert client.get(f"/api/public/conversations/{other['id']}/history", headers=headers(other)).json()["messages"] == []
+    pdf = client.post(route + "/transcript-pdf", json={"student_name": "Fictional Student"}, headers=headers(conv))
+    assert pdf.status_code == 200, pdf.text
+    assert pdf.headers["cache-control"] == "no-store"
+    text = "\n".join(page.extract_text() for page in PdfReader(BytesIO(pdf.content)).pages)
+    assert re.findall(r"^(Participant|Assistant):", text, re.M) == ["Participant", "Assistant"] * 3
+    assert all(text.count(f"STUDENT_{i}") == 1 for i in range(3))
+    assert "Fictional Student" in text and "Week one" in text and "café & <example>" in text
+    assert "Fictional Student" not in str(hosted[5])
+
+
+def test_ten_concurrent_participants_three_turns_and_full_pdfs(hosted):
+    bot, _ = reflection_bot(hosted)
+    barrier = Barrier(10)
+
+    def simulate(index):
+        with TestClient(hosted[3].app) as client:
+            conv = start(client, bot, "week-one")
+            endpoint = f"/api/public/conversations/{conv['id']}"
+            barrier.wait()
+            for i in range(3):
+                msg = f"QA{index:02d}TURN{i}"
+                response = client.post(endpoint + "/messages", json={"message": msg, "request_id": f"turn-{i}"}, headers=headers(conv))
+                assert response.status_code == 200, response.text
+            pdf = client.post(endpoint + "/transcript-pdf", json={}, headers=headers(conv))
+            assert pdf.status_code == 200
+            content = "\n".join(p.extract_text() for p in PdfReader(BytesIO(pdf.content)).pages)
+            assert re.findall(r"^(Participant|Assistant):", content, re.M) == ["Participant", "Assistant"] * 3
+            assert all(content.count(f"QA{index:02d}TURN{i}") == 1 for i in range(3))
+            assert not any(f"QA{other:02d}TURN" in content for other in range(10) if other != index)
+            recovered = client.get(endpoint + "/history", headers=headers(conv)).json()
+            assert len(recovered["messages"]) == 6
+            return conv["id"]
+
+    with ThreadPoolExecutor(max_workers=10) as pool:
+        ids = list(pool.map(simulate, range(10)))
+    assert len(set(ids)) == 10 and len(hosted[5]) == 60
+    with hosted[1].transaction() as db:
+        assert db.get(Organization, "school").calls == 60
+
+
+def test_general_rubric_optional_and_standard_chat_unchanged(hosted):
+    bot = new_bot(hosted)
+    normal = publish(hosted, bot)
+    client = hosted[3]
+    assert "transcript_download_enabled" not in client.get(f"/api/public/bots/{bot['id']}").json()
+    conv = start(client, bot, "default")
+    route = f"/api/public/conversations/{conv['id']}"
+    assert client.post(route + "/messages", json={"message": "Hello", "request_id": "one"}, headers=headers(conv)).status_code == 200
+    assert len(hosted[5]) == 1
+    assert client.post(route + "/transcript-pdf", json={}, headers=headers(conv)).status_code == 404
+    bot["config"]["participant_feedback_rubric"] = "Explain each decision."
+    r = client.put(f"/api/bots/{bot['id']}", json={"version": bot["version"], "config": bot["config"]})
+    assert r.status_code == 200, r.text
+    publish(hosted,r.json())
+    conv = start(client, bot, "default")
+    result = client.post(f"/api/public/conversations/{conv['id']}/messages",
+                         json={"message": "Practice interview", "request_id": "one"}, headers=headers(conv))
+    assert result.status_code == 200, result.text
+    assert len(hosted[5]) == 3 and "Explain each decision" in hosted[5][-1][0]["content"]
+    assert result.json()["participant_feedback"]["available"] is False
+    # Invalid evaluator output does not prevent the participant's answer.
+
+
+def test_shared_embedding_initializes_once_on_concurrent_cold_miss():
+    runtime_module._load_embedding_model.cache_clear()
+    creates = []
+    class FakeModel:
+        def __init__(self, name, **kwargs):
+            creates.append(name)
+        def encode(self, texts, **kwargs):
+            from numpy import array
+            return array([[1., 0.] for _ in texts])
+    fake = types.ModuleType("sentence_transformers")
+    fake.SentenceTransformer = FakeModel
+    barrier = Barrier(10)
+    def run(_):
+        barrier.wait()
+        return runtime_module.embed(["fictional"], "qa-model")
+    try:
+        with patch.dict(sys.modules, {"sentence_transformers": fake}), ThreadPoolExecutor(max_workers=10) as pool:
+            assert list(pool.map(run, range(10))) == [[[1., 0.]]] * 10
+        assert creates == ["qa-model"]
+    finally:
+        runtime_module._load_embedding_model.cache_clear()
+
+
+def test_workspace_converter_and_roundtrip(hosted,tmp_path):
+    settings = hosted[0]
+    for key in ("week-one","week-two"):
+        folder = tmp_path / key
+        folder.mkdir()
+        (folder / "metadata.yaml").write_text(yaml.safe_dump({
+            "title": key, "questions": ["Fictional question"], "prompt": "Coach",
+            "links": [{"label":"Reading","url":"https://example.org/guide"}]
+        }))
+        (folder / "guide.pdf").touch()
+    workspace, uploads = convert(tmp_path, ["week-one","week-two"], "Course", "default")
+    assert len(uploads)==2 and uploads[0]["knowledgebase"] != uploads[1]["knowledgebase"]
+    config, missing = read_workspace(yaml.safe_dump(workspace), settings)
+    assert config["transcript_download_enabled"] and config["model_preset"] == "default"
+    assert config["topic_details"]["week-two"]["question"] == "Fictional question"
+    config["participant_feedback_rubric"] = "Reasoning"
+    again, _ = read_workspace(workspace_yaml(config, settings, []), settings)
+    assert again["transcript_download_enabled"] and again["participant_feedback_rubric"] == "Reasoning"

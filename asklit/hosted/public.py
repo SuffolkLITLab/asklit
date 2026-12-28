@@ -7,12 +7,13 @@ import secrets
 import time
 
 from fastapi import APIRouter, WebSocket, HTTPException, Request, UploadFile, File
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from sqlalchemy import select
 
 from .models import User, Attachment, Bot, Organization, Conversation, RateBucket, Revision, Turn
 from .runtime import public_profiles, selected_documents
-from .schemas import AccessRequest, Message, StartChat
+from .schemas import AccessRequest, Message, StartChat, TranscriptExport
+from .participant_feedback import topic_details_for, feedback, latest_feedback, participant_feedback_enabled
 from .rules import ScreenInput, has_active_checks, rule_cards
 from .screening import screen
 from .chat_tools import ChatTools
@@ -96,8 +97,11 @@ def public_router(settings, store, runtime):
                 "profiles": [],
             }
         config = db.get(Revision, bot.published_id).config
+        download = bool(config.get("transcript_download_enabled"))
         return {
             **common,
+            **({"transcript_download_enabled": True} if download else {}),
+            **({"participant_feedback_enabled": True} if participant_feedback_enabled(config) else {}),
             "uploads": upload_metadata(config),
             "rule_checks": rule_cards(config, selected_tools(config, settings, bot.org_id, organization).values()),
             "rule_snapshot": bot.published_id,
@@ -112,6 +116,7 @@ def public_router(settings, store, runtime):
                     "key": p["key"],
                     "label": p["label"],
                     "conversation_starters": p["conversation_starters"],
+                    **({"details": topic_details_for(config, p["key"])} if topic_details_for(config, p["key"]) else {}),
                 }
                 for p in public_profiles(config)
             ],
@@ -245,17 +250,53 @@ def public_router(settings, store, runtime):
     def history(conversation_id: str, request: Request):
         with store.transaction() as db:
             conversation = authorized_conversation(db, conversation_id, request)
+            revision = db.get(Revision, conversation.revision_id)
+            download = revision.config.get("transcript_download_enabled", False)
+            bot = public_bot(db, conversation.bot_id)
+            show_sources = db.get(Revision, bot.published_id).config.get("show_citations", True)
             return JSONResponse(
                 {
                     "bot_id": conversation.bot_id,
+                    **({"profile": conversation.profile, "transcript_download_enabled": True,
+                        "pending": conversation.busy_until > time.time(),
+                        "expires": conversation.expires} if download else {}),
+                    **({"participant_feedback": latest_feedback(conversation.messages)} if participant_feedback_enabled(revision.config) else {}),
                     "messages": [
-                        {"role": m["role"], "content": m["content"]}
+                        {"role": m["role"], "content": m["content"], **({"sources": m.get("sources", []) if show_sources else []} if download else {})}
                         for m in conversation.messages
                         if m.get("role") in ("user", "assistant") and isinstance(m.get("content"), str)
                     ],
                 },
                 headers={"Cache-Control": "no-store"},
             )
+
+    @router.post("/conversations/{conversation_id}/transcript-pdf")
+    def transcript_pdf(conversation_id: str, body: TranscriptExport, request: Request):
+        from .transcript_pdf import build_transcript_pdf_bytes
+        with store.transaction() as db:
+            conversation = authorized_conversation(db, conversation_id, request)
+            revision = db.get(Revision, conversation.revision_id)
+            config = revision.config
+            if not config.get("transcript_download_enabled"):
+                raise HTTPException(404, "Direct transcript export is not enabled.")
+            if conversation.busy_until > time.time():
+                raise HTTPException(409, "Wait for the current reply before downloading.")
+            bot = public_bot(db, conversation.bot_id)
+            show_sources = db.get(Revision, bot.published_id).config.get("show_citations", True)
+            messages = [{**m, "sources": m.get("sources", []) if show_sources else []}
+                        for m in conversation.messages if m.get("role") in ("user", "assistant")]
+            if len(messages) < 2:
+                raise HTTPException(409, "Complete a discussion exchange before downloading.")
+            profile = next(p for p in config["profiles"] if p["key"] == conversation.profile)
+            title = config["title"] + " — " + profile["label"]
+            status = latest_feedback(messages) if participant_feedback_enabled(config) else None
+            filename = "transcript-" + conversation.profile + ".pdf"
+        # Generate outside the DB transaction, from a copy of the same saved snapshot.
+        pdf = build_transcript_pdf_bytes(title, messages, status, body.student_name)
+        return Response(pdf, media_type="application/pdf", headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
+        })
 
     @router.delete("/conversations/{conversation_id}")
     def forget(conversation_id: str, request: Request):
@@ -401,6 +442,9 @@ def public_router(settings, store, runtime):
             current_config = db.get(Revision, bot.published_id).config
             config = {**revision.config, "show_citations": current_config.get("show_citations", True)}
             docs = selected_documents(db, bot.id, revision.document_ids)
+            download = bool(config.get("transcript_download_enabled"))
+            if download and (body.voice or body.context is not None or body.paused_rule or attachments):
+                raise HTTPException(422, "Direct transcript export supports ordinary text chat only.")
             voice_model = None
             if body.voice:
                 org = db.get(Organization, bot.org_id)
@@ -424,8 +468,9 @@ def public_router(settings, store, runtime):
                     question=body.message, attachments=attachments, paused_rule=body.paused_rule,
                     throttle=lambda db: limit_session_creation(db, request, settings, namespace="rule-suggestions"),
                 )
+            feedback_requested = participant_feedback_enabled(config) and not body.voice and not (chat_tools and chat_tools.direct)
             if not chat_tools or not chat_tools.direct:
-                reserve_calls(db, bot.org_id, settings, audience="public")
+                reserve_calls(db, bot.org_id, settings, count=2 if feedback_requested else 1, audience="public")
             if body.voice:
                 reserve_speech(db, org, "chat:" + conversation.id, request, settings)
             conversation.turns += 1
@@ -466,6 +511,8 @@ def public_router(settings, store, runtime):
                     extra["chat_tools"] = chat_tools
                 with meter(store, bot, "public_chat"):
                     result = runtime.answer(config, docs, body.message, profile, history, **extra)
+                    if feedback_requested and not (result.get("guided_check") or result.get("tool_picker")):
+                        result["participant_feedback"] = feedback(runtime, config, profile, history, body.message)
             except Exception as exc:
                 with store.transaction() as db:
                     conv = db.scalar(
@@ -538,7 +585,9 @@ def public_router(settings, store, runtime):
                         return turn_error(403, "voice_disabled", "Voice settings changed. Send a new message.")
                 conv.messages = history + [
                     {"role": "user", "content": result.get("voice_question") or body.message},
-                    {"role": "assistant", "content": result["answer"]},
+                    {"role": "assistant", "content": result["answer"],
+                     **({"participant_feedback": result["participant_feedback"]} if "participant_feedback" in result else {}),
+                     **({"sources": result.get("sources", [])} if download and config.get("show_citations", True) else {})},
                 ]
                 conv.busy_until = 0
                 turn.status, turn.result = "succeeded", {k: v for k, v in result.items() if k != "voice_audio"}

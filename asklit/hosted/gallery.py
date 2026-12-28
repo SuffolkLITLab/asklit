@@ -173,16 +173,19 @@ def gallery_router(settings, store):
             opener = request.query_params.get("opener_origin", "")
             if opener not in settings.origins:
                 opener = ""
+            query = {"opener_origin": opener} if opener else {}
+            for key in ("topic", "week"):
+                value = request.query_params.get(key)
+                if value is not None:
+                    # Preserve deep links through aliases and sign-in. Browser
+                    # metadata still validates the key against visible profiles.
+                    query[key] = value[:101]
+            destination = canonical + ("?" + urlencode(query) if query else "")
             if request.url.path != canonical:
                 return RedirectResponse(
-                    canonical
-                    + ("?" + urlencode({"opener_origin": opener}) if opener else ""),
-                    status_code=308,
+                    destination, status_code=308,
                     headers={"Cache-Control": "no-store"},
                 )
-            destination = canonical + (
-                "?" + urlencode({"opener_origin": opener}) if opener else ""
-            )
             org = db.get(Organization, bot.org_id)
             return templates.TemplateResponse(
                 request=request,

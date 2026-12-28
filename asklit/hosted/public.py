@@ -283,22 +283,27 @@ def public_router(settings, store, runtime):
             conversation = authorized_conversation(db, conversation_id, request)
             revision = db.get(Revision, conversation.revision_id)
             config = revision.config
-            if not config.get("transcript_download_enabled"):
-                raise HTTPException(404, "Direct transcript export is not enabled.")
             if conversation.busy_until > time.time():
                 raise HTTPException(409, "Wait for the current reply before downloading.")
             bot = public_bot(db, conversation.bot_id)
             show_sources = db.get(Revision, bot.published_id).config.get("show_citations", True)
-            messages = [{**m, "sources": m.get("sources", []) if show_sources else []}
-                        for m in conversation.messages if m.get("role") in ("user", "assistant")]
+            messages = [
+                {**m, "sources": m.get("sources", []) if show_sources else [],
+                 "content": ("Guided check started. Interactive results not shared in chat are separate."
+                             if m.get("guided_check_started") else m["content"])}
+                for m in conversation.messages
+                if m.get("role") in ("user", "assistant") and isinstance(m.get("content"), str)
+            ]
             if len(messages) < 2:
                 raise HTTPException(409, "Complete a discussion exchange before downloading.")
             profile = next(p for p in config["profiles"] if p["key"] == conversation.profile)
             title = config["title"] + " — " + profile["label"]
+            organization_name = db.get(Organization, bot.org_id).name
+            bot_id = bot.id
             status = latest_feedback(messages) if participant_feedback_enabled(config) else None
             filename = "transcript-" + conversation.profile + ".pdf"
         # Generate outside the DB transaction, from a copy of the same saved snapshot.
-        pdf = build_transcript_pdf_bytes(title, messages, status, body.student_name)
+        pdf = build_transcript_pdf_bytes(title, messages, status, body.student_name, organization_name, bot_id)
         return Response(pdf, media_type="application/pdf", headers={
             "Content-Disposition": f'attachment; filename="{filename}"',
             "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
@@ -450,7 +455,7 @@ def public_router(settings, store, runtime):
             docs = selected_documents(db, bot.id, revision.document_ids)
             download = bool(config.get("transcript_download_enabled"))
             if download and (body.voice or body.context is not None or body.paused_rule or attachments):
-                raise HTTPException(422, "Direct transcript export supports ordinary text chat only.")
+                raise HTTPException(422, "Separate topic discussions support ordinary text chat only.")
             voice_model = None
             if body.voice:
                 org = db.get(Organization, bot.org_id)

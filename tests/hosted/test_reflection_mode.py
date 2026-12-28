@@ -140,7 +140,13 @@ def test_general_rubric_optional_and_standard_chat_unchanged(hosted):
     route = f"/api/public/conversations/{conv['id']}"
     assert client.post(route + "/messages", json={"message": "Hello", "request_id": "one"}, headers=headers(conv)).status_code == 200
     assert len(hosted[5]) == 1
-    assert client.post(route + "/transcript-pdf", json={}, headers=headers(conv)).status_code == 404
+    pdf = client.post(route + "/transcript-pdf", json={"student_name": "Fictional Participant"}, headers=headers(conv))
+    assert pdf.status_code == 200
+    assert pdf.headers["cache-control"] == "no-store"
+    contents = "\n".join(p.extract_text() for p in PdfReader(BytesIO(pdf.content)).pages)
+    assert "Hello" in contents and "Fictional Participant" in contents
+    assert "School" in contents and bot["id"] in contents
+    assert client.post(route + "/transcript-pdf", json={}).status_code == 404
     bot["config"]["participant_feedback_rubric"] = "Explain each decision."
     r = client.put(f"/api/bots/{bot['id']}", json={"version": bot["version"], "config": bot["config"]})
     assert r.status_code == 200, r.text
@@ -290,3 +296,18 @@ def test_shared_course_rubric_accepts_topic_relative_evidence():
     assert "reading passage or idea on reading weeks" in REFLECTION_RUBRIC
     assert "event or peer observations" in REFLECTION_RUBRIC
     assert "Do not require reading citations on observation weeks" in REFLECTION_RUBRIC
+
+
+def test_default_pdf_keeps_tool_and_reference_details_but_not_hidden_guided_state():
+    from asklit.hosted.transcript_pdf import build_transcript_pdf_bytes
+    data = build_transcript_pdf_bytes("Fictional bot", [
+        {"role": "user", "content": "What can I do?"},
+        {"role": "assistant", "content": "Fictional result", "tool_title": "Fictional tool",
+         "tool_links": [{"label": "Public resource", "url": "https://example.test/help"},
+                        {"label": "Unsafe link", "url": "javascript:alert(1)"}],
+         "sources": [{"title": "Reading", "page": 4, "url": "https://example.test/source"}]},
+    ], None)
+    content = "\n".join(page.extract_text() for page in PdfReader(BytesIO(data)).pages)
+    assert all(value in content for value in ["Fictional result", "Fictional tool", "Public resource",
+                                             "https://example.test/help", "Reading (p. 4)", "https://example.test/source"])
+    assert "Unsafe link" not in content and "javascript:" not in content

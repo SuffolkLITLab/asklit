@@ -64,11 +64,14 @@ def test_browser_topics_transcripts_and_ten_participants(tmp_path):
             bot = client.post("/api/bots", json={"title": title, "org_id": me["organizations"][0]["id"]}).json()
             config = bot["config"]
             config.update(multiple_prompts=True, default_profile="week-one",
+                          student_instructions="Read the assignment, write your own response, and download the PDF.",
+                          welcome="Share your own thinking about the topic.",
                           visible_profiles=["week-one", "week-two"],
                           transcript_download_enabled=downloadable,
                           participant_feedback_rubric="Give evidence of reasoning." if downloadable else "",
                           topic_details={"week-one": {"question": "Fictional question one"},
-                                         "week-two": {"question": "Fictional question two"}})
+                                         "week-two": {"question": "Fictional question two",
+                                                      "readings": [{"label": "Fictional reading", "url": "https://example.test/reading"}]}})
             config["profiles"] = [
                 {"key": k, "label": label, "knowledgebase": k, "prompt": "Fictional coach"}
                 for k, label in [("week-one", "Week One"), ("week-two", "Week Two")]
@@ -107,13 +110,23 @@ def test_browser_topics_transcripts_and_ten_participants(tmp_path):
                 await page.goto(reflections + "?topic=week-two")
                 await expect(page.locator("#topic-question-text")).to_have_text("Fictional question two")
                 await expect(page.locator("#topic-intro")).to_be_visible()
-                await page.locator("#reflection-student-name").fill(f"Fictional {index:02d}")
+                await expect(page.locator("#reflection-student-name")).to_be_hidden()
+                await expect(page.locator("#reflection-remember")).to_be_hidden()
+                await expect(page.locator("#reflection-feedback-panel")).to_be_hidden()
+                await expect(page.locator("#topic-resource-list")).to_be_hidden()
+                await page.locator("#student-instructions summary").click()
+                await expect(page.get_by_role("link", name="Fictional reading")).to_be_visible()
+                await page.locator("#student-instructions summary").click()
                 for turn in range(3):
                     await page.locator("#chat-question").fill(f"QA{index:02d}TURN{turn}")
                     await page.locator("#chat-submit").click()
                     await expect(page.locator("#chat-messages .message.assistant")
                                  .filter(has_text="Fictional coach reply.")).to_have_count(turn+1)
                 await expect(page.locator("#chat-download")).to_be_enabled()
+                await page.locator("#conversation-options summary").click()
+                await page.locator("#reflection-student-name").fill(f"Fictional {index:02d}")
+                await expect(page.locator("#chat-print")).to_be_enabled()
+                await page.locator("#conversation-options summary").click()
                 async with page.expect_download() as info:
                     await page.locator("#chat-download").click()
                 download = await info.value
@@ -132,12 +145,25 @@ def test_browser_topics_transcripts_and_ten_participants(tmp_path):
                 await context.close()
 
             await asyncio.gather(*(participant(i) for i in range(10)))
+            for viewport in ({"width": 430, "height": 900}, {"width": 1280, "height": 800}):
+                layout = await browser.new_context(viewport=viewport)
+                layout_page = await layout.new_page()
+                await layout_page.goto(reflections + "?topic=week-two")
+                await expect(layout_page.locator("#chat-question")).to_be_visible()
+                await expect(layout_page.locator("#conversation-options")).not_to_have_attribute("open", "")
+                assert await layout_page.locator("#chat-question").evaluate(
+                    "(el) => el.getBoundingClientRect().top < window.innerHeight - 60"
+                )
+                assert await layout_page.locator("#conversation-options").evaluate(
+                    "(el) => el.getBoundingClientRect().top > document.getElementById('chat-question').getBoundingClientRect().bottom"
+                )
+                await layout.close()
             context = await browser.new_context()
             page = await context.new_page()
             await page.goto(regular+"?topic=week-two")
             await expect(page.locator("#topic-question-text")).to_have_text("Fictional question two")
             await expect(page.locator("#transcript-resume-options")).to_be_hidden()
-            await expect(page.locator("#chat-download")).to_have_text("Save transcript as PDF")
+            await expect(page.locator("#chat-download")).to_have_text("Download transcript (PDF)")
             # Normal and protected AskLits now recover canonical history in the
             # same tab, including a reply committed after refresh started.
             async def ordinary_recovery(url, locked=False):
@@ -152,6 +178,19 @@ def test_browser_topics_transcripts_and_ten_participants(tmp_path):
                 await page.reload()
                 await expect(page.locator("#chat-messages .message.user")).to_have_text("NORMAL_REFRESH")
                 await expect(page.locator("#chat-download")).to_be_enabled()
+                async with page.expect_download() as info:
+                    await page.locator("#chat-download").click()
+                content = "\n".join(p.extract_text() for p in PdfReader(await (await info.value).path()).pages)
+                assert "NORMAL_REFRESH" in content
+                await page.route("**/transcript-pdf", lambda route: route.fulfill(status=503, json={"detail": "Fictional outage"}))
+                await page.locator("#chat-download").click()
+                await expect(page.locator("#chat-status")).to_contain_text("Print / save as PDF instead")
+                await expect(page.locator("#chat-print")).to_be_enabled()
+                await page.evaluate("window.print = () => { window.__testPrinted = true; }")
+                await page.locator("#chat-print").click()
+                assert await page.evaluate("window.__testPrinted === true")
+                await page.unroute("**/transcript-pdf")
+                await page.locator("#conversation-options summary").click()
                 await page.locator("#chat-question").fill("SLOW_REFRESH")
                 async with page.expect_request(lambda req: req.method == "POST" and req.url.endswith("/messages")):
                     await page.locator("#chat-submit").click()

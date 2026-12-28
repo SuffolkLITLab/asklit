@@ -86,7 +86,7 @@ class TranscriptExport(Strict):
 
 
 class BotConfig(Strict):
-    # Opt-in direct PDF export and recovery for text-only conversations.
+    # Opt-in independent, recoverable text-only conversations per topic; PDF export is universal.
     transcript_download_enabled: bool = False
     # General, optional advisory participant feedback for text chats.
     participant_feedback_rubric: str = Field(default="", max_length=8000)
@@ -161,8 +161,8 @@ class BotConfig(Strict):
         if any(rule.key in BUILT_IN_CHECKS or rule.key in REGISTRY for rule in self.rules):
             raise ValueError("This rule ID is reserved for a built-in check.")
         if self.transcript_download_enabled:
-            # Server-generated complete transcripts currently support text
-            # chats only. Keep tool and rule drafts saved but inactive.
+            # The opt-in independent topic recovery supports text chats only.
+            # Keep tool and rule drafts saved but inactive.
             self.tools_enabled = self.rules_enabled = self.uploads_enabled = False
             self.voice_enabled = False
             self.voice_mode = "browser"

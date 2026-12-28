@@ -19,17 +19,17 @@ optional capabilities are available to other AskLits:
   count toward existing allowances and metering. With no rubric there
   is no additional inference. Interactive tools, guided forms and voice
   are not evaluated as ordinary text answers.
-- **Direct PDF download and conversation recovery**, under Appearance →
+- **Separate text discussions by topic**, under Appearance →
   Transcript options, is an optional text-only feature. It disables chat
   uploads, voice, and interactive tools/rules (their draft definitions remain
-  saved). Each PDF is generated from the authorized, saved transcript after a
+  saved). All public chats have direct PDF download by default, with a browser-print fallback in Conversation options. Each PDF is generated from the authorized, saved transcript after a
   completed answer, includes optional feedback and the participant-supplied
   name, and is never stored on a web Machine. The name is sent only to the
   PDF endpoint, not the model. Opaque conversation capabilities are scoped to
   a bot and topic and can optionally be remembered on a private browser. The
   existing server expiry and access policy still apply; no additional
   instructor transcript access, student grading, or automatic Canvas upload
-  is introduced. Ordinary AskLits retain the existing print workflow. All public chats recover authorized server history after refreshing the same tab, including completed replies whose HTTP response was interrupted. Ordinary chats do not store transcripts or unlock credentials across browser sessions. Closing the tab ends ordinary browser recovery; additional remembering for downloadable transcripts is explicitly opt-in.
+  is introduced. Ordinary AskLits keep voice, uploads, tools, and the print fallback. PDFs include persisted chat text, cited sources and automatic tool links, not separate guided form states or uploaded files. All public chats recover authorized server history after refreshing the same tab, including completed replies whose HTTP response was interrupted. Ordinary chats do not store transcripts or unlock credentials across browser sessions. Closing the tab ends ordinary browser recovery; additional remembering for downloadable transcripts is explicitly opt-in.
 
 ## Import a course from the existing student reflections repository
 

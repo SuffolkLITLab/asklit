@@ -134,10 +134,12 @@
       <p class="muted"><a href="https://assemblyline.suffolklitlab.org/docs/asklits/studio-sources#write-instructions" target="_blank" rel="noopener">Help with instructions and topics</a></p>
       <label for="profile">Prompt name</label>
       <div class="toolbar prompt-toolbar"><select id="profile"></select><button id="add-profile" type="button" class="quiet">Add prompt</button><button id="prompt-examples" type="button" class="secondary">Start with an example</button></div>
-      <details id="topic-details-settings"><summary>Topic question and resources (optional)</summary>
-        <label>Discussion question or task<textarea id="topic-question" rows="3" maxlength="8000"></textarea></label>
-        <p class="muted">One resource link per line, optionally as Label | https://example.org/reading.</p>
-        <textarea id="topic-readings" rows="4" aria-label="Topic resource links"></textarea>
+      <details id="topic-details-settings"><summary>Topic question and participant reading links (optional)</summary>
+        <label>Discussion question or task<textarea id="topic-question" rows="3" maxlength="8000" aria-describedby="topic-question-help"></textarea></label>
+        <p id="topic-question-help" class="muted">Shown to participants and included in the AI prompt.</p>
+        <label for="topic-readings">Reading and reference links for participants</label>
+        <p id="topic-readings-help" class="muted">These links are displayed for participants to read before or during the discussion. AskLit does not fetch or index them. To give the AI access to their content, add the documents to this topic’s knowledge base. Enter one link per line, optionally as Label | https://example.org/reading.</p>
+        <textarea id="topic-readings" rows="4" aria-describedby="topic-readings-help"></textarea>
       </details>
       <label>Instructions the AskLit AI should follow (prompt)<textarea id="prompt" rows="12" maxlength="30000" aria-describedby="prompt-help"></textarea></label>
       <p id="prompt-help" class="muted">This is the prompt to the AI. Describe its role, tasks, tone, and rules to guide how it responds.</p>

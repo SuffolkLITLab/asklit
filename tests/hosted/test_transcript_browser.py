@@ -117,7 +117,9 @@ def test_browser_topics_transcripts_and_ten_participants(tmp_path):
                 await expect(page.locator("#reflection-remember")).to_be_hidden()
                 await expect(page.locator("#reflection-feedback-panel")).to_be_hidden()
                 await expect(page.locator("#topic-resource-list")).to_be_hidden()
+                await expect(page.locator("#student-instructions summary")).to_have_text("Instructions and reading links")
                 await page.locator("#student-instructions summary").click()
+                await expect(page.get_by_role("heading", name="Reading and reference links")).to_be_visible()
                 await expect(page.get_by_role("link", name="Fictional reading")).to_be_visible()
                 await page.locator("#student-instructions summary").click()
                 for turn in range(3):

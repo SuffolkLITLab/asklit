@@ -86,6 +86,9 @@ def test_reflection_private_metadata_pdf_recovery_and_isolation(hosted):
         assert client.post(route + "/messages", json=body, headers=headers(conv)).json() == replay
     assert len(hosted[5]) == 6
     assert "Author-provided topic question or task: How should a guided interview work?" in hosted[5][0][0]["content"]
+    # Participant links must not be injected into the coaching or evaluation model context.
+    assert "https://example.org/guide" not in str(hosted[5])
+    assert "Example reading" not in str(hosted[5])
     assert "Fictional assistant reply." not in hosted[5][3][-1]["content"]
     history = client.get(route + "/history", headers=headers(conv)).json()
     assert history["profile"] == "week-one" and len(history["messages"]) == 6

@@ -140,7 +140,7 @@ function renderTopicDetails() {
     else $("guided-privacy").before($("chat-opening"));
     instructions.hidden = !metadata.student_instructions && !list.children.length &&
       !(hasQuestion && metadata.welcome);
-    $("student-instructions-summary").textContent = list.children.length ? "Instructions and resources" : "Instructions";
+    $("student-instructions-summary").textContent = list.children.length ? "Instructions and reading links" : "Instructions";
     $("topic-intro").hidden = !hasQuestion;
   } else {
     $("chat-content").prepend(instructions, $("chat-opening"));

@@ -49,14 +49,6 @@ jobs:
         env:
           PYTHONPATH: .
           ASKLIT_BROWSER_QA: "1"
-          ASKLIT_SCREENSHOTS_DIR: qa-screenshots
-      - name: Upload synthetic interaction screenshots
-        uses: actions/upload-artifact@v4
-        with:
-          name: asklit-interaction-screenshots
-          path: qa-screenshots/
-          if-no-files-found: error
-          retention-days: 30
 
   deploy-studio:
     if: github.ref == 'refs/heads/main'

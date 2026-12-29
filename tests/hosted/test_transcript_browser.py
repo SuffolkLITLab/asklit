@@ -290,7 +290,7 @@ def test_browser_topics_transcripts_and_ten_participants(tmp_path):
             await page.get_by_role("heading", name="Fictional ordinary", exact=True).click()
             await expect(page.locator("#bot-heading")).to_have_text("Fictional ordinary")
             await page.locator('[data-tab="prompt"]').click()
-            await page.locator("#shared-participant-settings summary").click()
+            await page.locator("#shared-participant-settings > summary").click()
             await expect(page.locator("#student-instructions")).to_be_visible()
             await expect(page.locator("#welcome")).to_be_hidden()
             if os.getenv("ASKLIT_SCREENSHOTS_DIR"):

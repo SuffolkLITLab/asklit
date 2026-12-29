@@ -49,15 +49,6 @@ jobs:
         env:
           PYTHONPATH: .
           ASKLIT_BROWSER_QA: "1"
-          ASKLIT_SCREENSHOTS_DIR: "${{ runner.temp }}/asklit-simple-layout"
-      - name: Upload fictional interface screenshots
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: asklit-simplified-layout-screenshots
-          path: "${{ runner.temp }}/asklit-simple-layout/*.png"
-          if-no-files-found: ignore
-          retention-days: 14
 
   deploy-studio:
     if: github.ref == 'refs/heads/main'

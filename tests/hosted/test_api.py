@@ -639,8 +639,7 @@ def test_studio_editor_tab_order_and_section_layout(hosted):
     assert tools.isdisjoint(prompt_ids + parser.tab_ids["tab-rules"])
     assert "preview-rule-check" in parser.tab_ids["tab-chat"]
     assert "prompt-examples-dialog" in parser.all_ids
-    assert "student-instructions" not in prompt_ids
-    assert "welcome" not in prompt_ids
+    assert {"student-instructions", "welcome", "topic-participant-instructions"} <= set(prompt_ids)
 
     appearance_ids = parser.tab_ids["tab-appearance"]
     for required in (
@@ -649,8 +648,7 @@ def test_studio_editor_tab_order_and_section_layout(hosted):
         "default-profile",
         "multiple-prompts",
         "visible-profiles",
-        "student-instructions",
-        "welcome",
+        "transcript-download-enabled",
         "show-citations",
         "footer",
         "instructor-notes",

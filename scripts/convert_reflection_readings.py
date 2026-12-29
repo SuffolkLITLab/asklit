@@ -61,10 +61,10 @@ def convert(readings, weeks, title, model_preset=None):
     workspace = {"asklit_workspace": {
         "schema_version": 1,
         "app_config": {
-            "app": {"title": title, "welcome_message": "Share your own thinking about the assigned topic.",
+            "app": {"title": title, "welcome_message": "",
                     "student_instructions": "Follow the course reflection instructions. Download the full discussion PDF and upload it to your course site."},
             "prompt_profiles": profiles,
-            "hosted_presentation": {"transcript_download_enabled": True, "topic_details": assignments,
+            "hosted_presentation": {"transcript_download_enabled": True, "voice_enabled": False, "uploads_enabled": False, "topic_details": assignments,
                 "participant_feedback_rubric": REFLECTION_RUBRIC, "model_preset": model_preset,
                 "student_instructions": "Follow the course reflection instructions. Download the full discussion PDF and upload it to your course site.",
                 "default_profile": weeks[0], "multiple_prompts": len(weeks) > 1, "visible_profiles": weeks},

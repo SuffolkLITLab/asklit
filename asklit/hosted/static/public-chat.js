@@ -106,12 +106,7 @@ function renderTopicDetails() {
   $("topic-title").hidden = active && !$("chat-profile-label").hidden;
   $("public-chat").classList.toggle("discussion-layout", active);
   $("chat-question").placeholder = active ? "Share your thoughts…" : "";
-  if (active) {
-    $("student-instructions").open = false;
-    $("conversation-secondary-actions").append($("chat-clear"));
-  } else {
-    $("chat-send").querySelector(".actions").append($("chat-clear"));
-  }
+  if (active) $("student-instructions").open = false;
   if (!metadata?.participant_feedback_enabled) reflectionFeedback(null);
   $("reflection-retention").textContent = "Use only on a private browser. Discussions expire after " +
     metadata.retention_days + " days. Download the transcript before leaving.";
@@ -130,60 +125,6 @@ function renderTopicDetails() {
   } else {
     $("chat-content").prepend(instructions, $("chat-opening"));
     instructions.hidden = !copy;
-  }
-  if (active) {
-    $("chat-voice-toggle").hidden = true;
-    $("chat-voice-panel").hidden = true;
-    $("chat-download").disabled = busy || reflectionPending || transcript.length < 2;
-  }
-}
-async function restoreReflection() {
-  reflectionPending = false;
-  const value = storedReflection();
-  if (!value?.session?.id || !value.session.token) return;
-  session = value.session;
-  saved = value.saved === true;
-  $("reflection-remember").checked = value.remembered === true;
-  setBusy(true);
-  try {
-    const path = `/api/public/conversations/${session.id}/history`;
-    let result = await request(path, "GET", undefined, session.token);
-    for (let i = 0; result.pending && i < 15; i++) {
-      $("chat-status").textContent = "Your reply is being prepared…";
-      await new Promise(resolve => setTimeout(resolve, 1000));
-      result = await request(path, "GET", undefined, session.token);
-    }
-    if (!result.transcript_download_enabled || result.bot_id !== botId || result.profile !== $("chat-profile").value)
-      throw Object.assign(new Error("This saved conversation does not match the week."), {status: 404});
-    transcript = result.messages.map(m => ({role: m.role, text: m.content, sources: m.sources || []}));
-    if (value.count !== transcript.length) saved = false;
-    const log = $("chat-messages");
-    log.setAttribute("aria-busy", "true");
-    log.replaceChildren();
-    for (const m of transcript) append(m.role, m.text, m.sources);
-    log.removeAttribute("aria-busy");
-    reflectionFeedback(transcript.length ? result.participant_feedback : null);
-    reflectionPending = result.pending;
-    $("chat-status").textContent = result.pending ? "A reply is still in progress. Reload shortly before downloading." : "";
-    if (result.pending) {
-      setBusy(false);
-      $("chat-download").disabled = true;
-      return;
-    }
-    rememberReflection();
-  } catch (e) {
-    if ([403, 404].includes(e.status)) {
-      removeReflectionStorage();
-      session = null;
-      transcript = [];
-      $("chat-status").textContent = "The saved discussion is no longer available. Start a new one.";
-    } else {
-      reflectionPending = true;
-      report(e);
-      $("chat-status").textContent = "Could not restore the conversation. Reload to try again.";
-    }
-  } finally {
-    setBusy(false);
   }
 }
 async function downloadTranscript() {
@@ -239,11 +180,16 @@ function forgetTranscript() {
   else try { sessionStorage.removeItem(chatStoreKey()); } catch {}
 }
 async function restore() {
-  if (metadata?.transcript_download_enabled) return restoreReflection();
+  const separate = !!metadata?.transcript_download_enabled;
   let value;
-  try { value = JSON.parse(sessionStorage.getItem(chatStoreKey()) || "null"); } catch {}
+  if (separate) {
+    value = storedReflection();
+    $("reflection-remember").checked = value?.remembered === true;
+  } else {
+    try { value = JSON.parse(sessionStorage.getItem(chatStoreKey()) || "null"); } catch {}
+  }
   if (!value?.session?.id || !value.session.token) return;
-  if ([...$("chat-profile").options].some(o => o.value === value.profile)) {
+  if (!separate && [...$("chat-profile").options].some(o => o.value === value.profile)) {
     $("chat-profile").value = value.profile;
     renderTopicDetails();
     renderStarters();
@@ -260,7 +206,7 @@ async function restore() {
       await new Promise(resolve => setTimeout(resolve, 1000));
       result = await request(path, "GET", undefined, session.token);
     }
-    if (result.bot_id !== botId || result.profile !== $("chat-profile").value)
+    if (result.bot_id !== botId || result.profile !== $("chat-profile").value || (separate && !result.transcript_download_enabled))
       throw Object.assign(new Error("This saved conversation does not match this topic."), {status: 404});
     // Older browser caches included the transcript; use only matching legacy
     // presentation fields, never unverified text or hidden citations.
@@ -670,6 +616,7 @@ $("chat-clear").onclick = async () => {
     retry = null;
     attachments = [];
     forgetTranscript();
+    $("reflection-student-name").value = "";
     renderFiles();
     $("chat-messages").replaceChildren();
     chatVoice.setAnswer("");
@@ -681,6 +628,7 @@ $("chat-clear").onclick = async () => {
       retry = null;
       attachments = [];
       forgetTranscript();
+      $("reflection-student-name").value = "";
       renderFiles();
       $("chat-messages").replaceChildren();
     chatVoice.setAnswer("");
@@ -709,12 +657,21 @@ $("chat-profile").onchange = async () => {
   url.searchParams.set("topic", $("chat-profile").value);
   history.replaceState(null, "", url);
   $("conversation-options").open = false;
-  // Changing weeks never clears the previous saved conversation.
+  // Topic-specific guided UI and attachments must never follow the old topic.
+  AskLitChecks.reset($("public-rule-check"));
+  chatVoice.setAnswer("");
+  attachments = [];
+  $("chat-file").value = "";
+  $("chat-question").value = "";
+  $("chat-error").textContent = "";
+  // Changing topics never deletes the previous saved conversation.
   transcript = []; session = null; retry = null; saved = true; reflectionPending = false;
   $("chat-messages").replaceChildren(); reflectionFeedback(null);
   $("chat-status").textContent = "";
   renderTopicDetails();
-  await restoreReflection();
+  renderFiles();
+  setBusy(false);
+  await restore();
 };
 async function voiceSession() {
   if (!session) {

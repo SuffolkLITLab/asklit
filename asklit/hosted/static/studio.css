@@ -1343,3 +1343,9 @@ button.lookup-preview:is(:hover,:focus-visible) { border-color: currentColor; ba
   .discussion-layout h1 { font-size: 1.4rem; }
   .discussion-layout .publisher-notice { font-size: .78rem; }
 }
+
+/* Keep voluntary transcript identity visible without adding a second card. */
+.participant-name { display: flex; align-items: baseline; gap: .4rem .6rem; flex-wrap: wrap; margin: .5rem 0 .7rem; font-size: .9rem; }
+.participant-name label { margin: 0; }
+.participant-name input { margin: 0; width: min(100%, 15rem); padding: .35rem .5rem; }
+.participant-name .muted { font-size: .8rem; }

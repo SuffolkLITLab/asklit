@@ -142,9 +142,6 @@ function renderTopicEditor() {
 }
 function syncTranscriptOptions() {
   const active = transcriptDownloadEnabled();
-  $("author-file-options").hidden = active;
-  $("author-tool-options").hidden = active;
-  authorVoicePanel.hidden = active;
   $("export-bundle").hidden = active || !!$("participant-feedback-rubric").value.trim();
   for (const name of ["tools", "rules"]) syncFeatureTab(name);
   renderTopicLink();
@@ -914,7 +911,7 @@ async function openBot(id) {
   );
 }
 function syncFeatureTab(name) {
-  const enabled = !transcriptDownloadEnabled() && $(name + "-enabled").checked;
+  const enabled = $(name + "-enabled").checked;
   document.querySelector(`[data-tab="${name}"]`).hidden = !enabled;
   $("open-" + name).hidden = !enabled;
   $("feature-model-note").hidden = !$("tools-enabled").checked && !$("rules-enabled").checked;

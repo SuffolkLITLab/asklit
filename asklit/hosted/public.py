@@ -453,9 +453,6 @@ def public_router(settings, store, runtime):
             current_config = db.get(Revision, bot.published_id).config
             config = {**revision.config, "show_citations": current_config.get("show_citations", True)}
             docs = selected_documents(db, bot.id, revision.document_ids)
-            download = bool(config.get("transcript_download_enabled"))
-            if download and (body.voice or body.context is not None or body.paused_rule or attachments):
-                raise HTTPException(422, "Separate topic discussions support ordinary text chat only.")
             voice_model = None
             if body.voice:
                 org = db.get(Organization, bot.org_id)

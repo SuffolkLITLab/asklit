@@ -63,7 +63,7 @@ def test_browser_topics_transcripts_and_ten_participants(tmp_path):
         me = client.get("/api/me").json()
         client.headers["x-csrf-token"] = me["csrf"]
 
-        def seed(title, downloadable, protected=False):
+        def seed(title, downloadable, protected=False, capabilities=False):
             bot = client.post("/api/bots", json={"title": title, "org_id": me["organizations"][0]["id"]}).json()
             config = bot["config"]
             config.update(multiple_prompts=True, default_profile="week-one",
@@ -71,6 +71,7 @@ def test_browser_topics_transcripts_and_ten_participants(tmp_path):
                           welcome="Share your own thinking about the topic.",
                           visible_profiles=["week-one", "week-two"],
                           transcript_download_enabled=downloadable,
+                          voice_enabled=not downloadable or capabilities, uploads_enabled=capabilities,
                           participant_feedback_rubric="Give evidence of reasoning." if downloadable else "",
                           topic_details={"week-one": {"question": "Fictional question one"},
                                          "week-two": {"question": "When would a guided interview be preferable to a general chatbot? Give a specific legal-service example and explain your reasoning.",
@@ -94,6 +95,7 @@ def test_browser_topics_transcripts_and_ten_participants(tmp_path):
         reflections = seed("Fictional course", True)
         regular = seed("Fictional ordinary", False)
         protected = seed("Fictional protected", False, protected=True)
+        flexible = seed("Fictional independent topics", True, capabilities=True)
 
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
     thread = threading.Thread(target=server.run, daemon=True)
@@ -113,7 +115,9 @@ def test_browser_topics_transcripts_and_ten_participants(tmp_path):
                 await page.goto(reflections + "?topic=week-two")
                 await expect(page.locator("#topic-question-text")).to_have_text("When would a guided interview be preferable to a general chatbot? Give a specific legal-service example and explain your reasoning.")
                 await expect(page.locator("#topic-intro")).to_be_visible()
-                await expect(page.locator("#reflection-student-name")).to_be_hidden()
+                await expect(page.locator("#reflection-student-name")).to_be_visible()
+                assert await page.locator("#reflection-student-name").evaluate("(el) => el.getBoundingClientRect().top < document.getElementById('chat-question').getBoundingClientRect().top")
+                await page.locator("#reflection-student-name").fill(f"Fictional {index:02d}")
                 await expect(page.locator("#reflection-remember")).to_be_hidden()
                 await expect(page.locator("#reflection-feedback-panel")).to_be_hidden()
                 await expect(page.locator("#topic-resource-list")).to_have_count(0)
@@ -130,7 +134,6 @@ def test_browser_topics_transcripts_and_ten_participants(tmp_path):
                                  .filter(has_text="Fictional coach reply.")).to_have_count(turn+1)
                 await expect(page.locator("#chat-download")).to_be_enabled()
                 await page.locator("#conversation-options summary").click()
-                await page.locator("#reflection-student-name").fill(f"Fictional {index:02d}")
                 await expect(page.locator("#chat-print")).to_be_enabled()
                 await page.locator("#conversation-options summary").click()
                 async with page.expect_download() as info:
@@ -141,8 +144,10 @@ def test_browser_topics_transcripts_and_ten_participants(tmp_path):
                 assert all(content.count(f"QA{index:02d}TURN{i}")==1 for i in range(3))
                 assert f"Fictional {index:02d}" in content
                 assert not any(f"QA{other:02d}TURN" in content for other in range(10) if other != index)
+                assert not await page.evaluate("(name) => [...Object.values(sessionStorage), ...Object.values(localStorage)].some(v => v.includes(name))", f"Fictional {index:02d}")
                 await page.reload()
                 await expect(page.locator("#chat-messages .message.user")).to_have_count(3)
+                await expect(page.locator("#reflection-student-name")).to_have_value("")
                 await page.locator("#chat-profile").select_option("week-one")
                 await expect(page.locator("#topic-question-text")).to_have_text("Fictional question one")
                 await expect(page.locator("#chat-messages .message.user")).to_have_count(0)
@@ -220,6 +225,7 @@ def test_browser_topics_transcripts_and_ten_participants(tmp_path):
                 await expect(page.locator("#chat-messages .message.user")).to_have_count(2)
                 await expect(page.locator("#chat-messages .message.assistant")).to_have_count(2)
                 await expect(page.locator("#chat-messages .message.user").last).to_have_text("SLOW_REFRESH")
+                await page.locator("#conversation-options summary").click()
                 await page.locator("#chat-clear").click()
                 await expect(page.locator("#chat-messages .message.user")).to_have_count(0)
                 await page.reload()
@@ -228,6 +234,28 @@ def test_browser_topics_transcripts_and_ten_participants(tmp_path):
             page.on("dialog", lambda dialog: dialog.accept())
             await ordinary_recovery(regular)
             await ordinary_recovery(protected, locked=True)
+            await page.goto(flexible + "?topic=week-one")
+            await expect(page.locator("#chat-attach")).to_be_visible()
+            await expect(page.locator("#chat-voice-toggle")).to_be_visible()
+            await page.locator("#chat-file").set_input_files({"name": "fictional.txt", "mimeType": "text/plain", "buffer": b"Only topic one"})
+            await expect(page.locator("#chat-files")).to_contain_text("fictional.txt")
+            await page.locator("#chat-question").fill("TOPIC_ONE_WITH_FILE")
+            await page.locator("#chat-submit").click()
+            await expect(page.locator("#chat-messages .message.assistant")).to_have_count(1)
+            await page.locator("#chat-profile").select_option("week-two")
+            await expect(page.locator("#chat-files")).not_to_contain_text("fictional.txt")
+            await expect(page.locator("#chat-messages .message.user")).to_have_count(0)
+            await page.locator("#chat-question").fill("TOPIC_TWO_NO_FILE")
+            await page.locator("#chat-submit").click()
+            await expect(page.locator("#chat-messages .message.assistant")).to_have_count(1)
+            await page.locator("#chat-profile").select_option("week-one")
+            await expect(page.locator("#chat-files")).to_contain_text("fictional.txt")
+            await expect(page.locator("#chat-messages .message.user")).to_have_text("TOPIC_ONE_WITH_FILE")
+            await expect(page.locator("#chat-profile")).to_be_enabled()
+            await page.reload()
+            await expect(page.locator("#chat-files")).to_contain_text("fictional.txt")
+            await expect(page.locator("#chat-messages .message.user")).to_have_text("TOPIC_ONE_WITH_FILE")
+
             await page.goto(reflections + "?topic=week-one")
             await page.locator("#chat-question").fill("ADVISORY_PENDING")
             await page.locator("#chat-submit").click()
@@ -262,6 +290,11 @@ def test_browser_topics_transcripts_and_ten_participants(tmp_path):
             await page.get_by_role("heading", name="Fictional ordinary", exact=True).click()
             await expect(page.locator("#bot-heading")).to_have_text("Fictional ordinary")
             await page.locator('[data-tab="prompt"]').click()
+            await page.locator("#shared-participant-settings summary").click()
+            await expect(page.locator("#student-instructions")).to_be_visible()
+            await expect(page.locator("#welcome")).to_be_hidden()
+            if os.getenv("ASKLIT_SCREENSHOTS_DIR"):
+                await page.locator("#shared-participant-settings").screenshot(path=str(Path(os.environ["ASKLIT_SCREENSHOTS_DIR"]) / "builder-shared-instructions.png"))
             await page.locator("#topic-details-settings summary").click()
             await expect(page.get_by_label("Additional participant instructions for this topic")).to_be_visible()
             await expect(page.locator("#topic-readings")).to_have_count(0)
@@ -273,8 +306,10 @@ def test_browser_topics_transcripts_and_ten_participants(tmp_path):
             await expect(page.get_by_role("link", name="shared course instructions")).to_be_visible()
             await page.locator('[data-tab="appearance"]').click()
             await expect(page.locator("#transcript-download-enabled")).not_to_be_checked()
-            if os.getenv("ASKLIT_SCREENSHOTS_DIR"):
-                await page.locator("section.settings-section").filter(has=page.get_by_role("heading", name="What users see")).screenshot(path=str(Path(os.environ["ASKLIT_SCREENSHOTS_DIR"]) / "builder-shared-instructions.png"))
+            await page.locator("#transcript-download-enabled").check()
+            await page.locator('[data-tab="prompt"]').click()
+            await expect(page.locator("#uploads-enabled")).to_be_visible()
+            await expect(page.locator("#tools-enabled")).to_be_visible()
             await context.close()
             await browser.close()
     try:

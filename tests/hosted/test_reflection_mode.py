@@ -21,7 +21,7 @@ def reflection_bot(hosted):
     settings, _, runtime, client, as_user, calls = hosted
     bot = new_bot(hosted)
     config = bot["config"]
-    config.update(transcript_download_enabled=True, participant_feedback_rubric="Assess the participant’s own reflection reasoning.", title="Fictional course", multiple_prompts=True,
+    config.update(transcript_download_enabled=True, voice_enabled=False, uploads_enabled=False, tools_enabled=False, rules_enabled=False, participant_feedback_rubric="Assess the participant’s own reflection reasoning.", title="Fictional course", multiple_prompts=True,
                   visible_profiles=["week-one", "week-two"], default_profile="week-one",
                   student_instructions="Shared participant direction: [Course](https://example.org/course)",
                   topic_details={
@@ -340,3 +340,33 @@ def test_legacy_topic_readings_migrate_without_loss():
     assert topic_details_for(config, "week-one") == new
     assert TopicDetails.model_validate(new).model_dump(mode="json") == new
     assert "readings" in config["topic_details"]["week-one"]
+
+
+def test_separate_topics_can_use_independent_capabilities(hosted):
+    bot = new_bot(hosted)
+    config = bot["config"]
+    config.update(transcript_download_enabled=True, voice_enabled=True,
+                  uploads_enabled=True, tools_enabled=True, rules_enabled=False,
+                  multiple_prompts=True, default_profile="default",
+                  visible_profiles=["default", "other"])
+    config["profiles"].append({"key": "other", "label": "Other", "prompt": "Other prompt", "knowledgebase": "default"})
+    client = hosted[3]
+    saved = client.put(f"/api/bots/{bot['id']}", json={"version": bot["version"], "config": config})
+    assert saved.status_code == 200, saved.text
+    bot = saved.json()
+    assert all(bot["config"][key] for key in ("voice_enabled", "uploads_enabled", "tools_enabled", "transcript_download_enabled"))
+    publish(hosted, bot)
+    meta = client.get(f"/api/public/bots/{bot['id']}").json()
+    assert meta["uploads"]["enabled"] and meta["transcript_download_enabled"]
+    first, second = start(client, bot, "default"), start(client, bot, "other")
+    one = f"/api/public/conversations/{first['id']}"
+    two = f"/api/public/conversations/{second['id']}"
+    upload = client.post(one + "/attachments", files={"file": ("fictional.txt", b"Topic one source")}, headers=headers(first))
+    assert upload.status_code == 200, upload.text
+    assert client.get(two + "/attachments", headers=headers(second)).json() == []
+    assert client.post(one + "/messages", json={"message": "First topic", "request_id": "one"}, headers=headers(first)).status_code == 200
+    assert client.post(two + "/messages", json={"message": "Second topic", "request_id": "two"}, headers=headers(second)).status_code == 200
+    for route, conv, key, answer in ((one, first, "default", "First topic"), (two, second, "other", "Second topic")):
+        data = client.get(route + "/history?full=true", headers=headers(conv)).json()
+        assert data["profile"] == key and data["messages"][0]["content"] == answer
+    assert client.get(one + "/history?full=true", headers=headers(second)).status_code == 404

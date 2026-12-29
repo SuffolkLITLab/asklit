@@ -6,7 +6,7 @@ optional capabilities are available to other AskLits:
 
 - **Topic question and instructions**, under the Prompt tab, supplies a
   participant-visible task plus optional topic-specific participant instructions.
-  Shared participant instructions (Appearance) apply to every topic, and the
+  Shared participant instructions in the same Instructions tab apply to every topic, and the
   additional topic instructions appear in the same Instructions disclosure.
   Both support safe Markdown links: `[Reading](https://example.org/reading)`.
   The task is also passed to the AI; participant instructions and links are
@@ -26,13 +26,13 @@ optional capabilities are available to other AskLits:
   count toward existing allowances and metering. With no rubric there
   is no additional inference. Interactive tools, guided forms and voice
   are not evaluated as ordinary text answers.
-- **Separate text discussions by topic**, under Appearance →
-  Transcript options, is an optional text-only feature. It disables chat
-  uploads, voice, and interactive tools/rules (their draft definitions remain
-  saved). All public chats have direct PDF download by default, with a browser-print fallback in Conversation options. Each PDF is generated from the authorized, saved transcript after a
+- **Keep a separate conversation for each topic**, under Appearance →
+  Prompts shown to participants, is independent of voice, uploads and tools.
+  The course converter explicitly turns these capabilities off; other bots
+  may enable them independently. All public chats have direct PDF download by default, with a browser-print fallback in Conversation options. Each PDF is generated from the authorized, saved transcript after a
   completed answer, includes optional feedback and the participant-supplied
-  name, and is never stored on a web Machine. The name is sent only to the
-  PDF endpoint, not the model. Opaque conversation capabilities are scoped to
+  name (optional, visible above chat), and is never stored on a web Machine. The name is sent only to the
+  PDF endpoint, not the model, and is not stored in browser recovery. Opaque conversation capabilities are scoped to
   a bot and topic and can optionally be remembered on a private browser. The
   existing server expiry and access policy still apply; no additional
   instructor transcript access, student grading, or automatic Canvas upload

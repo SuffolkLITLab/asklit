@@ -8,15 +8,153 @@ let metadata,
   retry = null,
   busy = false,
   csrf = "";
-// Transcript kept only in this tab's sessionStorage so a refresh does not lose
-// it; nothing is sent to the server for it and it ends when the tab closes.
+// Ordinary chat recovery is limited to this tab. Server history is canonical;
+// only the opaque session capability and display flags need browser storage.
 let transcript = [],
   saved = true;
-const storeKey = "asklit-chat:" + botId;
-function persist() {
+function chatStoreKey() {
+  const params = new URLSearchParams(location.search);
+  const topic = params.get("topic") ?? params.get("week");
+  return "asklit-chat:" + botId + (topic ? ":" + topic : "");
+}
+let currentFeedback = null, reflectionPending = false;
+const accessStoreKey = "asklit-access:" + botId;
+function rememberAccess() {
+  // Never persist passwords or organization access grants across browser sessions.
   try {
-    sessionStorage.setItem(storeKey, JSON.stringify({
-      messages: transcript, session, saved, profile: $("chat-profile").value,
+    if (accessToken) sessionStorage.setItem(accessStoreKey, accessToken);
+    else sessionStorage.removeItem(accessStoreKey);
+  } catch {}
+}
+function storedAccess() {
+  try { return sessionStorage.getItem(accessStoreKey) || ""; } catch { return ""; }
+}
+function reflectionKey() {
+  return "asklit-transcript:" + botId + ":" + $("chat-profile").value;
+}
+function storedReflection() {
+  try {
+    const key = reflectionKey();
+    return JSON.parse(sessionStorage.getItem(key) || localStorage.getItem(key) || "null");
+  } catch { return null; }
+}
+function removeReflectionStorage() {
+  const key = reflectionKey();
+  try { sessionStorage.removeItem(key); } catch {}
+  try { localStorage.removeItem(key); } catch {}
+}
+function rememberReflection() {
+  // Persist only the opaque capability and small display flags, never the
+  // transcript or student's name. The authorized server history is canonical.
+  if (!session) { removeReflectionStorage(); return; }
+  const value = JSON.stringify({session, saved, count: transcript.length, remembered: $("reflection-remember").checked});
+  try { sessionStorage.setItem(reflectionKey(), value); } catch {}
+  try {
+    if ($("reflection-remember").checked) localStorage.setItem(reflectionKey(), value);
+    else localStorage.removeItem(reflectionKey());
+  } catch {}
+}
+let feedbackGeneration = 0;
+function reflectionFeedback(feedback) {
+  const generation = ++feedbackGeneration;
+  currentFeedback = feedback || null;
+  $("reflection-feedback-panel").hidden = !feedback;
+  const label = feedback?.available
+    ? (feedback.complete ? "Looks complete" : "Keep developing your response") : feedback?.pending ? "Preparing feedback…" : "Feedback unavailable";
+  $("reflection-feedback-status").textContent = feedback?.available ? label : "";
+  $("reflection-feedback-summary").textContent = "Advisory feedback" + (feedback ? " · " + label : "");
+  if (!feedback) $("reflection-feedback-panel").open = false;
+  $("reflection-feedback-rationale").textContent = feedback?.rationale || "";
+  $("reflection-feedback-followup").textContent = feedback?.suggested_followup || "";
+  if (feedback?.pending && session) {
+    // This is independent of the chat busy state and the PDF button.
+    const {id, token} = session;
+    const messageCount = transcript.length;
+    const valid = () => feedbackGeneration === generation && session?.id === id && transcript.length === messageCount;
+    (async () => {
+      for (let attempt = 0; attempt < 15 && valid(); attempt++) {
+        await new Promise(resolve => setTimeout(resolve, 2000));
+        if (!valid()) return;
+        try {
+          const result = await request(`/api/public/conversations/${id}/history?full=true`, "GET", undefined, token);
+          if (!valid() || result.messages.length !== messageCount) return;
+          if (!result.participant_feedback?.pending) {
+            reflectionFeedback(result.participant_feedback || null);
+            return;
+          }
+        } catch (error) {
+          if (!valid()) return;
+          if (error.status === 403 || error.status === 404) return reflectionFeedback(null);
+        }
+      }
+      if (valid()) {
+        $("reflection-feedback-summary").textContent = "Advisory feedback · Still preparing";
+        $("reflection-feedback-rationale").textContent =
+          "Advisory feedback is taking longer than usual. Your discussion is available; refresh later for feedback.";
+      }
+    })();
+  }
+}
+function renderTopicDetails() {
+  const active = !!metadata?.transcript_download_enabled;
+  const selected = metadata.profiles.find(p => p.key === $("chat-profile").value);
+  $("topic-intro").hidden = !selected?.details?.question;
+  $("topic-title").textContent = selected?.label || "Topic";
+  $("topic-question-text").textContent = selected?.details?.question || "";
+  $("transcript-resume-options").hidden = !active;
+  $("chat-download").textContent = "Download transcript (PDF)";
+  $("topic-title").hidden = active && !$("chat-profile-label").hidden;
+  $("public-chat").classList.toggle("discussion-layout", active);
+  $("chat-question").placeholder = active ? "Share your thoughts…" : "";
+  if (active) $("student-instructions").open = false;
+  if (!metadata?.participant_feedback_enabled) reflectionFeedback(null);
+  $("reflection-retention").textContent = "Use only on a private browser. Discussions expire after " +
+    metadata.retention_days + " days. Download the transcript before leaving.";
+  const instructions = $("student-instructions");
+  const copy = [metadata.student_instructions || "", selected?.details?.participant_instructions || ""]
+    .filter(x => x.trim()).join("\n\n");
+  AskLitSources.renderInstructions($("student-instructions-text"), copy);
+  if (active) {
+    // Keep the selected prompt visible; combine shared and topic-specific
+    // directions into the same disclosure.
+    $("topic-intro").after(instructions);
+    const hasQuestion = !!selected?.details?.question;
+    if (hasQuestion) instructions.append($("chat-opening"));
+    else $("guided-privacy").before($("chat-opening"));
+    instructions.hidden = !copy && !(hasQuestion && metadata.welcome);
+  } else {
+    $("chat-content").prepend(instructions, $("chat-opening"));
+    instructions.hidden = !copy;
+  }
+}
+async function downloadTranscript() {
+  if (busy || reflectionPending || !session || transcript.length < 2) return;
+  setBusy(true);
+  try {
+    const blob = await request(`/api/public/conversations/${session.id}/transcript-pdf`,
+      "POST", {student_name: $("reflection-student-name").value}, session.token, false, true);
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url; a.download = "transcript-" + $("chat-profile").value + ".pdf";
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    // Browser download is initiated after the full authorized PDF arrives.
+    saved = true; persist();
+    $("chat-status").textContent = "PDF download started. Check the downloaded file.";
+  } catch (e) {
+    report(e);
+    $("conversation-options").open = true;
+    $("chat-status").textContent = "If the download is unavailable, use Print / save as PDF instead.";
+  }
+  finally { setBusy(false); }
+}
+$("reflection-remember").addEventListener("change", rememberReflection);
+
+function persist() {
+  if (metadata?.transcript_download_enabled) return rememberReflection();
+  try {
+    sessionStorage.setItem(chatStoreKey(), JSON.stringify({
+      session, saved, count: transcript.length, profile: $("chat-profile").value,
     }));
   } catch {}
 }
@@ -29,50 +167,93 @@ function remember(question, result) {
   transcript.push({ role: "assistant", text, sources: result.sources || [],
     tool_title: result.tool_title, tool_links: result.tool_links, tool_used: result.tool_used });
   saved = false;
-  $("chat-download").disabled = false;
+  $("chat-download").disabled = $("chat-print").disabled = busy || reflectionPending || transcript.length < 2;
+  if (metadata?.participant_feedback_enabled) reflectionFeedback(result.participant_feedback || null);
   persist();
 }
 function forgetTranscript() {
-  transcript = [];
+  transcript = []; reflectionPending = false; reflectionFeedback(null);
   saved = true;
-  $("chat-download").disabled = true;
+  $("chat-download").disabled = $("chat-print").disabled = true;
   $("print-transcript").replaceChildren();
-  try { sessionStorage.removeItem(storeKey); } catch {}
+  if (metadata?.transcript_download_enabled) { removeReflectionStorage(); reflectionFeedback(null); }
+  else try { sessionStorage.removeItem(chatStoreKey()); } catch {}
 }
 async function restore() {
+  const separate = !!metadata?.transcript_download_enabled;
   let value;
-  try { value = JSON.parse(sessionStorage.getItem(storeKey) || "null"); } catch {}
-  if (!value || !Array.isArray(value.messages) || !value.messages.length) return;
-  transcript = value.messages;
-  session = value.session || null;
-  if ([...$("chat-profile").options].some(o => o.value === value.profile))
+  if (separate) {
+    value = storedReflection();
+    $("reflection-remember").checked = value?.remembered === true;
+  } else {
+    try { value = JSON.parse(sessionStorage.getItem(chatStoreKey()) || "null"); } catch {}
+  }
+  if (!value?.session?.id || !value.session.token) return;
+  if (!separate && [...$("chat-profile").options].some(o => o.value === value.profile)) {
     $("chat-profile").value = value.profile;
-  renderStarters();
-  const log = $("chat-messages");
-  log.setAttribute("aria-busy", "true"); // do not read the whole history aloud
-  log.replaceChildren();
-  for (const m of transcript) {
-    AskLitChecks.showTool(append(m.role, m.text, m.sources || []), {...m, answer: m.text}, $("public-rule-check"));
+    renderTopicDetails();
+    renderStarters();
   }
-  log.removeAttribute("aria-busy");
-  $("chat-download").disabled = false;
+  session = value.session;
   saved = value.saved === true;
-  setBusy(false);
-  if (session) {
-    if (session.revision_id !== metadata.rule_snapshot && metadata.rule_checks?.length) {
-      $("chat-status").textContent = "This conversation uses an earlier version. Choose Clear conversation to chat with the updated tools and rules.";
+  reflectionPending = false;
+  setBusy(true);
+  try {
+    const path = `/api/public/conversations/${session.id}/history?full=true`;
+    let result = await request(path, "GET", undefined, session.token);
+    for (let i = 0; result.pending && i < 15; i++) {
+      $("chat-status").textContent = "Your reply is being prepared…";
+      await new Promise(resolve => setTimeout(resolve, 1000));
+      result = await request(path, "GET", undefined, session.token);
     }
-    try {
-      // Drop a stored session the server no longer honours.
-      await request(`/api/public/conversations/${session.id}/voice`, "GET", undefined, session.token);
-      if (metadata.uploads?.enabled) {
-        attachments = await request(`/api/public/conversations/${session.id}/attachments`, "GET", undefined, session.token);
-        renderFiles();
-      }
-    } catch (e) {
-      if ([403, 404].includes(e.status)) { session = null; setBusy(false); persist(); }
+    if (result.bot_id !== botId || result.profile !== $("chat-profile").value || (separate && !result.transcript_download_enabled))
+      throw Object.assign(new Error("This saved conversation does not match this topic."), {status: 404});
+    // Older browser caches included the transcript; use only matching legacy
+    // presentation fields, never unverified text or hidden citations.
+    const old = Array.isArray(value.messages) ? value.messages : [];
+    transcript = result.messages.map((m, i) => {
+      const cached = old[i];
+      const matching = cached?.role === m.role && cached?.text === m.content;
+      return {role: m.role, text: m.guided_check_started
+        ? "Guided check started. Open Tools and rules to start a new check." : m.content,
+        sources: m.sources?.length ? m.sources : metadata.show_citations !== false && matching ? cached.sources || [] : [],
+        tool_title: m.tool_title ?? (matching ? cached.tool_title : undefined),
+        tool_links: m.tool_links ?? (matching ? cached.tool_links : undefined),
+        tool_used: m.tool_used ?? (matching ? cached.tool_used : undefined)};
+    });
+    if (metadata?.participant_feedback_enabled) reflectionFeedback(result.participant_feedback);
+    const log = $("chat-messages");
+    log.setAttribute("aria-busy", "true");
+    log.replaceChildren();
+    for (const m of transcript)
+      AskLitChecks.showTool(append(m.role, m.text, m.sources), {...m, answer: m.text}, $("public-rule-check"));
+    log.removeAttribute("aria-busy");
+    // The browser might have reloaded before receiving the last response.
+    if (transcript.length !== (value.count ?? old.length)) saved = false;
+    reflectionPending = !!result.pending;
+    $("chat-download").disabled = reflectionPending || !transcript.length;
+    if (metadata.uploads?.enabled) {
+      attachments = await request(`/api/public/conversations/${session.id}/attachments`, "GET", undefined, session.token);
+      renderFiles();
     }
-  }
+    $("chat-status").textContent = result.pending ? "A reply is still in progress. Reload shortly to recover it." :
+      session.revision_id !== metadata.rule_snapshot && metadata.rule_checks?.length
+        ? "This conversation uses an earlier version. Choose Clear conversation to chat with the updated tools and rules." : "";
+    persist();
+  } catch (e) {
+    if ([403, 404].includes(e.status)) {
+      session = null;
+      forgetTranscript();
+      $("chat-messages").replaceChildren();
+      attachments = [];
+      $("chat-status").textContent = "The saved conversation is no longer available. Start a new one.";
+    } else {
+      // Keep the capability but prevent a new turn until history is verified.
+      reflectionPending = true;
+      report(e);
+      $("chat-status").textContent = "Could not restore the conversation. Reload to try again.";
+    }
+  } finally { setBusy(false); }
 }
 function buildPrintable() {
   if ($("print-document")) return;
@@ -86,9 +267,12 @@ function buildPrintable() {
   };
   root.replaceChildren();
   if (!transcript.length) return;
-  add("h1", metadata.title);
+  const topic = metadata.profiles.find(p => p.key === $("chat-profile").value);
+  add("h1", metadata.title + (topic?.label ? " — " + topic.label : ""));
   add("p", "Organization: " + metadata.organization.name + " · AskLit ID: " + metadata.id);
-  add("p", "Saved " + new Date().toLocaleString());
+  add("p", "Exported " + new Date().toLocaleString());
+  const name = $("reflection-student-name").value.trim();
+  if (name) add("p", "Participant: " + name);
   add("p", "This AskLit uses AI and can make mistakes. Check important information.", "print-note");
   for (const m of transcript) {
     const block = document.createElement("div");
@@ -108,16 +292,21 @@ function buildPrintable() {
     }
     root.append(block);
   }
+  if (metadata?.participant_feedback_enabled && currentFeedback) {
+    add("h2", "Advisory feedback");
+    add("p", currentFeedback.rationale || "");
+    if (currentFeedback.suggested_followup) add("p", currentFeedback.suggested_followup);
+  }
 }
-$("chat-download").onclick = () => {
-  if (transcript.length) window.print();
-};
+$("chat-download").onclick = downloadTranscript;
+$("chat-print").onclick = () => { if (transcript.length && !busy && !reflectionPending) window.print(); };
 // Also covers Ctrl+P / the browser's Print menu. The browser cannot tell us
 // whether the PDF was actually saved or the dialog cancelled.
 window.addEventListener("beforeprint", buildPrintable);
 window.addEventListener("afterprint", () => {
   if ($("print-document")) return;
-  if (transcript.length) { saved = true; persist(); }
+  // Closing the print dialog (including cancel) is not evidence of a saved file.
+  // Leave the existing saved flag alone, including after a prior successful download.
   $("print-transcript").replaceChildren();
 });
 window.addEventListener("beforeunload", event => {
@@ -207,7 +396,7 @@ function showMetadata(data) {
       : null);
   if (data.locked) return;
   $("student-instructions").hidden = !data.student_instructions;
-  $("student-instructions-text").textContent = data.student_instructions || "";
+  $("student-instructions").open = !data.transcript_download_enabled;
   $("chat-opening").textContent = data.welcome;
   renderFooter($("chat-footer"), data.footer);
   $("chat-profile").replaceChildren();
@@ -217,11 +406,24 @@ function showMetadata(data) {
     option.textContent = profile.label;
     $("chat-profile").append(option);
   }
+  {
+    const params = new URLSearchParams(location.search);
+    const week = params.get("topic") ?? params.get("week");
+    if (week !== null) {
+      if (!data.profiles.some(p => p.key === week)) {
+        $("chat-content").hidden = true;
+        $("chat-status").textContent = "This topic is not available. Check the link.";
+        return;
+      }
+      $("chat-profile").value = week;
+    }
+  }
   $("chat-profile-label").hidden = data.profiles.length < 2;
   $("chat-attach").hidden = !data.uploads?.enabled;
   $("chat-upload-note").hidden = !data.uploads?.enabled;
   $("chat-file").accept = data.uploads?.extensions.join(",") || "";
   chatVoice.setPolicy(data.voice || { browser: true, paid: false });
+  renderTopicDetails();
   renderStarters();
   if (!transcript.length) restore();
 }
@@ -254,6 +456,7 @@ async function unlock(password, organization = false) {
     organization,
   );
   accessToken = result.token;
+  rememberAccess();
   $("chat-password").value = "";
   $("chat-error").textContent = "";
   showMetadata(result.metadata);
@@ -306,14 +509,16 @@ function setBusy(value) {
   busy = value;
   chatVoice.setBusy(value);
   $("chat-send").elements.checklist.disabled = value;
-  for (const id of ["chat-submit", "chat-clear", "chat-attach", "chat-file"]) $(id).disabled = value;
-  $("chat-profile").disabled = value || !!session;
+  for (const id of ["chat-submit", "chat-attach", "chat-file"]) $(id).disabled = value || reflectionPending;
+  $("chat-clear").disabled = value;
+  $("chat-profile").disabled = value || (!!session && !metadata?.transcript_download_enabled);
+  $("chat-download").disabled = $("chat-print").disabled = value || reflectionPending || transcript.length < 2;
   renderFiles();
 }
 async function sendMessage(event, audio, live, spokenText) {
   AskLitChecks.stop($("public-rule-check"));
   event.preventDefault();
-  if (busy) return;
+  if (busy || reflectionPending) return;
   const checklist = event.submitter?.name === "checklist";
   const question = checklist ? event.submitter.textContent : audio || live ? "" : (spokenText ?? $("chat-question").value).trim();
   if (!question && !audio && !live) return;
@@ -338,6 +543,7 @@ async function sendMessage(event, audio, live, spokenText) {
         "POST",
         { profile: $("chat-profile").value, access_token: accessToken },
       );
+    persist();
     if (metadata.uploads?.enabled) {
       attachments = await request(`/api/public/conversations/${session.id}/attachments`, "GET", undefined, session.token);
       renderFiles();
@@ -375,11 +581,12 @@ async function sendMessage(event, audio, live, spokenText) {
       retry = null;
     if ((e.status === 403 && !e.code?.startsWith("voice_")) || e.status === 404) {
       session = null;
-      persist();
+      forgetTranscript();
+      $("chat-messages").replaceChildren();
       chatVoice.setAnswer("", "");
       attachments = [];
       renderFiles();
-      accessToken = "";
+      accessToken = ""; rememberAccess();
       try {
         showMetadata(await request(`/api/public/bots/${botId}`));
       } catch {}
@@ -411,6 +618,7 @@ $("chat-clear").onclick = async () => {
     retry = null;
     attachments = [];
     forgetTranscript();
+    $("reflection-student-name").value = "";
     renderFiles();
     $("chat-messages").replaceChildren();
     chatVoice.setAnswer("");
@@ -422,6 +630,7 @@ $("chat-clear").onclick = async () => {
       retry = null;
       attachments = [];
       forgetTranscript();
+      $("reflection-student-name").value = "";
       renderFiles();
       $("chat-messages").replaceChildren();
     chatVoice.setAnswer("");
@@ -429,12 +638,48 @@ $("chat-clear").onclick = async () => {
     } else report(e);
   }
 };
-$("chat-profile").onchange = () => { chatVoice.stop(); renderStarters(); };
+$("chat-profile").onchange = async () => {
+  chatVoice.stop();
+  renderStarters();
+  renderTopicDetails();
+  if (!metadata?.transcript_download_enabled) {
+    if (new URLSearchParams(location.search).has("topic") || new URLSearchParams(location.search).has("week")) {
+      const url = new URL(location.href);
+      url.searchParams.delete("week");
+      url.searchParams.set("topic", $("chat-profile").value);
+      history.replaceState(null, "", url);
+      transcript = []; session = null; retry = null; saved = true; reflectionPending = false;
+      $("chat-messages").replaceChildren(); reflectionFeedback(null);
+      await restore();
+    }
+    return;
+  }
+  const url = new URL(location.href);
+  url.searchParams.delete("week");
+  url.searchParams.set("topic", $("chat-profile").value);
+  history.replaceState(null, "", url);
+  $("conversation-options").open = false;
+  // Topic-specific guided UI and attachments must never follow the old topic.
+  AskLitChecks.reset($("public-rule-check"));
+  chatVoice.setAnswer("");
+  attachments = [];
+  $("chat-file").value = "";
+  $("chat-question").value = "";
+  $("chat-error").textContent = "";
+  // Changing topics never deletes the previous saved conversation.
+  transcript = []; session = null; retry = null; saved = true; reflectionPending = false;
+  $("chat-messages").replaceChildren(); reflectionFeedback(null);
+  $("chat-status").textContent = "";
+  renderTopicDetails();
+  renderFiles();
+  setBusy(false);
+  await restore();
+};
 async function voiceSession() {
   if (!session) {
     const previous = busy; setBusy(true);
     try { session = await request(`/api/public/bots/${botId}/conversations`, "POST",
-      { profile: $("chat-profile").value, access_token: accessToken }); }
+      { profile: $("chat-profile").value, access_token: accessToken }); persist(); }
     finally { setBusy(previous); }
   }
   return session;
@@ -473,7 +718,10 @@ const chatVoice = mountVoicePanel("chat", {
 });
 (async () => {
   try {
-    showMetadata(await request(`/api/public/bots/${botId}`));
+    accessToken = storedAccess();
+    const initial = await request(`/api/public/bots/${botId}`, "GET", undefined, accessToken);
+    if (initial.locked) { accessToken = ""; rememberAccess(); }
+    showMetadata(initial);
     if (metadata.locked && metadata.access_mode === "organization") {
       try {
         const me = await request("/api/me", "GET", undefined, "", true);
@@ -542,6 +790,7 @@ $("chat-file").onchange = async () => {
   try {
     if (!session) session = await request(`/api/public/bots/${botId}/conversations`, "POST",
       {profile: $("chat-profile").value, access_token: accessToken});
+    persist();
     const body = new FormData();
     body.append("file", file);
     try {
@@ -553,7 +802,7 @@ $("chat-file").onchange = async () => {
     retry = null;
   } catch (e) {
     if ([403, 404].includes(e.status)) {
-      session = null; persist(); accessToken = ""; attachments = [];
+      session = null; forgetTranscript(); $("chat-messages").replaceChildren(); accessToken = ""; rememberAccess(); attachments = [];
       try { showMetadata(await request(`/api/public/bots/${botId}`)); } catch {}
     }
     report(e);

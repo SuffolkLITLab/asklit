@@ -93,10 +93,17 @@ def rule_examples():
 
 
 def draft_config(config):
-    """Retire the demo in Studio while keeping published revisions intact."""
-    if DEADLINE not in config.get("built_in_checks", []):
-        return config
-    return {**config, "built_in_checks": [key for key in config["built_in_checks"] if key != DEADLINE]}
+    """Adapt legacy drafts in Studio while keeping published revisions intact."""
+    if DEADLINE in config.get("built_in_checks", []):
+        config = {**config, "built_in_checks": [key for key in config["built_in_checks"] if key != DEADLINE]}
+    topics = config.get("topic_details", {})
+    if any("readings" in topic for topic in topics.values()):
+        from .schemas import TopicDetails
+        config = {**config, "topic_details": {
+            key: TopicDetails.model_validate(topic).model_dump(mode="json")
+            for key, topic in topics.items()
+        }}
+    return config
 
 
 def bot_view(db, bot, settings):
@@ -1050,6 +1057,8 @@ def management_router(settings, store, runtime):
             session = login_session(db, request, True)
             bot = accessible_bot(db, bot_id, session.user_id, True)
             config = draft_config(bot.draft)
+            if config.get("transcript_download_enabled") or config.get("participant_feedback_rubric"):
+                raise HTTPException(422, "Direct transcript recovery and participant feedback run in Studio. Download workspace YAML to keep these settings.")
             if config.get("tools_enabled") is not False and set(config.get("registered_tools", [])) - RETIRED_TOOLS:
                 raise HTTPException(422, "Deployment-approved tools cannot be exported to Streamlit.")
             if has_active_checks({**config, "registered_tools": []}):

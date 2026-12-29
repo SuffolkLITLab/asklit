@@ -17,6 +17,7 @@ test('preview shows current user-facing copy and editable starter buttons', () =
   };
   const context = {
     $, el: (tag, text, cls) => ({ tag, textContent: text, className: cls }),
+    AskLitSources: { renderInstructions(container, value) { container.textContent = value; } },
     lines: text => text.split('\n').map(line => line.trim()).filter(Boolean),
   };
   const source = fs.readFileSync('asklit/hosted/static/studio.js', 'utf8');
@@ -25,6 +26,7 @@ test('preview shows current user-facing copy and editable starter buttons', () =
     source.indexOf('function appendMessage(')), context);
   $('welcome').value = 'Welcome! How can I help?';
   $('student-instructions').value = 'Read the case before starting.';
+  $('topic-participant-instructions').value = 'Read the weekly handout.';
   $('starters').value = 'Help me understand my options.\n\nWhat should I do first?';
   const reference = { hidden: false };
   $('transcript').children.push(reference);
@@ -32,7 +34,7 @@ test('preview shows current user-facing copy and editable starter buttons', () =
   context.renderPreviewIntro();
   assert.equal(reference.hidden, true);
   assert.equal($('preview-opening').textContent, $('welcome').value);
-  assert.equal($('preview-instructions-text').textContent, $('student-instructions').value);
+  assert.equal($('preview-instructions-text').textContent, $('student-instructions').value + '\n\nRead the weekly handout.');
   assert.equal($('preview-instructions').hidden, false);
   assert.equal($('preview-starters').children.length, 2);
   const button = $('preview-starters').children[0];
@@ -45,6 +47,7 @@ test('preview shows current user-facing copy and editable starter buttons', () =
   $('starters').value = 'A different topic';
   $('welcome').value = '';
   $('student-instructions').value = '';
+  $('topic-participant-instructions').value = '';
   context.renderPreviewIntro();
   assert.equal(reference.hidden, false);
   assert.equal($('preview-opening').hidden, true);

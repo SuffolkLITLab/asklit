@@ -10,6 +10,7 @@ import math
 import os
 import re
 import time
+import threading
 from functools import lru_cache
 
 from fastapi import HTTPException
@@ -23,15 +24,26 @@ from .rules import available_checks, general_chat_answer, general_chat_instructi
 MAX_CHUNKS = 2000
 
 
+_embedding_init_lock = threading.Lock()
+_embedding_slots = threading.BoundedSemaphore(1)
+
+
 @lru_cache(maxsize=4)
-def embedding_model(name):
+def _load_embedding_model(name):
     from sentence_transformers import SentenceTransformer
 
     return SentenceTransformer(name, trust_remote_code=False)
 
 
+def embedding_model(name):
+    # lru_cache alone is not single-flight on a concurrent cold miss.
+    with _embedding_init_lock:
+        return _load_embedding_model(name)
+
+
 def embed(texts, model):
-    return embedding_model(model).encode(texts, normalize_embeddings=True).tolist()
+    with _embedding_slots:
+        return embedding_model(model).encode(texts, normalize_embeddings=True).tolist()
 
 
 def validate_config(value, settings):
@@ -42,6 +54,7 @@ def validate_config(value, settings):
         except ValueError as error:
             raise HTTPException(422, str(error)) from None
     config = model.model_dump()
+    config["topic_details"] = {key: value.model_dump(mode="json") for key, value in model.topic_details.items()}
     if config["model_preset"] not in settings.models:
         raise HTTPException(422, "Select an operator-configured model.")
     keys = [p["key"] for p in config["profiles"]]
@@ -49,6 +62,8 @@ def validate_config(value, settings):
         raise HTTPException(422, "Prompt keys must be unique.")
     config["visible_profiles"] = list(dict.fromkeys(config["visible_profiles"]))
     key_set = set(keys)
+    if set(config.get("topic_details", {})) - key_set:
+        raise HTTPException(422, "Topic details must match existing prompt keys.")
     if config["default_profile"] and config["default_profile"] not in key_set:
         raise HTTPException(422, "Select an existing default prompt.")
     if any(k not in key_set for k in config["visible_profiles"]):
@@ -303,6 +318,7 @@ class Runtime:
         kwargs = dict(model=model_name, messages=messages, api_key=api_key,
             api_base=model.get("base_url"), stream=False,
             max_tokens=min(int(model.get("max_tokens", 1500)), 4000), timeout=90, num_retries=0)
+        if "temperature" in model: kwargs["temperature"] = model["temperature"]
         if provider == "azure_apim": kwargs["extra_headers"] = {"Ocp-Apim-Subscription-Key": api_key}
         if schema:
             kwargs["response_format"] = {"type": "json_schema", "json_schema": {
@@ -330,6 +346,9 @@ class Runtime:
         from .uploads import attachment_context
         context = attachment_context(config, attachments)
         prompt = profile["prompt"] + ("\n\n" + context["instruction"] if context else "")
+        topic_question = config.get("topic_details", {}).get(profile_key, {}).get("question")
+        if topic_question:
+            prompt += "\n\nAuthor-provided topic question or task: " + topic_question
         if not config.get("show_citations", True):
             prompt += (
                 "\nCitation display is disabled. Continue using the supplied knowledge-base context "

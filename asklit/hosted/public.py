@@ -6,13 +6,15 @@ import hmac
 import secrets
 import time
 
-from fastapi import APIRouter, WebSocket, HTTPException, Request, UploadFile, File
-from fastapi.responses import JSONResponse
+from fastapi import APIRouter, BackgroundTasks, WebSocket, HTTPException, Request, UploadFile, File
+from fastapi.responses import JSONResponse, Response
 from sqlalchemy import select
 
 from .models import User, Attachment, Bot, Organization, Conversation, RateBucket, Revision, Turn
 from .runtime import public_profiles, selected_documents
-from .schemas import AccessRequest, Message, StartChat
+from .schemas import AccessRequest, Message, StartChat, TranscriptExport
+from .participant_feedback import (topic_details_for, feedback, latest_feedback, participant_feedback_enabled,
+                                   feedback_view, pending_feedback, UNAVAILABLE)
 from .rules import ScreenInput, has_active_checks, rule_cards
 from .screening import screen
 from .chat_tools import ChatTools
@@ -96,8 +98,11 @@ def public_router(settings, store, runtime):
                 "profiles": [],
             }
         config = db.get(Revision, bot.published_id).config
+        download = bool(config.get("transcript_download_enabled"))
         return {
             **common,
+            **({"transcript_download_enabled": True} if download else {}),
+            **({"participant_feedback_enabled": True} if participant_feedback_enabled(config) else {}),
             "uploads": upload_metadata(config),
             "rule_checks": rule_cards(config, selected_tools(config, settings, bot.org_id, organization).values()),
             "rule_snapshot": bot.published_id,
@@ -112,6 +117,7 @@ def public_router(settings, store, runtime):
                     "key": p["key"],
                     "label": p["label"],
                     "conversation_starters": p["conversation_starters"],
+                    **({"details": topic_details_for(config, p["key"])} if topic_details_for(config, p["key"]) else {}),
                 }
                 for p in public_profiles(config)
             ],
@@ -121,6 +127,8 @@ def public_router(settings, store, runtime):
         # Current publication can hide reference text even for old/retried turns.
         bot = public_bot(db, bot_id)
         config = db.get(Revision, bot.published_id).config
+        if "participant_feedback" in result:
+            result = {**result, "participant_feedback": feedback_view(result["participant_feedback"])}
         return result if config.get("show_citations", True) else {**result, "sources": []}
 
     @router.post("/bots/{bot_id}/instructor-notes")
@@ -242,20 +250,64 @@ def public_router(settings, store, runtime):
         return conversation
 
     @router.get("/conversations/{conversation_id}/history")
-    def history(conversation_id: str, request: Request):
+    def history(conversation_id: str, request: Request, full: bool = False):
         with store.transaction() as db:
             conversation = authorized_conversation(db, conversation_id, request)
+            revision = db.get(Revision, conversation.revision_id)
+            download = revision.config.get("transcript_download_enabled", False)
+            bot = public_bot(db, conversation.bot_id)
+            show_sources = db.get(Revision, bot.published_id).config.get("show_citations", True)
             return JSONResponse(
                 {
                     "bot_id": conversation.bot_id,
+                    **({"profile": conversation.profile, "transcript_download_enabled": download,
+                        "pending": conversation.busy_until > time.time(),
+                        "expires": conversation.expires} if download or full else {}),
+                    **({"participant_feedback": latest_feedback(conversation.messages)} if participant_feedback_enabled(revision.config) else {}),
                     "messages": [
-                        {"role": m["role"], "content": m["content"]}
+                        {"role": m["role"], "content": m["content"],
+                         **({"sources": m.get("sources", []) if show_sources else []} if download or full else {}),
+                         **({k: m[k] for k in ("tool_title", "tool_links", "tool_used", "guided_check_started")
+                             if k in m} if full else {})}
                         for m in conversation.messages
                         if m.get("role") in ("user", "assistant") and isinstance(m.get("content"), str)
                     ],
                 },
                 headers={"Cache-Control": "no-store"},
             )
+
+    @router.post("/conversations/{conversation_id}/transcript-pdf")
+    def transcript_pdf(conversation_id: str, body: TranscriptExport, request: Request):
+        from .transcript_pdf import build_transcript_pdf_bytes
+        with store.transaction() as db:
+            conversation = authorized_conversation(db, conversation_id, request)
+            revision = db.get(Revision, conversation.revision_id)
+            config = revision.config
+            if conversation.busy_until > time.time():
+                raise HTTPException(409, "Wait for the current reply before downloading.")
+            bot = public_bot(db, conversation.bot_id)
+            show_sources = db.get(Revision, bot.published_id).config.get("show_citations", True)
+            messages = [
+                {**m, "sources": m.get("sources", []) if show_sources else [],
+                 "content": ("Guided check started. Interactive results not shared in chat are separate."
+                             if m.get("guided_check_started") else m["content"])}
+                for m in conversation.messages
+                if m.get("role") in ("user", "assistant") and isinstance(m.get("content"), str)
+            ]
+            if len(messages) < 2:
+                raise HTTPException(409, "Complete a discussion exchange before downloading.")
+            profile = next(p for p in config["profiles"] if p["key"] == conversation.profile)
+            title = config["title"] + " — " + profile["label"]
+            organization_name = db.get(Organization, bot.org_id).name
+            bot_id = bot.id
+            status = latest_feedback(messages) if participant_feedback_enabled(config) else None
+            filename = "transcript-" + conversation.profile + ".pdf"
+        # Generate outside the DB transaction, from a copy of the same saved snapshot.
+        pdf = build_transcript_pdf_bytes(title, messages, status, body.student_name, organization_name, bot_id)
+        return Response(pdf, media_type="application/pdf", headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
+        })
 
     @router.delete("/conversations/{conversation_id}")
     def forget(conversation_id: str, request: Request):
@@ -339,14 +391,14 @@ def public_router(settings, store, runtime):
         return {"deleted": True}
 
     @router.post("/conversations/{conversation_id}/messages")
-    def message(conversation_id: str, body: Message, request: Request):
-        return answer_message(conversation_id, body, request)
+    def message(conversation_id: str, body: Message, request: Request, background_tasks: BackgroundTasks):
+        return answer_message(conversation_id, body, request, background_tasks=background_tasks)
 
     @router.websocket("/conversations/{conversation_id}/messages/live")
     async def live_message(conversation_id: str, socket: WebSocket):
         await live_socket(socket, settings, Message, answer_message, conversation_id)
 
-    def answer_message(conversation_id, body, request, microphone=None):
+    def answer_message(conversation_id, body, request, microphone=None, background_tasks=None):
         with store.transaction() as db:
             conversation = authorized_conversation(db, conversation_id, request)
             attachments = attachments_for(db, conversation.id)
@@ -424,6 +476,8 @@ def public_router(settings, store, runtime):
                     question=body.message, attachments=attachments, paused_rule=body.paused_rule,
                     throttle=lambda db: limit_session_creation(db, request, settings, namespace="rule-suggestions"),
                 )
+            feedback_requested = (background_tasks is not None and participant_feedback_enabled(config)
+                                  and not body.voice and not (chat_tools and chat_tools.direct))
             if not chat_tools or not chat_tools.direct:
                 reserve_calls(db, bot.org_id, settings, audience="public")
             if body.voice:
@@ -466,6 +520,8 @@ def public_router(settings, store, runtime):
                     extra["chat_tools"] = chat_tools
                 with meter(store, bot, "public_chat"):
                     result = runtime.answer(config, docs, body.message, profile, history, **extra)
+                    if feedback_requested and not (result.get("guided_check") or result.get("tool_picker")):
+                        result["participant_feedback"] = pending_feedback()
             except Exception as exc:
                 with store.transaction() as db:
                     conv = db.scalar(
@@ -536,13 +592,65 @@ def public_router(settings, store, runtime):
                         turn.status = "failed"
                         conv.busy_until = 0
                         return turn_error(403, "voice_disabled", "Voice settings changed. Send a new message.")
-                conv.messages = history + [
+                conv.messages = list(conv.messages) + [
                     {"role": "user", "content": result.get("voice_question") or body.message},
-                    {"role": "assistant", "content": result["answer"]},
+                    {"role": "assistant", "content": result["answer"],
+                     **({"participant_feedback": result["participant_feedback"]} if "participant_feedback" in result else {}),
+                     **({"sources": result["sources"]} if not body.voice and config.get("show_citations", True) and result.get("sources") else {}),
+                     **{k: result[k] for k in ("tool_title", "tool_links", "tool_used") if k in result},
+                     **({"guided_check_started": True} if result.get("guided_check") or result.get("tool_picker") else {})},
                 ]
                 conv.busy_until = 0
                 turn.status, turn.result = "succeeded", {k: v for k, v in result.items() if k != "voice_audio"}
+                if result.get("participant_feedback", {}).get("pending"):
+                    # The core reply now commits with its own lease and quota. The
+                    # optional evaluation runs after the HTTP response is sent.
+                    background_tasks.add_task(finish_feedback, len(history) + 1)
                 return visible_result(db, conv.bot_id, result)
+
+        def finish_feedback(index):
+            # Re-check authorization and reserve a model call only if the
+            # completed turn still exists. A missing allowance is advisory only.
+            def active_turn(db):
+                conv = authorized_conversation(db, conversation_id, request)
+                turn = db.get(Turn, (conversation_id, body.request_id))
+                if (not turn or turn.status != "succeeded" or index >= len(conv.messages)
+                        or not turn.result.get("participant_feedback", {}).get("pending")):
+                    return None, None
+                return conv, turn
+
+            outcome = dict(UNAVAILABLE)
+            try:
+                with store.transaction() as db:
+                    conv, turn = active_turn(db)
+                    if not turn:
+                        return
+                    if not feedback_view(turn.result["participant_feedback"]).get("pending"):
+                        raise HTTPException(410, "Advisory feedback expired.")
+                    reserve_calls(db, bot.org_id, settings, audience="public")
+                with meter(store, bot, "public_chat"):
+                    outcome = feedback(runtime, config, profile, history, body.message)
+            except HTTPException:
+                # No allowance, expired access, or no longer published.
+                pass
+            except Exception:
+                # Advisory work must not turn a successful reply into an error.
+                pass
+
+            try:
+                with store.transaction() as db:
+                    conv, turn = active_turn(db)
+                    if not turn:
+                        return
+                    # A newer turn may already exist. Update the original turn
+                    # by its fixed index, never overwrite the newer history.
+                    updated = list(conv.messages)
+                    updated[index] = {**updated[index], "participant_feedback": outcome}
+                    conv.messages = updated
+                    turn.result = {**turn.result, "participant_feedback": outcome}
+            except Exception:
+                # Cleared/revoked or interrupted; expiry presents unavailable.
+                return
 
         if microphone is not None:
             microphone.check_access = check_audio_access

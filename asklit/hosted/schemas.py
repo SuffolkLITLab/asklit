@@ -71,7 +71,42 @@ class SourceDetails(Strict):
         return str(TypeAdapter(HttpUrl).validate_python(value))
 
 
+class TopicReading(Strict):
+    label: str = Field(min_length=1, max_length=300)
+    url: HttpUrl
+
+
+class TopicDetails(Strict):
+    question: str = Field(default="", max_length=8000)
+    participant_instructions: str = Field(default="", max_length=30000)
+
+    @model_validator(mode="before")
+    @classmethod
+    def migrate_reading_links(cls, value):
+        # Workspaces/drafts from the original draft UI used a separate list.
+        # Preserve it once in the editable participant instructions instead.
+        if not isinstance(value, dict) or "readings" not in value:
+            return value
+        value = value.copy()
+        readings = TypeAdapter(Annotated[list[TopicReading], Field(max_length=30)]).validate_python(value.pop("readings"))
+        if readings:
+            from asklit.participant_instructions import reading_links_markdown
+            links = reading_links_markdown([r.model_dump(mode="json") for r in readings])
+            value["participant_instructions"] = "\n\n".join(
+                x for x in (value.get("participant_instructions", ""), links) if x)
+        return value
+
+
+class TranscriptExport(Strict):
+    student_name: str = Field(default="", max_length=200)
+
+
 class BotConfig(Strict):
+    # Opt-in independent, recoverable conversations per topic; PDF export is universal.
+    transcript_download_enabled: bool = False
+    # General, optional advisory participant feedback for text chats.
+    participant_feedback_rubric: str = Field(default="", max_length=8000)
+    topic_details: dict[str, TopicDetails] = Field(default_factory=dict, max_length=20)
     # Unset on older drafts, where adding a tool or rule enabled it.
     tools_enabled: bool | None = None
     rules_enabled: bool | None = None

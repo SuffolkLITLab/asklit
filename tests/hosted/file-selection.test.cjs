@@ -28,7 +28,7 @@ function editor(profile, docs) {
   const state = {
     $, el: element, bot: { config: { profiles: [profile] } },
     profileIndex: 0, draftDocuments: docs,
-    lines: text => text.split('\n').filter(Boolean), markDirty() {},
+    lines: text => text.split('\n').filter(Boolean), markDirty() {}, renderTopicLink() {},
   };
   const source = fs.readFileSync('asklit/hosted/static/studio.js', 'utf8');
   vm.createContext(state);

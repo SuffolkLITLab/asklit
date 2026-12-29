@@ -291,7 +291,7 @@ for (const [file, handler] of [['public-chat', 'sendMessage'], ['studio', 'submi
     const submit = vm.runInNewContext('(' + source.slice(startIndex, source.indexOf('\n};', startIndex) + 2) + ')', {
       chatVoice: {guidedReply() {}}, previewVoice: {guidedReply() {}},
       AskLitChecks: api, $: id => id.endsWith('rule-check') ? root : input,
-      busy: false, previewUploadBusy: false, previewGeneration: 0, attachments: [{}], previewAttachments: [{}],
+      busy: false, metadata: {}, reflectionPending: false, previewUploadBusy: false, previewGeneration: 0, attachments: [{}], previewAttachments: [{}],
     });
     await submit({preventDefault() {}});
     assert.equal(input.value, '');

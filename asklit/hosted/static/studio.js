@@ -118,10 +118,56 @@ function option(select, value, text) {
 function bind(id, fn) {
   $(id).onclick = (e) => perform(e.currentTarget, fn);
 }
+function transcriptDownloadEnabled() { return $("transcript-download-enabled").checked; }
+function topicLink() {
+  if (!bot || !sharing?.url || sharing.bot_id && sharing.bot_id !== bot.id) return "";
+  const url = new URL(sharing.url);
+  url.searchParams.set("topic", $("profile-key").value);
+  return url.toString();
+}
+function renderTopicLink() {
+  const key = $("profile-key").value;
+  const defaultKey = bot?.config?.default_profile || bot?.config?.profiles?.[0]?.key;
+  const listed = bot?.config?.visible_profiles || [];
+  const visible = key === defaultKey || ($("multiple-prompts").checked && (!listed.length || listed.includes(key)));
+  const link = visible && bot?.published_id && topicLink();
+  $("topic-link").hidden = !link;
+  $("topic-url").textContent = link || "";
+}
+function renderTopicEditor() {
+  const a = bot.config.topic_details?.[bot.config.profiles[profileIndex].key] || {};
+  $("topic-question").value = a.question || "";
+  $("topic-participant-instructions").value = a.participant_instructions || "";
+  renderTopicLink();
+}
+function syncTranscriptOptions() {
+  const active = transcriptDownloadEnabled();
+  $("export-bundle").hidden = active || !!$("participant-feedback-rubric").value.trim();
+  for (const name of ["tools", "rules"]) syncFeatureTab(name);
+  renderTopicLink();
+}
+$("transcript-download-enabled").addEventListener("change", () => {
+  syncTranscriptOptions();
+  markDirty();
+});
+$("copy-topic-link").addEventListener("click", async () => {
+  const link = topicLink();
+  if (link) { await navigator.clipboard.writeText(link); notice("Direct link copied."); }
+});
 function readProfile() {
   if (!bot) return;
   const p = bot.config.profiles[profileIndex];
   const oldKey = p.key;
+  bot.config.topic_details ||= {};
+  const question = $("topic-question").value;
+  const participantInstructions = $("topic-participant-instructions").value;
+  if (question || participantInstructions) {
+    bot.config.topic_details[oldKey] = {question, participant_instructions: participantInstructions};
+  } else delete bot.config.topic_details[oldKey];
+  if (oldKey !== $("profile-key").value && bot.config.topic_details[oldKey]) {
+    bot.config.topic_details[$("profile-key").value] = bot.config.topic_details[oldKey];
+    delete bot.config.topic_details[oldKey];
+  }
   if (oldKey !== $("profile-key").value) {
     for (const id of ["evaluation-prompts", "evaluation-sources"]) {
       $(id)
@@ -149,6 +195,7 @@ function readProfile() {
   });
   if (oldKey !== p.key && typeof renderAppearancePrompts === "function")
     renderAppearancePrompts();
+  renderTopicLink();
 }
 function renderProfile() {
   const p = bot.config.profiles[profileIndex];
@@ -163,6 +210,7 @@ function renderProfile() {
   ])
     $(id).value = p[key];
   $("starters").value = p.conversation_starters.join("\n");
+  renderTopicEditor();
   renderConnectedFiles();
   $("upload-kb").value = p.knowledgebase;
   $("preview-profile").textContent = p.label;
@@ -426,6 +474,8 @@ function readConfig() {
   readProfile();
   Object.assign(bot.config, {
     ...readAuthorVoice(),
+    transcript_download_enabled: transcriptDownloadEnabled(),
+    participant_feedback_rubric: $("participant-feedback-rubric").value,
     default_profile: $("default-profile").value,
     multiple_prompts: $("multiple-prompts").checked,
     visible_profiles: readVisibleProfiles(),
@@ -476,6 +526,7 @@ async function save() {
       ![
         "question",
         "upload-file",
+        "knowledge-folder",
         "upload-kb",
         "workspace-import",
         "owner-id",
@@ -775,6 +826,13 @@ async function openBot(id) {
     return;
   clearInterval(polling);
   bot = await api(`/bots/${id}`);
+  $("knowledge-folder").value = "";
+  $("knowledge-folder-plan").replaceChildren();
+  $("knowledge-folder-status").textContent = "";
+  $("knowledge-folder-upload").disabled = true;
+  sharing = null;
+  $("transcript-download-enabled").checked = !!bot.config.transcript_download_enabled;
+  $("participant-feedback-rubric").value = bot.config.participant_feedback_rubric || "";
   $("tools-enabled").checked = bot.config.tools_enabled ??
     Boolean(bot.config.built_in_checks?.length || bot.config.registered_tools?.length);
   $("rules-enabled").checked = bot.config.rules_enabled ?? Boolean(bot.config.rules?.length);
@@ -832,6 +890,7 @@ async function openBot(id) {
   $("multiple-prompts").checked =
     bot.config.multiple_prompts ?? bot.config.profiles.length > 1;
   renderProfile();
+  syncTranscriptOptions();
   renderAppearancePrompts();
   renderScenarios();
   show("editor");
@@ -912,6 +971,7 @@ document
           "profile",
           "question",
           "upload-file",
+          "knowledge-folder",
           "upload-kb",
           "workspace-import",
           "owner-id",
@@ -1060,6 +1120,7 @@ bind("remove-profile", async () => {
   $("transcript").replaceChildren();
   renderPreviewIntro();
   const [removed] = bot.config.profiles.splice(profileIndex, 1);
+  if (bot.config.topic_details) delete bot.config.topic_details[removed.key];
   if (bot.config.default_profile === removed.key)
     bot.config.default_profile = bot.config.profiles[0].key;
   if (Array.isArray(bot.config.visible_profiles))
@@ -1279,6 +1340,57 @@ $("upload").onsubmit = (e) => {
     await refreshResources();
   });
 };
+function planKnowledgeFolder(files, known) {
+  const plan = [], names = new Set();
+  for (const file of files) {
+    const parts = String(file.webkitRelativePath || "").split("/");
+    if (parts.length !== 3 || !known.has(parts[1]) || !/\.(pdf|docx|txt|md|html?)$/i.test(file.name) ||
+        file.name.toLowerCase() === "prompt.txt") continue;
+    const key = parts[1] + "/" + file.name;
+    if (names.has(key)) throw new Error("Duplicate document: " + key);
+    if (!file.size || file.size > 10 * 1024 * 1024) throw new Error("Invalid file size: " + key);
+    names.add(key); plan.push({knowledgebase: parts[1], file});
+  }
+  if (plan.length > 100) throw new Error("Choose no more than 100 matching documents.");
+  return plan;
+}
+function selectedKnowledgeFolder() {
+  return planKnowledgeFolder([...$("knowledge-folder").files],
+    new Set(bot.config.profiles.map(p => p.knowledgebase)));
+}
+$("knowledge-folder").addEventListener("change", () => {
+  $("knowledge-folder-plan").replaceChildren();
+  $("knowledge-folder-upload").disabled = true;
+  try {
+    const plan = selectedKnowledgeFolder();
+    for (const item of plan)
+      $("knowledge-folder-plan").append(el("li", item.knowledgebase + " / " + item.file.name));
+    $("knowledge-folder-status").textContent = plan.length + " matching document(s). Other files are excluded.";
+    $("knowledge-folder-upload").disabled = !plan.length;
+  } catch (e) { $("knowledge-folder-status").textContent = e.message; }
+});
+$("knowledge-folder-upload").addEventListener("click", e => perform(e.currentTarget, async () => {
+  await save();
+  const id = bot.id, plan = selectedKnowledgeFolder();
+  let count = 0;
+  try {
+    for (const item of plan) {
+      if (bot?.id !== id) throw new Error("Workspace changed. Reopen it before continuing.");
+      const data = new FormData();
+      data.append("file", item.file);
+      data.append("knowledgebase", item.knowledgebase);
+      await api(`/bots/${id}/documents`, "POST", data);
+      count++;
+      $("knowledge-folder-status").textContent = count + " / " + plan.length + " uploaded or already present.";
+    }
+  } finally {
+    if (bot?.id === id) {
+      bot = await api(`/bots/${id}`);
+      await refreshResources();
+    }
+  }
+  notice("Knowledge base files queued for indexing.");
+}));
 function mountPreviewRuleChecks(force = false) {
   const {id, version, config} = bot;
   const identity = JSON.stringify([id, bot.rule_checks, config.rules, config.model_preset,
@@ -1296,8 +1408,9 @@ function renderPreviewIntro() {
   });
   $("preview-opening").textContent = $("welcome").value;
   $("preview-opening").hidden = !$("welcome").value;
-  $("preview-instructions-text").textContent = $("student-instructions").value;
-  $("preview-instructions").hidden = !$("student-instructions").value;
+  const instructions = [$("student-instructions").value, $("topic-participant-instructions").value].filter(x => x.trim()).join("\n\n");
+  AskLitSources.renderInstructions($("preview-instructions-text"), instructions);
+  $("preview-instructions").hidden = !instructions;
   $("preview-starters").replaceChildren();
   for (const text of lines($("starters").value)) {
     const button = el("button", text, "secondary");
@@ -1893,6 +2006,7 @@ async function loadSharing() {
   const value = await api(`/bots/${id}/sharing`);
   if (bot?.id !== id) return;
   sharing = value;
+  renderTopicLink();
   $("sharing-mode").value = value.access_mode;
   $("sharing-slug").value = value.slug;
   $("sharing-prefix").textContent =

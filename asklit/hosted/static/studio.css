@@ -1312,3 +1312,40 @@ button.lookup-preview:is(:hover,:focus-visible) { border-color: currentColor; ba
   body:has(#print-document) > #print-transcript { display: none !important; }
 }
 .document-preview .draft-task { list-style: none; }
+
+/* A discussion-first layout, without reducing the standard AskLit's tools. */
+#public-chat.discussion-layout { margin-block: 1.2rem; }
+.discussion-layout h1 { font-size: 1.65rem; }
+.discussion-layout .publisher-notice { margin: .35rem 0 .75rem; padding-left: .6rem; font-size: .8rem; }
+.discussion-layout .publisher-notice p { margin: .15rem 0; }
+.discussion-layout .publisher-notice details { margin: .2rem 0; }
+.discussion-layout #chat-opening { font-size: .9rem; margin: .4rem 0; }
+.discussion-layout #chat-profile-label:not([hidden]) { display: flex; align-items: center; gap: .6rem; margin: .5rem 0; }
+.discussion-layout #chat-profile { width: auto; max-width: 100%; min-width: 0; flex: 1; margin: 0; }
+.discussion-layout #topic-intro { padding: .65rem .85rem; margin: .5rem 0 .75rem; }
+.discussion-layout #topic-intro p { margin: .15rem 0; }
+.discussion-layout #student-instructions { font-size: .9rem; margin: .2rem 0; }
+.discussion-layout #chat-starters:empty, .discussion-layout #chat-messages:empty,
+.discussion-layout #chat-files:empty, .discussion-layout #chat-status:empty,
+.discussion-layout #chat-error:empty { display: none; }
+.discussion-layout #chat-starters { margin: .5rem 0; }
+.discussion-layout #chat-send { margin-top: .8rem; }
+.discussion-layout #chat-messages { max-height: min(47vh, 500px); min-height: 0; }
+.discussion-layout #chat-send .actions { margin: .4rem 0; }
+.discussion-layout #chat-download { font-weight: 600; }
+.discussion-layout .voice-panel:has(#chat-voice-panel[hidden]) { display: none; }
+#conversation-options, #reflection-feedback-panel { margin: .6rem 0; font-size: .9rem; }
+#conversation-options[open], #reflection-feedback-panel[open] { padding: .6rem .8rem; border: 1px solid var(--line); border-radius: 6px; }
+#reflection-feedback-panel p { margin: .4rem 0; }
+#conversation-options p { margin: .3rem 0; }
+@media (max-width: 600px) {
+  #public-chat.discussion-layout { margin-block: .75rem; padding-inline: .8rem; }
+  .discussion-layout h1 { font-size: 1.4rem; }
+  .discussion-layout .publisher-notice { font-size: .78rem; }
+}
+
+/* Keep voluntary transcript identity visible without adding a second card. */
+.participant-name { display: flex; align-items: baseline; gap: .4rem .6rem; flex-wrap: wrap; margin: .5rem 0 .7rem; font-size: .9rem; }
+.participant-name label { margin: 0; }
+.participant-name input { margin: 0; width: min(100%, 15rem); padding: .35rem .5rem; }
+.participant-name .muted { font-size: .8rem; }

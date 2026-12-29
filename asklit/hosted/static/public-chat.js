@@ -267,9 +267,10 @@ function buildPrintable() {
   };
   root.replaceChildren();
   if (!transcript.length) return;
-  add("h1", metadata.title);
+  const topic = metadata.profiles.find(p => p.key === $("chat-profile").value);
+  add("h1", metadata.title + (topic?.label ? " — " + topic.label : ""));
   add("p", "Organization: " + metadata.organization.name + " · AskLit ID: " + metadata.id);
-  add("p", "Saved " + new Date().toLocaleString());
+  add("p", "Exported " + new Date().toLocaleString());
   const name = $("reflection-student-name").value.trim();
   if (name) add("p", "Participant: " + name);
   add("p", "This AskLit uses AI and can make mistakes. Check important information.", "print-note");
@@ -304,7 +305,8 @@ $("chat-print").onclick = () => { if (transcript.length && !busy && !reflectionP
 window.addEventListener("beforeprint", buildPrintable);
 window.addEventListener("afterprint", () => {
   if ($("print-document")) return;
-  if (transcript.length) { saved = true; persist(); }
+  // Closing the print dialog (including cancel) is not evidence of a saved file.
+  // Leave the existing saved flag alone, including after a prior successful download.
   $("print-transcript").replaceChildren();
 });
 window.addEventListener("beforeunload", event => {

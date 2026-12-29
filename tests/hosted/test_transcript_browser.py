@@ -204,18 +204,51 @@ def test_browser_topics_transcripts_and_ten_participants(tmp_path):
                 await page.reload()
                 await expect(page.locator("#chat-messages .message.user")).to_have_text("NORMAL_REFRESH")
                 await expect(page.locator("#chat-download")).to_be_enabled()
-                async with page.expect_download() as info:
-                    await page.locator("#chat-download").click()
-                content = "\n".join(p.extract_text() for p in PdfReader(await (await info.value).path()).pages)
-                assert "NORMAL_REFRESH" in content
+                # Failed direct export followed by a dismissed browser print
+                # must not clear an unsaved-conversation warning. Simulate the
+                # dialog lifecycle, since headless Chromium has no native dialog.
+                await page.locator("#reflection-student-name").fill("Fictional Print Name")
                 await page.route("**/transcript-pdf", lambda route: route.fulfill(status=503, json={"detail": "Fictional outage"}))
                 await page.locator("#chat-download").click()
                 await expect(page.locator("#chat-status")).to_contain_text("Print / save as PDF instead")
                 await expect(page.locator("#chat-print")).to_be_enabled()
-                await page.evaluate("window.print = () => { window.__testPrinted = true; }")
+                guard = """() => {
+                    const event = new Event("beforeunload", {cancelable: true});
+                    window.dispatchEvent(event);
+                    return event.defaultPrevented;
+                }"""
+                assert await page.evaluate(guard)
+                await page.evaluate("""window.print = () => {
+                    window.__testPrinted = true;
+                    window.dispatchEvent(new Event("beforeprint"));
+                    window.__printText = document.getElementById("print-transcript").textContent;
+                    window.dispatchEvent(new Event("afterprint"));
+                }""")
                 await page.locator("#chat-print").click()
                 assert await page.evaluate("window.__testPrinted === true")
+                assert await page.evaluate(guard)
+                print_text = await page.evaluate("window.__printText")
+                assert "Week Two · Comparing LLMs and guided interviews" in print_text
+                assert "Fictional Print Name" in print_text
+                assert print_text.index("NORMAL_REFRESH") < print_text.index("Fictional coach reply.")
+                assert await page.locator("#print-transcript").text_content() == ""
+                # Chromium generates an actual print-media PDF; verify extracted
+                # title, participant and message order. This doesn't simulate a
+                # user accepting a native print dialog or infer that they did.
+                printed = await page.pdf(format="Letter")
+                from io import BytesIO
+                printed_text = "\n".join(p.extract_text() for p in PdfReader(BytesIO(printed)).pages)
+                assert "Week Two" in printed_text and "Fictional Print Name" in printed_text
+                assert printed_text.index("NORMAL_REFRESH") < printed_text.index("Fictional coach reply.")
+                assert await page.evaluate(guard)
                 await page.unroute("**/transcript-pdf")
+                async with page.expect_download() as info:
+                    await page.locator("#chat-download").click()
+                content = "\n".join(p.extract_text() for p in PdfReader(await (await info.value).path()).pages)
+                assert "NORMAL_REFRESH" in content
+                assert not await page.evaluate(guard)
+                await page.locator("#chat-print").click()
+                assert not await page.evaluate(guard)
                 await page.locator("#conversation-options summary").click()
                 await page.locator("#chat-question").fill("SLOW_REFRESH")
                 async with page.expect_request(lambda req: req.method == "POST" and req.url.endswith("/messages")):

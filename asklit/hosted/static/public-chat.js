@@ -129,7 +129,7 @@ function renderTopicDetails() {
 async function downloadTranscript() {
   if (busy || reflectionPending || !session || transcript.length < 2) return;
   setBusy(true);
-  $("chat-error").textContent = "";
+  $("export-status").textContent = "";
   try {
     const blob = await request(`/api/public/conversations/${session.id}/transcript-pdf`,
       "POST", {student_name: $("reflection-student-name").value}, session.token, false, true);
@@ -140,12 +140,11 @@ async function downloadTranscript() {
     setTimeout(() => URL.revokeObjectURL(url), 60000);
     // An anchor click cannot tell us whether the browser saved the file.
     $("confirm-saved").hidden = saved;
-    $("chat-status").textContent = "PDF download started. Check the downloaded file.";
+    $("export-status").textContent = "PDF download started. Check the downloaded file.";
   } catch (e) {
-    report(e);
     $("conversation-options").open = true;
-    $("chat-status").textContent = "Use Print / save as PDF instead.";
-    $("chat-print").scrollIntoView({block: "nearest"});
+    $("export-status").textContent = e.message + " Use Print / save as PDF instead.";
+    $("export-status").scrollIntoView({block: "nearest"});
   }
   finally { setBusy(false); }
 }
@@ -168,7 +167,7 @@ function remember(question, result) {
   transcript.push({ role: "assistant", text, sources: result.sources || [],
     tool_title: result.tool_title, tool_links: result.tool_links, tool_used: result.tool_used });
   saved = false;
-  $("chat-status").textContent = "";
+  $("export-status").textContent = "";
   $("confirm-saved").hidden = true;
   $("chat-download").disabled = $("chat-print").disabled = busy || reflectionPending || transcript.length < 2;
   if (metadata?.participant_feedback_enabled) reflectionFeedback(result.participant_feedback || null);
@@ -177,6 +176,7 @@ function remember(question, result) {
 function forgetTranscript() {
   transcript = []; reflectionPending = false; reflectionFeedback(null);
   saved = true;
+  $("export-status").textContent = "";
   $("confirm-saved").hidden = true;
   $("chat-download").disabled = $("chat-print").disabled = true;
   $("print-transcript").replaceChildren();
@@ -307,11 +307,12 @@ $("confirm-saved").onclick = () => {
   saved = true;
   persist();
   $("confirm-saved").hidden = true;
-  $("chat-status").textContent = "";
+  $("export-status").textContent = "";
 };
 $("reflection-student-name").oninput = () => {
   $("confirm-saved").hidden = true;
-  if (saved && transcript.length) { saved = false; persist(); }
+  $("export-status").textContent = "";
+  if (saved && transcript.length >= 2) { saved = false; persist(); }
 };
 $("chat-download").onclick = downloadTranscript;
 $("chat-print").onclick = () => { if (transcript.length && !busy && !reflectionPending) window.print(); };
@@ -658,6 +659,7 @@ $("chat-clear").onclick = async () => {
 $("chat-profile").onchange = async () => {
   chatVoice.stop();
   $("reflection-student-name").value = "";
+  $("export-status").textContent = "";
   $("confirm-saved").hidden = true;
   $("print-transcript").replaceChildren();
   renderStarters();

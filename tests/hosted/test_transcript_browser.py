@@ -156,7 +156,7 @@ def test_browser_topics_transcripts_and_ten_participants(tmp_path):
                 if index == 0:
                     await page.locator("#reflection-student-name").fill("李明 مرحبا")
                     await page.locator("#chat-download").click()
-                    await expect(page.locator("#chat-error")).to_contain_text("print preview")
+                    await expect(page.locator("#export-status")).to_contain_text("print preview")
                     await expect(page.locator("#chat-print")).to_be_visible()
                     await page.evaluate('window.dispatchEvent(new Event("beforeprint"))')
                     await expect(page.locator("#print-transcript")).to_contain_text("李明 مرحبا")
@@ -225,7 +225,7 @@ def test_browser_topics_transcripts_and_ten_participants(tmp_path):
                 await page.locator("#reflection-student-name").fill("Fictional Print Name")
                 await page.route("**/transcript-pdf", lambda route: route.fulfill(status=503, json={"detail": "Fictional outage"}))
                 await page.locator("#chat-download").click()
-                await expect(page.locator("#chat-status")).to_contain_text("Print / save as PDF instead")
+                await expect(page.locator("#export-status")).to_contain_text("Print / save as PDF instead")
                 await expect(page.locator("#chat-print")).to_be_enabled()
                 guard = """() => {
                     const event = new Event("beforeunload", {cancelable: true});
@@ -265,7 +265,7 @@ def test_browser_topics_transcripts_and_ten_participants(tmp_path):
                     window.cancelledDownload = true;
                 })""")
                 await page.locator("#chat-download").click()
-                await expect(page.locator("#chat-status")).to_contain_text("PDF download started")
+                await expect(page.locator("#export-status")).to_contain_text("PDF download started")
                 assert await page.evaluate("window.cancelledDownload === true")
                 assert await page.evaluate(guard)
                 async with page.expect_download() as info:
@@ -277,6 +277,9 @@ def test_browser_topics_transcripts_and_ten_participants(tmp_path):
                 assert not await page.evaluate(guard)
                 await page.locator("#chat-print").click()
                 assert not await page.evaluate(guard)
+                await page.locator("#reflection-student-name").fill("Revised Print Name")
+                assert await page.evaluate(guard)
+                await expect(page.locator("#export-status")).to_be_empty()
                 await page.locator("#conversation-options summary").click()
                 await page.locator("#chat-question").fill("SLOW_REFRESH")
                 async with page.expect_request(lambda req: req.method == "POST" and req.url.endswith("/messages")):

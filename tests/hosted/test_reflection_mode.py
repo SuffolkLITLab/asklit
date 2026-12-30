@@ -401,3 +401,13 @@ def test_multilingual_transcript_embeds_font_or_offers_print(hosted):
     assert unsupported.status_code == 422 and "print preview" in unsupported.json()["detail"]
     assert name not in client.get(route + "/history", headers=headers(conv)).text
     assert name not in str(hosted[5])
+
+    # Dynamic titles use the embedded body font even in the metadata table.
+    from asklit.hosted.transcript_pdf import build_transcript_pdf_bytes, UnsupportedTranscriptText
+    import pytest
+    title = "Discussion — " + name
+    document = build_transcript_pdf_bytes(title, [{"role": "user", "content": "<b>café</b>"}], {})
+    extracted = PdfReader(BytesIO(document)).pages[0].extract_text()
+    assert title in extracted and "<b>café</b>" in extracted
+    with pytest.raises(UnsupportedTranscriptText):
+        build_transcript_pdf_bytes(title, [{"role": "assistant", "content": "Try this 🧑‍⚖️"}], {})

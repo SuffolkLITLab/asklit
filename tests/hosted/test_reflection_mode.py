@@ -239,6 +239,7 @@ def test_generic_full_history_authorized_and_no_private_fields(hosted):
     assert "system_prompt" not in str(data) and data["messages"][-1]["tool_title"] == "Public tool"
     client.patch(f"/api/bots/{bot['id']}/passwords/{key['id']}", json={"enabled":False}).raise_for_status()
     assert client.get(path + "/history?full=true", headers=auth).status_code == 403
+    assert client.post(path + "/transcript-pdf", json={}, headers=auth).status_code == 403
 
 
 def test_pending_advisory_does_not_block_reply_pdf_or_refresh(hosted):
@@ -370,3 +371,43 @@ def test_separate_topics_can_use_independent_capabilities(hosted):
         data = client.get(route + "/history?full=true", headers=headers(conv)).json()
         assert data["profile"] == key and data["messages"][0]["content"] == answer
     assert client.get(one + "/history?full=true", headers=headers(second)).status_code == 404
+
+
+def test_multilingual_transcript_embeds_font_or_offers_print(hosted):
+    bot, _ = reflection_bot(hosted)
+    client = hosted[3]
+    conv = start(client, bot, "week-one")
+    route = f"/api/public/conversations/{conv['id']}"
+    response = client.post(route + "/messages", headers=headers(conv),
+                           json={"message": "¿Cómo verificar la información?", "request_id": "first"})
+    assert response.status_code == 200
+
+    def export(name):
+        return client.post(route + "/transcript-pdf", headers=headers(conv), json={"student_name": name})
+
+    from asklit.hosted.transcript_pdf import _transcript_font
+    name = "Zoë Nguyễn Δίκη Ольга"
+    if "Noto" not in str(_transcript_font().face.name):
+        assert export(name).status_code == 422
+        name = "Zoë García"
+    pdf = export(name)
+    assert pdf.status_code == 200
+    page = PdfReader(BytesIO(pdf.content)).pages[0]
+    text = page.extract_text()
+    assert name in text and "¿Cómo verificar la información?" in text
+    fonts = [f.get_object() for f in page["/Resources"]["/Font"].values()]
+    assert any("/ToUnicode" in f and "/FontFile2" in f["/FontDescriptor"] for f in fonts)
+    unsupported = export("李明 مرحبا")
+    assert unsupported.status_code == 422 and "print preview" in unsupported.json()["detail"]
+    assert name not in client.get(route + "/history", headers=headers(conv)).text
+    assert name not in str(hosted[5])
+
+    # Dynamic titles use the embedded body font even in the metadata table.
+    from asklit.hosted.transcript_pdf import build_transcript_pdf_bytes, UnsupportedTranscriptText
+    import pytest
+    title = "Discussion — " + name
+    document = build_transcript_pdf_bytes(title, [{"role": "user", "content": "<b>café</b>"}], {})
+    extracted = PdfReader(BytesIO(document)).pages[0].extract_text()
+    assert title in extracted and "<b>café</b>" in extracted
+    with pytest.raises(UnsupportedTranscriptText):
+        build_transcript_pdf_bytes(title, [{"role": "assistant", "content": "Try this 🧑‍⚖️"}], {})

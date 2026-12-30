@@ -1,5 +1,9 @@
 from datetime import datetime
-from xml.sax.saxutils import escape
+from pathlib import Path
+from unicodedata import normalize
+from xml.sax.saxutils import escape as xml_escape
+from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase.ttfonts import TTFont
 from urllib.parse import urlsplit
 import threading
 from typing import List, Dict, Any
@@ -13,6 +17,21 @@ from io import BytesIO
 
 
 _pdf_lock = threading.Lock()
+
+
+class UnsupportedTranscriptText(ValueError):
+    """Use browser shaping and system fonts for unsupported text."""
+
+
+def _transcript_font():
+    # Called under _pdf_lock. Development machines may lack the hosted font.
+    name = "AskLitTranscript"
+    if name not in pdfmetrics.getRegisteredFontNames():
+        folder = Path("/usr/share/fonts/truetype/noto")
+        path = next((folder / f for f in ("NotoSans-Regular.ttf", "NotoSansMono-Regular.ttf")
+                     if (folder / f).is_file()), "Vera.ttf")
+        pdfmetrics.registerFont(TTFont(name, str(path)))
+    return pdfmetrics.getFont(name)
 
 
 def _generate_pdf_impl(
@@ -36,8 +55,18 @@ def _generate_pdf_impl(
 
     title_style = styles["Title"]
     heading = styles["Heading2"]
+    font = _transcript_font()
+
+    def escape(value):
+        text = normalize("NFC", value)
+        if any(c not in "\n\r\t" and not font.face.charToGlyph.get(ord(c)) for c in text):
+            raise UnsupportedTranscriptText
+        return xml_escape(text)
+
     normal = styles["BodyText"]
+    normal.fontName = font.fontName
     small = ParagraphStyle("Small", parent=normal, fontSize=9, leading=12)
+    label_style = ParagraphStyle("Label", parent=small, fontName="Helvetica-Bold")
     user_style = ParagraphStyle("User", parent=normal, textColor=colors.darkblue)
     asst_style = ParagraphStyle("Asst", parent=normal, textColor=colors.black)
 
@@ -130,7 +159,7 @@ def _generate_pdf_impl(
         label = "Participant" if role == "user" else "Assistant"
         style = user_style if role == "user" else asst_style
         # Label
-        story.append(Paragraph(f"<b>{label}:</b>", small))
+        story.append(Paragraph(f"{label}:", label_style))
         # Escape literal markup before ReportLab parses the paragraph.
         story.append(Paragraph(escape(content).replace("\n", "<br/>"), style))
         if m.get("tool_title"):

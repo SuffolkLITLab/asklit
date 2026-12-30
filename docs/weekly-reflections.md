@@ -1,10 +1,16 @@
 # Weekly reflections with ordinary AskLits
 
 A course is **one AskLit**, with a topic (prompt profile) and knowledge base for
-each week. There is no reflection-specific runtime mode. The same three
+each week. The hosted limit is **20 prompt profiles total**, including the
+default and any hidden drafts. `BotConfig` in `asklit/hosted/schemas.py` also
+caps visible keys and topic details at 20 each. The converter accepts 1–20
+distinct week keys. Ten weeks fit without a limit change. The course shares
+one participant feedback rubric across all profiles.
+
+There is no reflection-specific runtime mode. The same three
 optional capabilities are available to other AskLits:
 
-- **Topic question and instructions**, under the Prompt tab, supplies a
+- **Topic question and instructions**, under Instructions (prompts), supplies a
   participant-visible task plus optional topic-specific participant instructions.
   Shared participant instructions in the same Instructions tab apply to every topic, and the
   additional topic instructions appear in the same Instructions disclosure.
@@ -38,9 +44,23 @@ optional capabilities are available to other AskLits:
   instructor transcript access, student grading, or automatic Canvas upload
   is introduced. Ordinary AskLits keep voice, uploads, tools, and the print fallback. PDFs include persisted chat text, cited sources and automatic tool links, not separate guided form states or uploaded files. All public chats recover authorized server history after refreshing the same tab, including completed replies whose HTTP response was interrupted. Ordinary chats do not store transcripts or unlock credentials across browser sessions. Closing the tab ends ordinary browser recovery; additional remembering for downloadable transcripts is explicitly opt-in.
 
+## Directions for participants
+
+Open this week’s link and check the topic and question. Expand **Instructions**
+for readings. Write your own reflection and respond to the coach. Enter your
+name if you want it on the transcript. Reenter it after refreshing or changing
+topics. Wait for feedback if you want it included.
+
+Choose **Download transcript (PDF)**. If needed, open **Conversation options**
+and choose **Print / save as PDF instead**. Check that your name, topic,
+characters and last reply look right. Only then choose **I saved my transcript**
+and submit the file as directed in the course. On a shared device, leave
+remembering off, clear each discussion after saving and close the tab.
+
 ## Import a course from the existing student reflections repository
 
-Run the converter on an authorized local checkout. It reads only the chosen
+The ten keys below are examples. Confirm the spring 2027 syllabus order and
+exact reading folder names before conversion. Run the converter on an authorized local checkout. It reads only the chosen
 reading groups' metadata and PDF filenames, never old transcripts, credentials
 or private account data. Select the approved hosted preset corresponding to the
 current course model; verify that the actual provider, model ID and parameters
@@ -82,6 +102,13 @@ stored with the assistant turn, and the PDF uses the existing bearer-protected
 conversation. The database does not store the supplied PDF name.
 
 ## Rollout and validation
+
+The hosted image installs `fonts-noto-core`. The PDF generator embeds a
+subset of Noto Sans, with Noto Sans Mono or ReportLab Vera as local alternatives.
+If any displayed text lacks a glyph, the server declines the PDF and the page
+opens the print option. Browser print depends on device fonts. Verify the
+preview, especially for complex scripts. A download click or a dismissed print
+dialog keeps the unsaved warning active until the participant confirms saving.
 
 The existing reflection app and its Canvas links should remain live until the
 new coursework setup has passed the browser smoke, model equivalence,

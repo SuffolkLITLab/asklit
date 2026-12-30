@@ -127,8 +127,13 @@ def test_browser_topics_transcripts_and_ten_participants(tmp_path):
                 await expect(page.get_by_role("link", name="shared course instructions")).to_be_visible()
                 await expect(page.get_by_role("link", name="Fictional reading")).to_have_attribute("href", "https://example.test/reading")
                 await page.locator("#student-instructions summary").click()
-                for turn in range(3):
-                    await page.locator("#chat-question").fill(f"QA{index:02d}TURN{turn}")
+                responses = [
+                    "I would use a guided interview for tenant intake because it asks each applicant the same questions.",
+                    "For example, I would ask about notice dates and offer an option for an unknown date.",
+                    "A fixed path could miss unusual facts. I would test edge cases with a clinic reviewer.",
+                ]
+                for turn, response in enumerate(responses):
+                    await page.locator("#chat-question").fill(f"QA{index:02d}TURN{turn} {response}")
                     await page.locator("#chat-submit").click()
                     await expect(page.locator("#chat-messages .message.assistant")
                                  .filter(has_text="Fictional coach reply.")).to_have_count(turn+1)
@@ -148,7 +153,17 @@ def test_browser_topics_transcripts_and_ten_participants(tmp_path):
                 await page.reload()
                 await expect(page.locator("#chat-messages .message.user")).to_have_count(3)
                 await expect(page.locator("#reflection-student-name")).to_have_value("")
+                if index == 0:
+                    await page.locator("#reflection-student-name").fill("李明 مرحبا")
+                    await page.locator("#chat-download").click()
+                    await expect(page.locator("#export-status")).to_contain_text("print preview")
+                    await expect(page.locator("#chat-print")).to_be_visible()
+                    await page.evaluate('window.dispatchEvent(new Event("beforeprint"))')
+                    await expect(page.locator("#print-transcript")).to_contain_text("李明 مرحبا")
+                    await page.evaluate('window.dispatchEvent(new Event("afterprint"))')
                 await page.locator("#chat-profile").select_option("week-one")
+                await expect(page.locator("#reflection-student-name")).to_have_value("")
+                await expect(page.locator("#confirm-saved")).to_be_hidden()
                 await expect(page.locator("#topic-question-text")).to_have_text("Fictional question one")
                 await expect(page.locator("#chat-messages .message.user")).to_have_count(0)
                 await page.locator("#student-instructions summary").click()
@@ -210,7 +225,7 @@ def test_browser_topics_transcripts_and_ten_participants(tmp_path):
                 await page.locator("#reflection-student-name").fill("Fictional Print Name")
                 await page.route("**/transcript-pdf", lambda route: route.fulfill(status=503, json={"detail": "Fictional outage"}))
                 await page.locator("#chat-download").click()
-                await expect(page.locator("#chat-status")).to_contain_text("Print / save as PDF instead")
+                await expect(page.locator("#export-status")).to_contain_text("Print / save as PDF instead")
                 await expect(page.locator("#chat-print")).to_be_enabled()
                 guard = """() => {
                     const event = new Event("beforeunload", {cancelable: true});
@@ -242,13 +257,29 @@ def test_browser_topics_transcripts_and_ten_participants(tmp_path):
                 assert printed_text.index("NORMAL_REFRESH") < printed_text.index("Fictional coach reply.")
                 assert await page.evaluate(guard)
                 await page.unroute("**/transcript-pdf")
+                # Simulate a cancelled save even though the PDF request succeeds.
+                await page.evaluate("""document.addEventListener('click', function cancel(e) {
+                    if (!e.target.matches('a[download]')) return;
+                    e.preventDefault();
+                    document.removeEventListener('click', cancel);
+                    window.cancelledDownload = true;
+                })""")
+                await page.locator("#chat-download").click()
+                await expect(page.locator("#export-status")).to_contain_text("PDF download started")
+                assert await page.evaluate("window.cancelledDownload === true")
+                assert await page.evaluate(guard)
                 async with page.expect_download() as info:
                     await page.locator("#chat-download").click()
                 content = "\n".join(p.extract_text() for p in PdfReader(await (await info.value).path()).pages)
                 assert "NORMAL_REFRESH" in content
+                assert await page.evaluate(guard)
+                await page.locator("#confirm-saved").click()
                 assert not await page.evaluate(guard)
                 await page.locator("#chat-print").click()
                 assert not await page.evaluate(guard)
+                await page.locator("#reflection-student-name").fill("Revised Print Name")
+                assert await page.evaluate(guard)
+                await expect(page.locator("#export-status")).to_be_empty()
                 await page.locator("#conversation-options summary").click()
                 await page.locator("#chat-question").fill("SLOW_REFRESH")
                 async with page.expect_request(lambda req: req.method == "POST" and req.url.endswith("/messages")):
@@ -306,7 +337,8 @@ def test_browser_topics_transcripts_and_ten_participants(tmp_path):
                 assert content.count("Fictional coach reply.") == 1
             finally:
                 release_advisory.set()
-            await expect(page.locator("#reflection-feedback-status")).to_have_text("Looks complete")
+            await expect(page.locator("#reflection-feedback-panel")).to_contain_text("Looks complete")
+            assert (await page.locator("#reflection-feedback-panel").text_content()).count("Looks complete") == 1
             fresh = await browser.new_context()
             fresh_page = await fresh.new_page()
             await fresh_page.goto(protected+"?topic=week-two")

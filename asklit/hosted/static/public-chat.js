@@ -61,7 +61,6 @@ function reflectionFeedback(feedback) {
   $("reflection-feedback-panel").hidden = !feedback;
   const label = feedback?.available
     ? (feedback.complete ? "Looks complete" : "Keep developing your response") : feedback?.pending ? "Preparing feedback…" : "Feedback unavailable";
-  $("reflection-feedback-status").textContent = feedback?.available ? label : "";
   $("reflection-feedback-summary").textContent = "Advisory feedback" + (feedback ? " · " + label : "");
   if (!feedback) $("reflection-feedback-panel").open = false;
   $("reflection-feedback-rationale").textContent = feedback?.rationale || "";
@@ -112,7 +111,7 @@ function renderTopicDetails() {
     metadata.retention_days + " days. Download the transcript before leaving.";
   const instructions = $("student-instructions");
   const copy = [metadata.student_instructions || "", selected?.details?.participant_instructions || ""]
-    .filter(x => x.trim()).join("\n\n");
+    .map(x => x.trim()).filter((x, i, all) => x && all.indexOf(x) === i).join("\n\n");
   AskLitSources.renderInstructions($("student-instructions-text"), copy);
   if (active) {
     // Keep the selected prompt visible; combine shared and topic-specific
@@ -130,6 +129,7 @@ function renderTopicDetails() {
 async function downloadTranscript() {
   if (busy || reflectionPending || !session || transcript.length < 2) return;
   setBusy(true);
+  $("chat-error").textContent = "";
   try {
     const blob = await request(`/api/public/conversations/${session.id}/transcript-pdf`,
       "POST", {student_name: $("reflection-student-name").value}, session.token, false, true);
@@ -138,13 +138,14 @@ async function downloadTranscript() {
     a.href = url; a.download = "transcript-" + $("chat-profile").value + ".pdf";
     document.body.append(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 60000);
-    // Browser download is initiated after the full authorized PDF arrives.
-    saved = true; persist();
+    // An anchor click cannot tell us whether the browser saved the file.
+    $("confirm-saved").hidden = saved;
     $("chat-status").textContent = "PDF download started. Check the downloaded file.";
   } catch (e) {
     report(e);
     $("conversation-options").open = true;
-    $("chat-status").textContent = "If the download is unavailable, use Print / save as PDF instead.";
+    $("chat-status").textContent = "Use Print / save as PDF instead.";
+    $("chat-print").scrollIntoView({block: "nearest"});
   }
   finally { setBusy(false); }
 }
@@ -167,6 +168,8 @@ function remember(question, result) {
   transcript.push({ role: "assistant", text, sources: result.sources || [],
     tool_title: result.tool_title, tool_links: result.tool_links, tool_used: result.tool_used });
   saved = false;
+  $("chat-status").textContent = "";
+  $("confirm-saved").hidden = true;
   $("chat-download").disabled = $("chat-print").disabled = busy || reflectionPending || transcript.length < 2;
   if (metadata?.participant_feedback_enabled) reflectionFeedback(result.participant_feedback || null);
   persist();
@@ -174,6 +177,7 @@ function remember(question, result) {
 function forgetTranscript() {
   transcript = []; reflectionPending = false; reflectionFeedback(null);
   saved = true;
+  $("confirm-saved").hidden = true;
   $("chat-download").disabled = $("chat-print").disabled = true;
   $("print-transcript").replaceChildren();
   if (metadata?.transcript_download_enabled) { removeReflectionStorage(); reflectionFeedback(null); }
@@ -298,6 +302,17 @@ function buildPrintable() {
     if (currentFeedback.suggested_followup) add("p", currentFeedback.suggested_followup);
   }
 }
+$("confirm-saved").onclick = () => {
+  if (!session || busy || !transcript.length) return;
+  saved = true;
+  persist();
+  $("confirm-saved").hidden = true;
+  $("chat-status").textContent = "";
+};
+$("reflection-student-name").oninput = () => {
+  $("confirm-saved").hidden = true;
+  if (saved && transcript.length) { saved = false; persist(); }
+};
 $("chat-download").onclick = downloadTranscript;
 $("chat-print").onclick = () => { if (transcript.length && !busy && !reflectionPending) window.print(); };
 // Also covers Ctrl+P / the browser's Print menu. The browser cannot tell us
@@ -306,7 +321,7 @@ window.addEventListener("beforeprint", buildPrintable);
 window.addEventListener("afterprint", () => {
   if ($("print-document")) return;
   // Closing the print dialog (including cancel) is not evidence of a saved file.
-  // Leave the existing saved flag alone, including after a prior successful download.
+  $("confirm-saved").hidden = saved || !transcript.length;
   $("print-transcript").replaceChildren();
 });
 window.addEventListener("beforeunload", event => {
@@ -511,6 +526,8 @@ function setBusy(value) {
   $("chat-send").elements.checklist.disabled = value;
   for (const id of ["chat-submit", "chat-attach", "chat-file"]) $(id).disabled = value || reflectionPending;
   $("chat-clear").disabled = value;
+  $("confirm-saved").disabled = value;
+  $("reflection-student-name").disabled = value;
   $("chat-profile").disabled = value || (!!session && !metadata?.transcript_download_enabled);
   $("chat-download").disabled = $("chat-print").disabled = value || reflectionPending || transcript.length < 2;
   renderFiles();
@@ -640,6 +657,9 @@ $("chat-clear").onclick = async () => {
 };
 $("chat-profile").onchange = async () => {
   chatVoice.stop();
+  $("reflection-student-name").value = "";
+  $("confirm-saved").hidden = true;
+  $("print-transcript").replaceChildren();
   renderStarters();
   renderTopicDetails();
   if (!metadata?.transcript_download_enabled) {
@@ -670,8 +690,6 @@ $("chat-profile").onchange = async () => {
   transcript = []; session = null; retry = null; saved = true; reflectionPending = false;
   $("chat-messages").replaceChildren(); reflectionFeedback(null);
   $("chat-status").textContent = "";
-  renderTopicDetails();
-  renderFiles();
   setBusy(false);
   await restore();
 };

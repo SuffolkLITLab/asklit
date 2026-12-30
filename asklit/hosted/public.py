@@ -278,7 +278,7 @@ def public_router(settings, store, runtime):
 
     @router.post("/conversations/{conversation_id}/transcript-pdf")
     def transcript_pdf(conversation_id: str, body: TranscriptExport, request: Request):
-        from .transcript_pdf import build_transcript_pdf_bytes
+        from .transcript_pdf import UnsupportedTranscriptText, build_transcript_pdf_bytes
         with store.transaction() as db:
             conversation = authorized_conversation(db, conversation_id, request)
             revision = db.get(Revision, conversation.revision_id)
@@ -303,7 +303,10 @@ def public_router(settings, store, runtime):
             status = latest_feedback(messages) if participant_feedback_enabled(config) else None
             filename = "transcript-" + conversation.profile + ".pdf"
         # Generate outside the DB transaction, from a copy of the same saved snapshot.
-        pdf = build_transcript_pdf_bytes(title, messages, status, body.student_name, organization_name, bot_id)
+        try:
+            pdf = build_transcript_pdf_bytes(title, messages, status, body.student_name, organization_name, bot_id)
+        except UnsupportedTranscriptText:
+            raise HTTPException(422, "The download font cannot display all characters. Check the print preview for missing characters before saving.") from None
         return Response(pdf, media_type="application/pdf", headers={
             "Content-Disposition": f'attachment; filename="{filename}"',
             "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",

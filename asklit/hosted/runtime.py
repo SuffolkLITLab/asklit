@@ -212,6 +212,8 @@ class Runtime:
             messages = [{**messages[0], "content": messages[0]["content"] +
                          '\nWrap the entire draft or clarification in a single JSON property named "result".'},
                         *messages[1:]]
+        cache_read_rate = model.get("cache_read_usd_per_million")
+        cache_write_rate = model.get("cache_write_usd_per_million")
         handle = begin_call(self.settings, preset, model, messages)
         started = time.perf_counter()
         usage = None
@@ -233,9 +235,23 @@ class Runtime:
             if not answer:
                 raise RuntimeError("The model returned no answer.")
         except Exception:
-            finish_call(handle, "failed", usage, time.perf_counter() - started)
+            finish_call(
+                handle,
+                "failed",
+                usage,
+                time.perf_counter() - started,
+                cache_read_rate=cache_read_rate,
+                cache_write_rate=cache_write_rate,
+            )
             raise
-        finish_call(handle, "succeeded", usage, time.perf_counter() - started)
+        finish_call(
+            handle,
+            "succeeded",
+            usage,
+            time.perf_counter() - started,
+            cache_read_rate=cache_read_rate,
+            cache_write_rate=cache_write_rate,
+        )
         if schema:
             try:
                 wrapped = json.loads(answer)
@@ -284,9 +300,17 @@ class Runtime:
             raise
         answer = "".join(block.get("text", "") for block in result["output"]["message"]["content"])
         measured = result.get("usage", {})
-        return answer, {"truncated": result.get("stopReason") == "max_tokens",
-                        "input_tokens": measured.get("inputTokens"), "output_tokens": measured.get("outputTokens"),
-                        "cached_tokens": measured.get("cacheReadInputTokens", 0) + measured.get("cacheWriteInputTokens", 0)}
+        cache_read = measured.get("cacheReadInputTokens", 0) or 0
+        cache_write = measured.get("cacheWriteInputTokens", 0) or 0
+        return answer, {
+            "truncated": result.get("stopReason") == "max_tokens",
+            "input_tokens": measured.get("inputTokens"),
+            "output_tokens": measured.get("outputTokens"),
+            "cache_read_tokens": cache_read,
+            "cache_write_tokens": cache_write,
+            "cached_tokens": cache_read + cache_write,
+            "input_tokens_include_cached": False,
+        }
 
     def litellm(self, messages, model, *, schema=None):
         import litellm
@@ -312,10 +336,21 @@ class Runtime:
         measured = getattr(result, "usage", None)
         details = getattr(measured, "prompt_tokens_details", None)
         choices = getattr(result, "choices", None) or []
-        usage = {"truncated": bool(choices and getattr(choices[0], "finish_reason", None) == "length"),
-                 "input_tokens": getattr(measured, "prompt_tokens", None),
-                 "output_tokens": getattr(measured, "completion_tokens", None),
-                 "cached_tokens": getattr(details, "cached_tokens", 0)}
+        cache_read = getattr(details, "cached_tokens", None)
+        if cache_read is None:
+            cache_read = getattr(measured, "cache_read_input_tokens", 0) or 0
+        cache_write = getattr(details, "cache_creation_tokens", None)
+        if cache_write is None:
+            cache_write = getattr(measured, "cache_creation_input_tokens", 0) or 0
+        usage = {
+            "truncated": bool(choices and getattr(choices[0], "finish_reason", None) == "length"),
+            "input_tokens": getattr(measured, "prompt_tokens", None),
+            "output_tokens": getattr(measured, "completion_tokens", None),
+            "cache_read_tokens": cache_read,
+            "cache_write_tokens": cache_write,
+            "cached_tokens": cache_read + cache_write,
+            "input_tokens_include_cached": True,
+        }
         return response_text(result), usage
 
     def answer(self, config, docs, question, profile_key, history=None, attachments=None, voice_model=None, voice_input=None, on_audio=None, chat_tools=None, chat_context=None):

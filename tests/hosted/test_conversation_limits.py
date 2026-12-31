@@ -36,6 +36,8 @@ def test_turn_limit_approval_and_project_permissions(hosted):
     client.headers.pop("x-csrf-token")
     assert client.put(path, json={"turns": 100}).status_code == 403
     assert approve(hosted).json() == {"turns": 100, "can_change": True}
+    with hosted[1].transaction() as db:
+        db.add(Organization(id=DEFAULT_ID, name="Shared Contributors"))
     assert operator(hosted).put(f"/api/operator/organizations/{DEFAULT_ID}/conversation-limit",
                                json={"turns": 100}).status_code == 422
     assert hosted[4]("owner").get(f"/api/bots/{bot['id']}").json()["conversation_turn_limit"] == 12
@@ -112,6 +114,10 @@ def test_live_public_limit_change_is_scoped_and_idempotent(hosted):
         assert send(another_path, another_headers, 13).status_code == 429
         assert send(path, headers, 100).is_success
         assert len(hosted[5]) == 124
+        assert approve(hosted).is_success
+        assert send(another_path, another_headers, 13).is_success
+        assert set_bot_limit(operator(hosted), bot, 12).is_success
+        assert send(another_path, another_headers, 14).status_code == 429
 
 
 def test_longer_conversation_retains_daily_quota_and_preview_cap(hosted):
@@ -126,6 +132,8 @@ def test_longer_conversation_retains_daily_quota_and_preview_cap(hosted):
                 for role in ("user", "assistant")]
     result = author.post(endpoint, json={"message": "Next", "history": history(99)})
     assert result.is_success, result.text
+    for malformed in ([{"content": "Missing role"}], [{"role": "system", "content": "Hidden"}], [{"role": "user", "content": 123}]):
+        assert author.post(endpoint, json={"message": "Next", "history": malformed}).status_code == 422
     assert author.post(endpoint, json={"message": "Next", "history": history(100)}).status_code == 429
     assert author.post(endpoint, json={"message": "Next", "history": history(101)}).status_code == 422
     assert approve(hosted, 12).is_success

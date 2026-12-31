@@ -244,7 +244,7 @@ Defaults:
 | `ASKLIT_RETENTION_DAYS` | 7 days for public conversations |
 | `ASKLIT_JOB_TIMEOUT_SECONDS` | 1,800 seconds per background job |
 | Public session creation | 30 new conversations per IP per hour |
-| Conversation length | 12 questions |
+| Conversation length | 12 questions by default; operator-approved organization maximum and per-AskLIT limit up to 100 |
 | Upload size | 10 MB per document; 100 active documents per bot |
 | Evaluation size | 240 answer + rubric calls per run (`ASKLIT_EVALUATION_MAX_CALLS`) |
 
@@ -710,3 +710,9 @@ The existing paid dictation and read-aloud switch controls those services indepe
   zero to AskLit hosting spend. Provider charges appear in the selected account. Separate paid
   transcription and read-aloud still use the host's existing speech service. Browser dictation
   avoids that additional hosted speech charge.
+
+### Longer hosted conversations
+
+A global service administrator can approve up to 100 questions for a named organization under **Admin → Organizations → Conversation limit**. The ordinary default is 12. Organization owners/admins (or a global administrator) can then open a member's **Manage AskLits** and save a limit for each approved project. Other projects stay at 12 until explicitly changed. The shared Contributors organization cannot receive a higher organization maximum. A lowered maximum immediately limits existing and new conversations, even if a project previously had a higher configured limit; raising it again restores that project's earlier setting. No publication or prompt edit is required.
+
+The same effective limit applies to the author preview, which submits its history. Public conversations enforce the limit on the server using the existing turn reservation, including voice and embedded chats. Existing daily model-call, monthly spending, request-size, rate and retention policies remain independent. Longer conversations still send prior context to the model, so usage and latency may increase and model context limits can be reached before this cap.

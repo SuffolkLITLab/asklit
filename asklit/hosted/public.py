@@ -11,6 +11,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import select
 
 from .models import User, Attachment, Bot, Organization, Conversation, RateBucket, Revision, Turn
+from .conversation_limits import effective_turn_limit
 from .runtime import public_profiles, selected_documents
 from .schemas import AccessRequest, Message, StartChat
 from .rules import ScreenInput, has_active_checks, rule_cards
@@ -392,11 +393,13 @@ def public_router(settings, store, runtime):
                 return turn_error(
                     409, "conversation_busy", "An answer is already in progress."
                 )
-            if conversation.turns >= 12:
-                return turn_error(
-                    429, "turn_limit", "This conversation has reached its 12-question limit."
-                )
             bot = public_bot(db, conversation.bot_id)
+            organization = db.get(Organization, bot.org_id)
+            turn_limit = effective_turn_limit(organization, bot)
+            if conversation.turns >= turn_limit:
+                return turn_error(
+                    429, "turn_limit", f"This conversation has reached its {turn_limit}-question limit."
+                )
             revision = db.get(Revision, conversation.revision_id)
             current_config = db.get(Revision, bot.published_id).config
             config = {**revision.config, "show_citations": current_config.get("show_citations", True)}

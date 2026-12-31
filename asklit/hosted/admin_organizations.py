@@ -8,7 +8,8 @@ from sqlalchemy import select, func, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import undefer
 from .contributors import DEFAULT_ID
-from .schemas import GallerySettings
+from .schemas import GallerySettings, ConversationLimit
+from .conversation_limits import DEFAULT_TURN_LIMIT
 from .sharing import set_gallery
 from .voice_pilots import hosted_voice_configured
 from .models import Organization, OrganizationAlias, Membership, User, Invitation
@@ -104,6 +105,28 @@ def admin_organizations_router(settings, store):
                         'gallery_enabled': org.gallery_enabled, 'gallery_name': org.gallery_name or org.name}
         except IntegrityError:
             raise HTTPException(409, 'That organization link is already in use.') from None
+
+    @router.get('/organizations/{org_id}/conversation-limit')
+    def get_conversation_limit(org_id: str, request: Request):
+        with store.transaction() as db:
+            platform_operator(db, request)
+            org = db.get(Organization, org_id)
+            if not org or org.archived:
+                raise HTTPException(404, 'Active organization not found.')
+            return {'turns': org.conversation_turn_ceiling, 'can_change': org.id != DEFAULT_ID}
+
+    @router.put('/organizations/{org_id}/conversation-limit')
+    def put_conversation_limit(org_id: str, body: ConversationLimit, request: Request):
+        with store.transaction() as db:
+            actor = platform_operator(db, request, True)
+            org = db.get(Organization, org_id, with_for_update=True)
+            if not org or org.archived:
+                raise HTTPException(404, 'Active organization not found.')
+            if org.id == DEFAULT_ID and body.turns > DEFAULT_TURN_LIMIT:
+                raise HTTPException(422, 'Approve a named organization rather than the shared Contributors workspace.')
+            org.conversation_turn_ceiling = body.turns
+            audit(db, actor.id, org_id, 'organization.conversation_limit', org_id)
+            return {'turns': org.conversation_turn_ceiling, 'can_change': org.id != DEFAULT_ID}
 
     def speech_view(org):
         return {

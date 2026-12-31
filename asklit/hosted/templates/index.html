@@ -425,6 +425,10 @@
 <label>Public link prefix<input id="admin-gallery-slug" required minlength="2" maxlength="80" pattern="[a-z0-9]+(-[a-z0-9]+)*"></label>
 <label class="choice"><input id="admin-gallery-enabled" type="checkbox">Enable gallery</label>
 <p><a id="admin-gallery-url" target="_blank" rel="noopener"></a></p><button>Save gallery settings</button></form>
+<form id="admin-conversation-limit" hidden><h3>Conversation limit</h3>
+<label>Maximum questions per AskLit conversation<input id="admin-conversation-limit-input" type="number" min="12" max="100" step="1" required></label>
+<p class="muted">Allow this organization's administrators to set individual AskLits up to this maximum under Members → Manage AskLits. New AskLits still start at 12 questions. Lowering this maximum restricts existing conversations immediately. Daily model-call and spending limits still apply.</p>
+<p id="admin-conversation-limit-status" class="muted" role="status"></p><button>Save approved maximum</button></form>
 <form id="admin-paid-speech"><h3>Paid voice services</h3>
 <p class="muted">Enables paid transcription, read-aloud (STT–LLM–TTS), and hosted voice-to-voice models. Organization or personal provider keys can still be used independently.</p>
 <label class="choice"><input id="admin-paid-voice" type="checkbox"><span>Allow paid voice (STT–LLM–TTS and hosted voice-to-voice)</span></label>

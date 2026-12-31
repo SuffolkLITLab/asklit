@@ -58,6 +58,66 @@ def budget_report(db, settings):
             'note': 'Includes anonymous spending totals from deleted organizations. UTC calendar month. Includes conservative reservations for pending or unknown-cost calls; excludes hosting fees and calls outside AskLit.'}
 
 
+class ContextBudgetExceeded(BillingError):
+    code = "input_token_budget_exceeded"
+
+    def __init__(self, estimated_tokens, budget_tokens):
+        super().__init__(
+            400,
+            f"This request is too long for the selected model (estimated {estimated_tokens:,} tokens; "
+            f"limit {budget_tokens:,}). Please shorten your message or attachment, or start a new conversation. "
+            "Reference: input_token_budget_exceeded.",
+        )
+
+
+def estimate_input_tokens(messages, *, extra_tokens=0, token_counter=None):
+    """Estimate input tokens conservatively without silently dropping content.
+
+    Uses the caller-provided token_counter when supplied (e.g. LiteLLM or
+    Bedrock CountTokens) and falls back to the UTF-8 byte upper bound used by
+    spending reservations whenever no counter is provided or it fails.
+    """
+    if token_counter is not None:
+        try:
+            counted = int(token_counter(messages))
+            if counted >= 0:
+                return counted + extra_tokens
+        except Exception:
+            pass
+    return (
+        2048
+        + extra_tokens
+        + sum(len(str(m.get("content", "")).encode("utf-8")) + 256 for m in (messages or []))
+    )
+
+
+def model_input_token_budget(model):
+    """Return the effective input token ceiling for a model preset, or None."""
+    if model.get("max_input_tokens") is not None:
+        return int(model["max_input_tokens"])
+    context_window = model.get("context_window_tokens")
+    if context_window is not None:
+        output_reserve = min(int(model.get("max_tokens", 1500)), 4000)
+        reasoning_reserve = max(0, int(model.get("budget_reasoning_tokens", 0)))
+        return max(0, int(context_window) - output_reserve - reasoning_reserve)
+    return None
+
+
+def enforce_input_budget(messages, model, *, token_counter=None):
+    """Fail fast with a helpful error if essential input exceeds the budget."""
+    budget = model_input_token_budget(model)
+    if budget is None:
+        return None
+    estimated = estimate_input_tokens(
+        messages,
+        extra_tokens=int(model.get("budget_extra_input_tokens", 0)),
+        token_counter=token_counter,
+    )
+    if estimated > budget:
+        raise ContextBudgetExceeded(estimated, budget)
+    return estimated
+
+
 def reserve_budget(db, settings, model, messages, *, hosted_voice=False):
     daily = hosted_voice and settings.daily_voice_budget_usd is not None
     if settings.monthly_ai_budget_usd is None and not daily:
@@ -68,7 +128,7 @@ def reserve_budget(db, settings, model, messages, *, hosted_voice=False):
     # UTF-8 bytes conservatively bound text tokens. Allow
     # framing overhead, long-context/cache-write premiums and maximum output.
     # This is a conservative estimate, not a guarantee of the provider invoice.
-    input_bound = 2048 + model.get("budget_extra_input_tokens", 0) + sum(len(m['content'].encode('utf-8')) + 256 for m in messages)
+    input_bound = estimate_input_tokens(messages, extra_tokens=model.get("budget_extra_input_tokens", 0))
     output_bound = min(int(model.get('max_tokens', 1500)), 4000)
     input_cost = input_bound * rates[0] + model.get("budget_audio_input_tokens", 0) * model.get("budget_audio_input_rate", 0)
     reservation = math.ceil((input_cost * 2.5 + output_bound * rates[1] * 1.5) * 1.1) / 1_000_000

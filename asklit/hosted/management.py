@@ -1,6 +1,7 @@
 """Authenticated organization and authoring API."""
 
 from .voice_diagnostics import BrowserFailure, record
+from .conversation_limits import effective_turn_limit
 
 import copy
 import hashlib
@@ -55,6 +56,7 @@ from .schemas import (
     ScenarioCSV,
     AcceptInvite,
     BotConfig,
+    ConversationLimit,
     ImportWorkspace,
     Invite,
     Name,
@@ -111,6 +113,8 @@ def bot_view(db, bot, settings):
         "version": bot.version,
         "published_id": bot.published_id,
         "config": config,
+        "conversation_turn_limit": effective_turn_limit(org, bot),
+        "conversation_turn_ceiling": org.conversation_turn_ceiling,
         "rule_checks": rule_cards(config, selected_tools(config, settings, bot.org_id, org).values()),
         "resource_directory": {
             "tool": directory.summary(),
@@ -461,6 +465,25 @@ def management_router(settings, store, runtime):
         with store.transaction() as db:
             session = login_session(db, request)
             return bot_view(db, accessible_bot(db, bot_id, session.user_id), settings)
+
+    @router.put("/bots/{bot_id}/conversation-limit")
+    def set_conversation_limit(bot_id: str, body: ConversationLimit, request: Request):
+        with store.transaction() as db:
+            session = login_session(db, request, True)
+            bot = accessible_bot(db, bot_id, session.user_id, allow_operator=True)
+            # Organization lifecycle operations lock the organization before its bots.
+            org = db.get(Organization, bot.org_id, with_for_update=True, populate_existing=True)
+            bot = accessible_bot(db, bot_id, session.user_id, True, allow_operator=True)
+            if not org or bot.org_id != org.id or org.archived:
+                raise HTTPException(409, "The organization changed. Reload and try again.")
+            if not db.get(User, session.user_id).platform_admin:
+                membership(db, bot.org_id, session.user_id, admin=True)
+            if body.turns > org.conversation_turn_ceiling:
+                raise HTTPException(422, f"The approved maximum for this organization is {org.conversation_turn_ceiling} questions.")
+            bot.conversation_turn_limit = body.turns
+            audit(db, session.user_id, org.id, "bot.conversation_limit", bot.id)
+            return {"conversation_turn_limit": effective_turn_limit(org, bot),
+                    "conversation_turn_ceiling": org.conversation_turn_ceiling}
 
     @router.put("/bots/{bot_id}")
     def save_bot(bot_id: str, body: SaveBot, request: Request):
@@ -878,6 +901,12 @@ def management_router(settings, store, runtime):
         with store.transaction() as db:
             session = login_session(db, request, True)
             bot = accessible_bot(db, bot_id, session.user_id)
+            org = db.get(Organization, bot.org_id)
+            turn_limit = effective_turn_limit(org, bot)
+            # Preview history is supplied by the authenticated author, not persisted.
+            # Cap each request's history as well as enforcing the UI limit.
+            if len(body.history) >= 2 * turn_limit or sum(m["role"] == "user" for m in body.history) >= turn_limit:
+                raise HTTPException(429, f"Start a new preview after {turn_limit} questions.")
             docs = ready_documents(db, bot)
             profile_for(bot.draft, body.profile)
             from .uploads import attachment_context

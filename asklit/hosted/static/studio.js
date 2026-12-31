@@ -1344,8 +1344,6 @@ async function submitPreview(e, audio, live, spokenText) {
   try {
   $("preview").elements.checklist.disabled = true;
   await perform($("preview").querySelector(".send-arrow"), async () => {
-    if (history.length >= 24)
-      throw new Error("Start a new preview after 12 questions.");
     if (dirty) await save();
     if (generation !== previewGeneration) return;
     const userMessage = appendMessage("user", audio || live ? "Voice message" : question);
@@ -2465,7 +2463,35 @@ async function manageAccountBots(user, orgId) {
     renderStatus();
     const buttons = el("div", undefined, "actions");
     buttons.append(updatePublication, publish);
-    section.append(heading, status, details, buttons, error);
+    section.append(heading, status);
+    const limitForm = el("form");
+    const limitLabel = el("label", "Questions per conversation");
+    const limit = el("input");
+    limit.type = "number";
+    limit.min = "12";
+    limit.step = "1";
+    limit.max = String(item.conversation_turn_ceiling);
+    limit.required = true;
+    limit.value = item.conversation_turn_limit;
+    limitLabel.append(limit);
+    const limitStatus = el("p", "", "muted");
+    limitStatus.setAttribute("role", "status");
+    const limitSave = el("button", "Save conversation limit");
+    limitForm.append(limitLabel, el("p", `Approved maximum: ${item.conversation_turn_ceiling}. Changes apply immediately, including to existing conversations. Daily model-call limits still apply.`, "muted"),
+      limitSave, limitStatus);
+    limitForm.hidden = item.conversation_turn_ceiling <= 12;
+    limitForm.onsubmit = async event => {
+      event.preventDefault();
+      limitSave.disabled = true;
+      try {
+        const updated = await api(`/bots/${item.id}/conversation-limit`, "PUT", {turns: Number(limit.value)});
+        Object.assign(item, updated);
+        limit.value = item.conversation_turn_limit;
+        limitStatus.textContent = `Saved: ${item.conversation_turn_limit} questions per conversation.`;
+      } catch (e) { limitStatus.textContent = e.message; }
+      finally { limitSave.disabled = false; }
+    };
+    section.append(limitForm, details, buttons, error);
     list.append(section);
   }
   $("account-bots-dialog").showModal();
@@ -2696,13 +2722,19 @@ async function uploadDirectory(id, name, input, button, status, isCurrent, onSav
 async function refreshAdminSchool() {
   const org = adminSchool;
   const base = `/operator/organizations/${org.id}`;
-  const [members, invites, usage, speech, tools, directory] = await Promise.all([
+  const [members, invites, usage, speech, tools, directory, conversationLimit] = await Promise.all([
     api(base + "/members"), api(base + "/invitations"), api(base + `/usage?days=${$("admin-org-days").value}`),
     api(base + "/speech"), org.can_manage_tools ? api(base + "/tool-grants") : null,
     org.can_manage_tools ? api(base + "/resource-directory") : null,
+    org.archived ? null : api(base + "/conversation-limit"),
     org.archived ? null : loadPilotControls("admin-voice-pilots", org.id),
   ]);
   if (adminSchool?.id !== org.id) return;
+  $("admin-conversation-limit").hidden = !conversationLimit?.can_change;
+  if (conversationLimit?.can_change) {
+    $("admin-conversation-limit-input").value = conversationLimit.turns;
+    $("admin-conversation-limit-status").textContent = "";
+  }
   $("admin-resource-directory").hidden = !directory;
   $("admin-resource-status").textContent = directory ? `${directory.count} resources saved.` : "";
   $("admin-resource-file").value = "";
@@ -2899,6 +2931,23 @@ $("admin-gallery").onsubmit = async event => {
     await refreshMe();
     await adminOrganizations();
   } catch (e) { $("admin-school-error").textContent = e.message; }
+};
+
+$("admin-conversation-limit").onsubmit = async event => {
+  event.preventDefault();
+  const org = adminSchool;
+  const button = event.submitter;
+  button.disabled = true;
+  try {
+    const value = await api(`/operator/organizations/${org.id}/conversation-limit`, "PUT", {
+      turns: Number($("admin-conversation-limit-input").value),
+    });
+    if (adminSchool?.id !== org.id) return;
+    $("admin-conversation-limit-input").value = value.turns;
+    $("admin-conversation-limit-status").textContent = `Saved. Organization admins can set individual AskLits up to ${value.turns} questions.`;
+  } catch (e) {
+    if (adminSchool?.id === org.id) $("admin-conversation-limit-status").textContent = e.message;
+  } finally { button.disabled = false; }
 };
 
 function renderAdminSpeech(value) {

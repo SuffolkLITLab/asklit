@@ -4,6 +4,7 @@ from typing import Annotated, Literal
 from pydantic import HttpUrl, TypeAdapter, field_validator, ValidationInfo, BaseModel, ConfigDict, Field, model_validator
 
 from .voice_pilots import Pilot
+from .conversation_limits import DEFAULT_TURN_LIMIT, MAX_TURN_LIMIT
 from asklit.prompt_dates import validate_date_tokens
 from .rules import DecisionRule, Key, RULE_LIMIT
 from .built_in_checks import BUILT_IN_CHECKS, DEADLINE
@@ -291,10 +292,15 @@ class PreviewAttachment(Strict):
     text: str = Field(min_length=1, max_length=30000)
 
 
+class ConversationLimit(Strict):
+    # Do not accept booleans, fractional values, numeric strings or extra flags.
+    turns: int = Field(strict=True, ge=DEFAULT_TURN_LIMIT, le=MAX_TURN_LIMIT)
+
+
 class Preview(TurnInput):
     attachments: list[PreviewAttachment] = Field(default_factory=list, max_length=3)
     profile: str = "default"
-    history: list[dict] = Field(default_factory=list, max_length=24)
+    history: list[dict] = Field(default_factory=list, max_length=2 * MAX_TURN_LIMIT)
 
 
 class ImportWorkspace(Strict):

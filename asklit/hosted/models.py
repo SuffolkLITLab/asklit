@@ -90,6 +90,7 @@ class Organization(Base):
     disabled_voice_pilots: Mapped[list] = mapped_column(JSON, default=list, server_default="[]")
     paid_voice_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
     paid_voice_daily_calls: Mapped[int] = mapped_column(Integer, default=100)
+    conversation_turn_ceiling: Mapped[int] = mapped_column(Integer, default=12, server_default="12")
     allowed_domains: Mapped[list] = mapped_column(JSON, default=list)
     microsoft_tenants: Mapped[list] = mapped_column(JSON, default=list)
     quota_day: Mapped[str] = mapped_column(String(10), default="")
@@ -152,6 +153,7 @@ class Bot(Base):
     slug: Mapped[str | None] = mapped_column(String(80), nullable=True)
     access_mode: Mapped[str] = mapped_column(String(20), default="unlisted")
     access_version: Mapped[int] = mapped_column(Integer, default=1)
+    conversation_turn_limit: Mapped[int] = mapped_column(Integer, default=12, server_default="12")
 
 
 class VoiceOpening(Base):

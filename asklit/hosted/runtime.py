@@ -212,6 +212,8 @@ class Runtime:
             messages = [{**messages[0], "content": messages[0]["content"] +
                          '\nWrap the entire draft or clarification in a single JSON property named "result".'},
                         *messages[1:]]
+        from .budget import enforce_input_budget
+        enforce_input_budget(messages, model)
         handle = begin_call(self.settings, preset, model, messages)
         started = time.perf_counter()
         usage = None

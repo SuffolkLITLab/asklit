@@ -203,7 +203,68 @@ def begin_call(settings, preset, model, messages=None, *, voice_selection=None):
     return store,event_id
 
 
-def finish_call(handle, status, usage, elapsed, *, estimated_cost=None):
+def estimate_usage_cost(
+    usage,
+    input_rate,
+    output_rate,
+    *,
+    cache_read_rate=None,
+    cache_write_rate=None,
+):
+    """Estimate USD cost using provider-specific input/cache token semantics.
+
+    Returns None (unknown) rather than underpricing whenever required rates are
+    missing, context exceeds a single-rate tier, or token counts are inconsistent.
+    """
+    if not usage or usage.get("unpriced_context"):
+        return None
+    input_tokens = usage.get("input_tokens")
+    output_tokens = usage.get("output_tokens")
+    if any(v is None for v in (input_tokens, output_tokens, input_rate, output_rate)):
+        return None
+    cache_read = usage.get("cache_read_tokens")
+    cache_write = usage.get("cache_write_tokens")
+    if cache_read is None and cache_write is None:
+        # Legacy callers reporting only combined cached_tokens cannot separate
+        # read vs write billing; keep cost unknown if any cached usage occurred.
+        if usage.get("cached_tokens"):
+            return None
+        cache_read = 0
+        cache_write = 0
+    cache_read = cache_read or 0
+    cache_write = cache_write or 0
+    if cache_read < 0 or cache_write < 0:
+        return None
+    if cache_read > 0 and cache_read_rate is None:
+        return None
+    if cache_write > 0 and cache_write_rate is None:
+        return None
+    if usage.get("input_tokens_include_cached"):
+        # LiteLLM normalizes prompt_tokens to include cached tokens.
+        uncached_input = input_tokens - cache_read - cache_write
+        if uncached_input < 0:
+            return None
+    else:
+        # Bedrock Converse reports uncached inputTokens separately from cache read/write.
+        uncached_input = input_tokens
+    return (
+        uncached_input * input_rate
+        + cache_read * (cache_read_rate or 0)
+        + cache_write * (cache_write_rate or 0)
+        + output_tokens * output_rate
+    ) / 1_000_000
+
+
+def finish_call(
+    handle,
+    status,
+    usage,
+    elapsed,
+    *,
+    estimated_cost=None,
+    cache_read_rate=None,
+    cache_write_rate=None,
+):
     if handle is None:return
     store,event_id=handle
     with store.transaction() as db:
@@ -215,7 +276,12 @@ def finish_call(handle, status, usage, elapsed, *, estimated_cost=None):
         if usage:
             event.input_tokens=usage.get('input_tokens')
             event.output_tokens=usage.get('output_tokens')
-            # No prompt caching is requested by this service. If a provider reports
-            # cached usage, keep cost unknown rather than applying incorrect rates.
-            if not usage.get('cached_tokens') and not usage.get('unpriced_context') and all(v is not None for v in [event.input_tokens,event.output_tokens,event.input_rate,event.output_rate]):
-                event.estimated_cost_usd=(event.input_tokens*event.input_rate+event.output_tokens*event.output_rate)/1_000_000
+            computed = estimate_usage_cost(
+                usage,
+                event.input_rate,
+                event.output_rate,
+                cache_read_rate=cache_read_rate,
+                cache_write_rate=cache_write_rate,
+            )
+            if computed is not None:
+                event.estimated_cost_usd = computed

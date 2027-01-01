@@ -315,3 +315,137 @@ for (const model of ['gemini-3.8-live', 'gpt-realtime-2.1']) for (const native o
     assert.deepEqual(mic.counts(), [1, 0, 1]);
   });
 }
+
+// A voice loop is a local microphone session. The conversation callbacks remain usable after it pauses.
+for (const [surface, controller] of [
+  ['hosted', createVoiceController],
+  ['Next.js', require('../../integrations/nextjs/asklitVoice.js').createVoiceController],
+]) {
+  test(`${surface}: the voice pause can resume without starting a new conversation`, async t => {
+    const recognizers = [], spoken = [], questions = [], states = [], errors = [];
+    const tick = () => new Promise(resolve => setImmediate(resolve));
+    const voice = controller({
+      env: {
+        navigator: { language: 'en-US' },
+        SpeechRecognition: class { start() { recognizers.push(this); } abort() {} },
+        SpeechSynthesisUtterance: class { constructor(text) { this.text = text; } },
+        speechSynthesis: { cancel() {}, getVoices: () => [], speak(value) { spoken.push(value); } },
+      },
+      onTranscript(text) { questions.push(text); },
+      onState(state) { states.push(state); },
+      onError(message) { errors.push(message); },
+    });
+    t.after(() => voice.stop());
+    async function say(text) {
+      const rec = recognizers.at(-1);
+      rec.onresult({ resultIndex: 0, results: [{ isFinal: true, 0: { transcript: text } }] });
+      rec.onend();
+      await tick();
+    }
+    const config = { mode: 'browser', loop: true, readReplies: true };
+    await voice.start(config);
+    for (let i = 1; i <= 12; i++) {
+      await say(`Question ${i}`);
+      assert.equal(questions.length, i);
+      await voice.reply(`Answer ${i}`);
+      spoken.at(-1).onend();
+      await tick();
+    }
+    await say('Question 13');
+    assert.equal(questions.length, 12);
+    assert.equal(voice.isActive(), false);
+    const expected = 'After 12 voice questions, your latest question wasn’t sent. Select Resume voice and repeat it, or type it here.';
+    assert.equal(states.at(-1).stopReason, expected);
+    assert.deepEqual(errors, [expected]);
+    await voice.start(config);
+    await say('Question 13');
+    assert.deepEqual(questions, Array.from({ length: 13 }, (_, i) => `Question ${i + 1}`));
+    assert.equal(voice.isActive(), true);
+    assert.equal(states.at(-1).stopReason, '');
+    assert.equal(errors.length, 1);
+  });
+}
+
+for (const [surface, controller] of [
+  ['hosted', createVoiceController],
+  ['Next.js', require('../../integrations/nextjs/asklitVoice.js').createVoiceController],
+]) for (const live of [true, false]) {
+  test(`${surface}: ${live ? 'streaming' : 'batch'} voice can resume after the local pause`, async t => {
+    let port, clock = 0, sent = 0, micStops = 0;
+    const states = [], errors = [];
+    const node = () => ({ connect() {}, disconnect() {} });
+    const tick = () => new Promise(resolve => setImmediate(resolve));
+    const policy = { voice_model: 'gemini-3.8-live', ...(live ? { live_input_rate: 16000 } : {}) };
+    const voice = controller({
+      env: {
+        navigator: { mediaDevices: { getUserMedia: async () => ({ getTracks: () => [{ stop: () => micStops++ }] }) } },
+        AudioContext: class {
+          get sampleRate() { return 16000; }
+          get currentTime() { return clock; }
+          audioWorklet = { addModule: async () => {} };
+          async resume() {}
+          async close() {}
+          createMediaStreamSource = node;
+          createBufferSource = () => ({ ...node(), start() {} });
+          createBuffer(_, size, rate) {
+            return { sampleRate: rate, duration: size / rate, getChannelData: () => new Float32Array(size) };
+          }
+        },
+        AudioWorkletNode: class { constructor() { return { ...node(), port: port = {} }; } },
+        Audio: class {
+          async play() { this.onplaying?.(); this.onended?.(); }
+          pause() {}
+        },
+        URL: { createObjectURL: () => 'blob:synthetic', revokeObjectURL() {} },
+      },
+      getPolicy: async () => policy,
+      ...(live ? { onLive: () => { sent++; } } : { onAudio: () => { sent++; } }),
+      onState: state => states.push(state),
+      onError: message => errors.push(message),
+    });
+    t.after(() => voice.stop());
+    function frame(level = 0) {
+      const samples = new Float32Array(2048).fill(level);
+      clock += samples.length / 16000;
+      port.onmessage?.({ data: { samples, endTime: clock } });
+    }
+    const config = { mode: 'voice-to-voice', loop: true };
+    async function speak() {
+      for (let j = 0; j < 3; j++) frame(0.25);
+      await voice.finish();
+      await tick();
+    }
+    async function respond() {
+      if (live) {
+        const pcm = new Int16Array(4800);
+        pcm.fill(10000, 0, 1920);
+        voice.streamPlayback()(new Uint8Array(pcm.buffer));
+        for (let j = 0; j < 3; j++) frame();
+        await voice.reply('Mock answer');
+      } else {
+        await voice.reply('Mock answer', [], new Blob(['synthetic'], { type: 'audio/wav' }));
+      }
+      await new Promise(resolve => setTimeout(resolve, 5));
+      await tick();
+    }
+    await voice.start(config, policy);
+    for (let i = 1; i <= 12; i++) {
+      await speak();
+      assert.equal(sent, i);
+      await respond();
+      assert.equal(voice.isActive(), true);
+    }
+    await speak();
+    assert.equal(sent, 12);
+    assert.equal(voice.isActive(), false);
+    assert.equal(errors.length, 1);
+    assert.match(states.at(-1).stopReason, /latest question wasn’t sent/);
+    assert.ok(micStops > 0);
+    await voice.start(config, policy);
+    await speak();
+    assert.equal(sent, 13);
+    assert.equal(voice.isActive(), true);
+    assert.equal(states.at(-1).stopReason, '');
+    assert.equal(errors.length, 1);
+  });
+}

@@ -4,6 +4,7 @@
   else root.AskLitVoice = factory();
 })(typeof window !== 'undefined' ? window : globalThis, function () {
   'use strict';
+  const TURN_PAUSE_MESSAGE = 'After 12 voice questions, your latest question wasn’t sent. Select Resume voice and repeat it, or type it here.';
   const FILE = '[\\w.\\-]+\\.(?:pdf|docx?|txt|md|pptx|xlsx|csv|html?|odt)';
   const PAGE = '(?:\\s*,?\\s*(?:pages?|pp?\\.)\\s*\\d+(?:\\s*[-\\u2013]\\s*\\d+)?)?';
   const LEAD =
@@ -370,7 +371,7 @@
       if (text.length > 8000)
         return fail('That message is too long. Use a shorter recording.');
       if (config.loop && ++turns > 12)
-        return fail('After 12 voice questions, your latest question wasn’t sent. Select Resume voice and repeat it, or type it here.');
+        return fail(TURN_PAUSE_MESSAGE);
       state('Thinking…');
       try {
         await options.onTranscript(text, true);
@@ -547,7 +548,7 @@
         preroll.push(pcm.buffer);
         if (preroll.length > Math.ceil(0.45 * ctx.sampleRate / samples.length)) preroll.shift();
         if (!heard) return;
-        if (++turns > 12) return fail('After 12 voice questions, your latest question wasn’t sent. Select Resume voice and repeat it, or type it here.');
+        if (++turns > 12) return fail(TURN_PAUSE_MESSAGE);
         turn = liveTurn = liveMicrophone(config.voiceModel, bytes => {
           if (version !== epoch || !active) return;
           if (!finishing) void finish();
@@ -596,7 +597,7 @@
         try {
           if (config.mode !== 'voice-to-voice' && !(await check(version, 'listen'))) return;
           if (config.mode === 'voice-to-voice') {
-            if (++turns > 12) return fail('After 12 voice questions, your latest question wasn’t sent. Select Resume voice and repeat it, or type it here.');
+            if (++turns > 12) return fail(TURN_PAUSE_MESSAGE);
             const bytes = new Uint8Array(await audio.arrayBuffer());
             let binary = '';
             for (let pos = 0; pos < bytes.length; pos += 8192)

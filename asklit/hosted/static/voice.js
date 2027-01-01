@@ -370,7 +370,7 @@
       if (text.length > 8000)
         return fail('That message is too long. Use a shorter recording.');
       if (config.loop && ++turns > 12)
-        return fail('Start a new conversation to continue using voice.');
+        return fail('After 12 voice questions, your latest question wasn’t sent. Select Resume voice and repeat it, or type it here.');
       state('Thinking…');
       try {
         await options.onTranscript(text, true);
@@ -547,7 +547,7 @@
         preroll.push(pcm.buffer);
         if (preroll.length > Math.ceil(0.45 * ctx.sampleRate / samples.length)) preroll.shift();
         if (!heard) return;
-        if (++turns > 12) return fail('Start a new conversation to continue using voice.');
+        if (++turns > 12) return fail('After 12 voice questions, your latest question wasn’t sent. Select Resume voice and repeat it, or type it here.');
         turn = liveTurn = liveMicrophone(config.voiceModel, bytes => {
           if (version !== epoch || !active) return;
           if (!finishing) void finish();
@@ -596,7 +596,7 @@
         try {
           if (config.mode !== 'voice-to-voice' && !(await check(version, 'listen'))) return;
           if (config.mode === 'voice-to-voice') {
-            if (++turns > 12) return fail('Start a new conversation to continue using voice.');
+            if (++turns > 12) return fail('After 12 voice questions, your latest question wasn’t sent. Select Resume voice and repeat it, or type it here.');
             const bytes = new Uint8Array(await audio.arrayBuffer());
             let binary = '';
             for (let pos = 0; pos < bytes.length; pos += 8192)

@@ -315,3 +315,51 @@ for (const model of ['gemini-3.8-live', 'gpt-realtime-2.1']) for (const native o
     assert.deepEqual(mic.counts(), [1, 0, 1]);
   });
 }
+
+// A voice loop is a local microphone session. The conversation callbacks remain usable after it pauses.
+for (const [surface, controller] of [
+  ['hosted', createVoiceController],
+  ['Next.js', require('../../integrations/nextjs/asklitVoice.js').createVoiceController],
+]) {
+  test(`${surface}: the voice pause can resume without starting a new conversation`, async t => {
+    const recognizers = [], spoken = [], questions = [], states = [], errors = [];
+    const tick = () => new Promise(resolve => setImmediate(resolve));
+    const voice = controller({
+      env: {
+        navigator: { language: 'en-US' },
+        SpeechRecognition: class { start() { recognizers.push(this); } abort() {} },
+        SpeechSynthesisUtterance: class { constructor(text) { this.text = text; } },
+        speechSynthesis: { cancel() {}, getVoices: () => [], speak(value) { spoken.push(value); } },
+      },
+      onTranscript(text) { questions.push(text); },
+      onState(state) { states.push(state); },
+      onError(message) { errors.push(message); },
+    });
+    t.after(voice.stop);
+    async function say(text) {
+      const rec = recognizers.at(-1);
+      rec.onresult({ resultIndex: 0, results: [{ isFinal: true, 0: { transcript: text } }] });
+      rec.onend();
+      await tick();
+    }
+    const config = { mode: 'browser', loop: true, readReplies: true };
+    await voice.start(config);
+    for (let i = 1; i <= 12; i++) {
+      await say(`Question ${i}`);
+      assert.equal(questions.length, i);
+      await voice.reply(`Answer ${i}`);
+      spoken.at(-1).onend();
+      await tick();
+    }
+    await say('Question 13');
+    assert.equal(questions.length, 12);
+    assert.equal(voice.isActive(), false);
+    const expected = 'After 12 voice questions, your latest question wasn’t sent. Select Resume voice and repeat it, or type it here.';
+    assert.equal(states.at(-1).stopReason, expected);
+    assert.deepEqual(errors, [expected]);
+    await voice.start(config);
+    await say('Question 13');
+    assert.deepEqual(questions, Array.from({ length: 13 }, (_, i) => `Question ${i + 1}`));
+    assert.equal(voice.isActive(), true);
+  });
+}
